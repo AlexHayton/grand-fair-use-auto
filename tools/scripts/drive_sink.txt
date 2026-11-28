@@ -8,8 +8,8 @@
 #
 # section: 1
 # expect: car: jump from (91,105) layer 3
-# expect: car: jump fell short at (91,106)
-# expect: car: into the water at (91,106) layer 1
+# expect: car: jump fell short at (91,107)
+# expect: car: into the water at (91,107) layer 1
 # expect: car: sank
 # expect: player: wasted - drowned
 # reject: landed at

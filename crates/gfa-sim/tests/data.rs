@@ -189,6 +189,47 @@ fn every_script_passes() {
     assert!(failed.is_empty(), "scripts failed: {failed:?}");
 }
 
+#[test]
+#[ignore = "needs game data (cargo data-test)"]
+fn liberty_bridge_supports_the_whole_car_and_has_a_continuous_flight() {
+    use gfa_sim::script::Script;
+    let lv = common::level(&data(), 1);
+    for (start_y, heading) in [(90, 128), (124, 0)] {
+        let mut world = common::world(&lv, &Script::default(), false);
+        world.put_in_car(0, 91, start_y, heading);
+        let mut flight = None;
+        let mut over_water = false;
+        let mut landed = false;
+        for _ in 0..160 {
+            world.step(TickInput::new(Buttons::UP));
+            let d = world.driven.as_ref().unwrap();
+            let v = &d.veh;
+            let z = d.z(&world.map);
+            if let Some(air) = d.air {
+                if let Some((previous_z, vz)) = flight {
+                    assert_eq!(z, previous_z + vz, "flight height changed with the tile");
+                }
+                flight = Some((z, air.vz));
+                over_water |= matches!(v.oy >> 21, 106 | 107);
+            } else if flight.is_some() {
+                assert_eq!(d.layer, 3);
+                assert!(if heading == 0 {
+                    v.oy >> 21 <= 105
+                } else {
+                    v.oy >> 21 >= 108
+                });
+                landed = true;
+                break;
+            } else if d.layer == 3 {
+                let (x, y) = v.nose(v.ox, v.oy, v.ang16);
+                let road = world.map.ground_z(x as i32, y as i32, d.layer);
+                assert!(z >= i64::from(road), "bridge clips the nose on approach");
+            }
+        }
+        assert!(over_water && landed);
+    }
+}
+
 /// Every traffic light stands on a crossing's corner, faces the drivers
 /// coming into it, and shows what the cars on its road obey; and at every
 /// crossing one road has the green at a time.

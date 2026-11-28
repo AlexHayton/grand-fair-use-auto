@@ -9,7 +9,7 @@
 //! the original (Carnage3D `CreateStartupObjects`).
 
 use crate::hash::{SimHash, StateHasher};
-use crate::map::{SimMap, ground};
+use crate::map::{LAYERS, SimMap, ground};
 use crate::vehicle::{CLASS_BIKE, EXIT_MAX_SPEED, Pedals, Veh, veh_layer};
 use gfa_fixed::trig::{cos, sin};
 use gfa_formats::cmp::StartupObject;
@@ -533,6 +533,8 @@ impl Driven {
         }
         if let Some(air) = self.air.as_mut() {
             let v = &self.veh;
+            let base = i64::from(self.layer) << 21;
+            let previous_z = base + air.z;
             air.z += air.vz;
             air.flown += (v.ox - ox0).abs() + (v.oy - oy0).abs();
             if air.lift > 0 {
@@ -544,39 +546,44 @@ impl Driven {
                 air.z = Z_MAX;
                 air.vz = 0;
             }
-            if air.z <= 0 && air.vz <= 0 {
+            if air.vz <= 0 {
                 let (bx, by) = ((v.ox >> 21) as i32, (v.oy >> 21) as i32);
-                match map.stand_layer(bx, by) {
-                    // Any surface at or below the layer it left.
-                    Some(lz) if lz <= self.layer => {
+                let z = base + air.z;
+                for layer in (0..LAYERS).rev() {
+                    let g = map.nav_ground(bx, by, layer);
+                    if !ground::walkable(g) && g != ground::WATER {
+                        continue;
+                    }
+                    let surface = if g == ground::WATER {
+                        i64::from(layer) << 21
+                    } else {
+                        car_surface(map, v, layer)
+                    };
+                    if z > surface || previous_z < surface {
+                        continue;
+                    }
+                    if g == ground::WATER {
+                        say(format!("car: jump fell short at ({bx},{by})"));
+                        say(format!("car: into the water at ({bx},{by}) layer {layer}"));
+                        water = Some(layer);
+                    } else {
                         say(format!(
-                            "car: landed at ({bx},{by}) layer {lz} after {} px",
+                            "car: landed at ({bx},{by}) layer {layer} after {} px",
                             air.flown >> 16
                         ));
-                        self.layer = lz;
-                        self.air = None;
+                        self.layer = layer;
                     }
-                    _ if air.z < -(32 << 16) => {
-                        say(format!("car: jump fell short at ({bx},{by})"));
-                        self.air = None;
-                        // What it fell into answers: the first surface
-                        // under the layer it left.
-                        let below = (0..=self.layer)
-                            .rev()
-                            .find(|&z| map.nav_ground(bx, by, z) != ground::AIR);
-                        if let Some(z) = below
-                            && map.nav_ground(bx, by, z) == ground::WATER
-                        {
-                            say(format!("car: into the water at ({bx},{by}) layer {z}"));
-                            water = Some(z);
-                        }
-                    }
-                    _ => {}
+                    self.air = None;
+                    break;
+                }
+                if z < 0 && self.air.is_some() {
+                    say(format!("car: jump fell short at ({bx},{by})"));
+                    self.air = None;
                 }
             }
         }
 
-        if self.air.is_none() {
+        if water.is_none() && self.air.is_none() {
             let v = &self.veh;
             let (nx0, ny0) = v.nose(ox0, oy0, ang0);
             let (nx1, ny1) = v.nose(v.ox, v.oy, v.ang16);
@@ -635,11 +642,12 @@ impl Driven {
             || (DY[q] > 0 && v.vy > 0)
             || (DY[q] < 0 && v.vy < 0);
         let (ax, ay) = (bx + DX[q], by + DY[q]);
-        let solid = map.stand_layer(ax, ay).is_some_and(|z| z >= self.layer);
+        let solid =
+            (self.layer..=self.layer + 1).any(|z| ground::walkable(map.nav_ground(ax, ay, z)));
         let ahead_ramp = map.slope_up_dir(ax, ay, self.layer).is_some();
         if going && !solid && !ahead_ramp && speed >= 4 {
             self.air = Some(Air {
-                z: 0,
+                z: car_surface(map, v, self.layer) - (i64::from(self.layer) << 21),
                 vz: LIFT,
                 lift: speed * 2,
                 flown: 0,
@@ -651,12 +659,32 @@ impl Driven {
         }
     }
 
-    /// Height of the car's base for drawing: the ground under its centre,
-    /// plus its height in the air. 16.16, 32 px a layer.
+    /// Height of the car's base in 16.16 world pixels.
     pub fn z(&self, map: &SimMap) -> i64 {
-        let ground = i64::from(map.ground_z(self.veh.ox as i32, self.veh.oy as i32, self.layer));
-        ground + self.air.map_or(0, |a| a.z)
+        match self.air {
+            Some(air) => (i64::from(self.layer) << 21) + air.z,
+            None => car_surface(map, &self.veh, self.layer),
+        }
     }
+}
+
+// Car sprites are level quads. Support the uphill end on the ramp even
+// while the centre or one of the corners is over the adjoining tile.
+fn car_surface(map: &SimMap, v: &Veh, layer: i32) -> i64 {
+    let height = |x: i64, y: i64| i64::from(map.ground_z(x as i32, y as i32, layer));
+    let (s, c) = (i64::from(sin(v.angle())), i64::from(cos(v.angle())));
+    let mut highest = height(v.ox, v.oy);
+    for along in [-i64::from(v.len), i64::from(v.len)] {
+        for across in [-i64::from(v.wid), i64::from(v.wid)] {
+            // Q14 axes times half the dimensions, converted to 16.16.
+            let x = v.ox + (s * along + c * across) * 2;
+            let y = v.oy + (s * across - c * along) * 2;
+            if ground::walkable(map.nav_ground((x >> 21) as i32, (y >> 21) as i32, layer)) {
+                highest = highest.max(height(x, y));
+            }
+        }
+    }
+    highest
 }
 
 /// The get-out speed limit, for callers that want to say why.
