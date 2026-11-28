@@ -45,8 +45,7 @@ impl BriefKind {
 }
 
 /// Text payload for a HUD message: either an FXT table key or a literal string.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HudText {
     Key(String),
     Literal(String),
@@ -63,8 +62,7 @@ impl HudText {
 }
 
 /// A one-shot HUD display event emitted by the simulation during a tick.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HudEvent {
     /// Scroll a message across the top-left pager window.
     Pager { text: HudText, secs: Option<i32> },

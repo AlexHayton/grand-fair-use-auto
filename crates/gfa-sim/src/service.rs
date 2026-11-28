@@ -31,8 +31,7 @@ fn angle_to(fx: i64, fy: i64, tx: i64, ty: i64) -> i32 {
     (dir16((tx - fx) as i32, (ty - fy) as i32) >> 16) & 255
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum AmbState {
     #[default]
     Idle = 0,
@@ -41,8 +40,7 @@ pub enum AmbState {
     ToHospital = 3,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Ambulance {
     pub state: AmbState,
     pub car_serial: u64,
@@ -56,8 +54,7 @@ pub struct Ambulance {
     pub wait_ticks: i32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum FireState {
     #[default]
     Idle = 0,
@@ -66,8 +63,7 @@ pub enum FireState {
     Leaving = 3,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct FireEngine {
     pub state: FireState,
     pub car_serial: u64,
@@ -88,8 +84,7 @@ pub struct WaterJet {
     pub end: bool,
 }
 
-#[derive(Debug, Clone, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Service {
     #[serde(with = "serde_big_array::BigArray")]
     pub amb: [Ambulance; AMB_MAX],

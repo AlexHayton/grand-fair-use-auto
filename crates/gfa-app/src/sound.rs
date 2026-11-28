@@ -38,6 +38,7 @@ pub struct SoundState {
     yell_cool: i32,
     scream_turn: u8,
     scream_cool: i32,
+    brief_last: Option<usize>,
 }
 
 impl SoundState {
@@ -338,6 +339,27 @@ pub fn tick(
         }
     }
     state.was_driving = driving;
+}
+
+/// Drive `MISBRIEF` chatter clips while a spoken mission brief (`Phone`,
+/// `Talk`, or `Mobile`) is on screen.
+pub fn tick_brief(audio: &mut Audio, state: &mut SoundState, active: bool, paused: bool) {
+    if paused || !active {
+        if !active {
+            state.brief_last = None;
+        }
+        audio.stop_brief();
+        return;
+    }
+    let count = audio.brief_sample_count();
+    if count > 0 && !audio.is_brief_playing() {
+        let mut idx = (state.voice_rand() as usize) % count;
+        if count > 1 && state.brief_last == Some(idx) {
+            idx = (idx + 1) % count;
+        }
+        state.brief_last = Some(idx);
+        audio.play_brief(idx, 0.9);
+    }
 }
 
 /// Drive the horn loop from the nearest honking AI car within 16 blocks whose

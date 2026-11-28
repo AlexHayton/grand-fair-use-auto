@@ -33,9 +33,14 @@
 //!   Side faces keep the texture's scale and lose their top rows, rather
 //!   than squashing the tile into the shorter face. This is our choice: the
 //!   references differ (Carnage3D squashes; AmiGTA1 draws full-height walls).
-//! - Side tile numbers past the side bank are mission doors, which the
-//!   mission script assigns (AmiGTA1 `doors_build`). They are skipped until
-//!   M7 and counted in [`MeshStats::door_faces`].
+//! - Side tile numbers past the side bank are mission doors in AmiGTA1's
+//!   scheme (`doors_build`). gfa-sim leaves a door's own faces empty and the
+//!   doors come separately ([`DoorFace`]), so the map has none; any are
+//!   skipped and counted in [`MeshStats::door_faces`].
+//! - A **mission door** (GTA8.EXE's `DOOR`) is a plate on one edge of a
+//!   block, drawn from both sides like a flat block's face, with colour 0
+//!   see-through. Its tile is a virtual one past the style's, which the
+//!   tile animation table points at the door's frame now.
 
 use gfa_formats::cmp::{Block, Cmp, Face, MAP_DIM, MAP_LAYERS};
 
@@ -99,8 +104,10 @@ pub struct MeshStats {
     pub lids: usize,
     pub flat_blocks: usize,
     pub sloped_blocks: usize,
-    /// Side faces naming a mission door (skipped until M7).
+    /// Side faces naming a tile past the side bank (skipped).
     pub door_faces: usize,
+    /// Mission doors drawn ([`DoorFace`]).
+    pub doors: usize,
     /// Faces naming a tile the style does not have (skipped).
     pub bad_tiles: usize,
     /// Side faces with no height left after the slope (skipped).
@@ -115,6 +122,18 @@ pub struct CityMesh {
     /// Row-major, [`CHUNKS_PER_SIDE`] squared. Empty chunks are kept.
     pub chunks: Vec<Chunk>,
     pub stats: MeshStats,
+}
+
+/// A mission door to draw: a plate on the west edge of block `(x, y, z)`,
+/// or its north edge when `north`, showing tile `tile` (a virtual one: see
+/// [`crate::style_tables::TileAnimator::door_tile`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DoorFace {
+    pub x: usize,
+    pub y: usize,
+    pub z: usize,
+    pub north: bool,
+    pub tile: usize,
 }
 
 /// How many tiles the style has in each bank: the mesh needs it to tell a
@@ -188,6 +207,33 @@ impl Builder<'_> {
             .indices
             .extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
         self.mesh.stats.faces += 1;
+    }
+
+    /// A mission door: a full-height plate on the block's west or north
+    /// edge, one quad each way, as a flat block's faces are drawn.
+    fn door(&mut self, d: &DoorFace) {
+        let px = BLOCK_PX;
+        let (x0, y0, zb) = (d.x as u16 * px, d.y as u16 * px, d.z as u16 * px);
+        let (x1, y1, zt) = (x0 + px, y0 + px, zb + px);
+        // From its top-left corner `a` to top-right `b`, seen from the front.
+        let quad = |a: (u16, u16), b: (u16, u16), mirror: bool| -> Quad {
+            let (ua, ub) = if mirror { (64, 0) } else { (0, 64) };
+            [
+                (a.0, a.1, zt, ua, 0),
+                (b.0, b.1, zt, ub, 0),
+                (b.0, b.1, zb, ub, 64),
+                (a.0, a.1, zb, ua, 64),
+            ]
+        };
+        let f = |face: Face| ((face as u8) << flags::FACE_SHIFT) | flags::TRANSPARENT | flags::FLAT;
+        if d.north {
+            self.push(quad((x1, y0), (x0, y0), false), d.tile, 0, f(Face::North));
+            self.push(quad((x0, y0), (x1, y0), true), d.tile, 0, f(Face::South));
+        } else {
+            self.push(quad((x0, y0), (x0, y1), false), d.tile, 0, f(Face::West));
+            self.push(quad((x0, y1), (x0, y0), true), d.tile, 0, f(Face::East));
+        }
+        self.mesh.stats.doors += 1;
     }
 
     /// The linear tile for a side face, or `None` if it cannot be drawn.
@@ -317,6 +363,12 @@ impl Builder<'_> {
 impl CityMesh {
     /// Build the whole map, chunk by chunk.
     pub fn build(map: &Cmp, banks: TileBanks) -> Self {
+        Self::build_with_doors(map, banks, &[])
+    }
+
+    /// Build the whole map with a mission's doors, each in its block's
+    /// chunk.
+    pub fn build_with_doors(map: &Cmp, banks: TileBanks, doors: &[DoorFace]) -> Self {
         let mut mesh = CityMesh::default();
         for cy in 0..CHUNKS_PER_SIDE {
             for cx in 0..CHUNKS_PER_SIDE {
@@ -336,6 +388,11 @@ impl CityMesh {
                             }
                         }
                     }
+                }
+                let inside = |d: &&DoorFace| d.x / CHUNK_BLOCKS == cx && d.y / CHUNK_BLOCKS == cy;
+                for d in doors.iter().filter(inside) {
+                    b.door(d);
+                    height = height.max(d.z + 1);
                 }
                 mesh.chunks.push(Chunk {
                     x: (cx * CHUNK_BLOCKS) as u16,
@@ -467,6 +524,46 @@ mod tests {
         assert!(q[2].iter().all(|c| c.2 == 64));
         assert_ne!(m.vertices[8].attr[3] & flags::TRANSPARENT, 0);
         assert!(m.vertices.iter().all(|v| v.attr[3] & flags::FLAT != 0));
+    }
+
+    #[test]
+    fn a_mission_door_is_a_plate_in_its_blocks_chunk() {
+        let map = Cmp::parse(&gfa_formats::cmp::CmpBuilder::new(1).build()).unwrap();
+        let door = DoorFace {
+            x: 20,
+            y: 3,
+            z: 2,
+            north: false,
+            tile: 77,
+        };
+        let m = CityMesh::build_with_doors(&map, BANKS, &[door]);
+        assert_eq!((m.stats.doors, m.stats.faces), (1, 2));
+        // Both quads on block 20's west plane, layer 2's height, its tile.
+        assert!(
+            m.vertices
+                .iter()
+                .all(|v| v.pos[0] == 20 * 64 && v.pos[3] == 77)
+        );
+        assert!(m.vertices.iter().all(|v| (128..=192).contains(&v.pos[2])));
+        let see_through = flags::TRANSPARENT | flags::FLAT;
+        assert!(
+            m.vertices
+                .iter()
+                .all(|v| v.attr[3] & see_through == see_through)
+        );
+        let chunk = m.chunks[1];
+        assert_eq!((chunk.x, chunk.y, chunk.index_count), (16, 0, 12));
+        assert_eq!(chunk.height, 3, "its layer counts");
+        // A north door runs along x.
+        let north = CityMesh::build_with_doors(
+            &map,
+            BANKS,
+            &[DoorFace {
+                north: true,
+                ..door
+            }],
+        );
+        assert!(north.vertices.iter().all(|v| v.pos[1] == 3 * 64));
     }
 
     #[test]

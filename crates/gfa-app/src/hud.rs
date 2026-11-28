@@ -205,6 +205,12 @@ impl HudState {
         self.brief_text = bytes;
     }
 
+    /// Whether a spoken mission brief (`Phone`, `Talk`, or `Mobile`) is
+    /// currently displayed on screen.
+    pub fn is_voice_brief_active(&self) -> bool {
+        self.brief_ticks > 0 && !self.brief_text.is_empty() && self.brief_kind.is_high_priority()
+    }
+
     pub fn show_big(&mut self, bytes: Vec<u8>) {
         if bytes.is_empty() {
             return;

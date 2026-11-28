@@ -205,6 +205,9 @@ data. Which commands pay is to be read case by case as each is ported.
     pays and moves on by p2.
   - GTA's scripts give them gates and specific doors 20 times, whose
     loaders have not been read.
+- **`CLOSE_DOOR`** (0xa2aa4): p1's door starts to shut, whatever it was
+  doing (0xe8580); then it pays and takes p2. With a handle of -1 it takes
+  p3.
 - **`GENERAL_ONSCREEN`** (0xa583b):
   - It tests p1's position (0x7acf0, in whole pixels) against the root
     player's view rectangle (0xcd760, see _The view rectangle_), edges
@@ -226,6 +229,10 @@ data. Which commands pay is to be read case by case as each is ported.
 - **`PARKED_ON`** (0xa34d4, see _Cars_): it makes p1's `FUTURECAR`'s car.
   With a car made, it pays and takes p2; with none, p3. GTA's scripts give
   it a `FUTURECAR` every time, and p4 is always 0.
+- **`SPEECH_BRIEF`** (0xa5d86): it shows text p5, read as a word, by the
+  talk icon (0xf1d10, kind 4, see _Briefs_) and moves on by p2 without pay.
+- **`PARK`** (0x7f1e0, see _Cars_): it waits for a car parked in p1's
+  garage, then pays p5 and takes p2.
 - **`IS_PED_IN_CAR`** (0xa4c40): if p1's ped is in a car (its +0x66 is 6
   or 7) and, with p4 above -1, the car's model (+0x22) is p4, it pays and
   takes p2. Otherwise, or with a handle of -1, it takes p3. GTA's scripts
@@ -434,44 +441,89 @@ them, and frenzies 19, 22, 25 and 31 are never put out in section [1].
 ## Doors
 
 The door records are at 0x3da9e5: at most 64, 36 bytes each, counted at
-0x3dcab4. The loader's `DOOR` case (0x79bb9) makes one (0xe7e10) and keeps
-its index in the declaration's +4:
+0x3dcab4. A 65th door stops the game. The loader's `DOOR` case (0x79bb9)
+makes one (0xe7e10, then 0xe8600 with radius 2, then 0xe87a0) and keeps its
+index in the declaration's +4:
 - **+4, the state:** 0 open, 1 shut, 2 opening, 3 closing. It starts
   shut.
-- **+8:** 1 when the door is off, 0 when on. 0xe8600 then 0xe87a0 leave
-  every door off; `DOOR_ON` turns it on and `DOOR_OFF` off again.
-- **+0x26:** the declaration's flag, which `RESET` reads.
-- **The scan's door pass** (the start of 0xf3800) runs before the
-  triggers. For each door that is on and open or shut, and each player:
-  - in range (his block within +0xc of the door's block on both axes) and
-    shut: if he passes the check its type (+0x1f, the table at 0xf36b0)
-    names, the door opens (0xe84e0);
-  - out of range and open: if the doorway is clear (0xe8900, not read), it
-    starts closing (state 3): the block animation runs backwards (0x12350,
-    0x12450) and 0xe7d30 plays its sound.
-  - The checks: a `DOOR` (type 0) opens for a player in a car (his state
-    0). Others want an emergency vehicle (models 4, 5, 15, 16, 32 and 44,
-    or a car whose +0x34 is 14), a given car in a given colour, a given
-    model, or the mission's car; their kinds are not matched up yet.
-- **Opening** (0xe84e0): state 2. The block becomes field (0x69450 with
-  0x40), and the block animation starts forwards (0x122a0 with 15, then
-  0x12450).
-- A 65th door stops the game.
+- **+8:** 1 when the door is off, 0 when on. Every door loads off;
+  `DOOR_ON` turns it on (0xe8800) and `DOOR_OFF` off (0xe87a0). Both refuse
+  while it opens or shuts.
+- **+0xc:** its range, in blocks (2 for a `DOOR`).
+- **+0x10 to +0x16:** its facing and its declared block.
+- **+0x17, +0x1b:** the first frame of its animation and how many frames
+  (8 for a `DOOR`).
+- **+0x1f:** its check type (0 for a `DOOR`). 0xe8650, 0xe86c0 and 0xe8730
+  make types 2, 5 and 3 for the other door kinds, whose loaders are not
+  read.
+- **+0x26:** the declaration's flag, which `RESET` reads. `RESET`'s
+  clean-up (0xe84a0) marks a door without one shut and off, and leaves its
+  animation and the map as they are.
 
 **What a `DOOR` is** (0xe74d0, then 0xe7e10). Its numbers are its facing,
 the first frame of its animation and a floor tile:
-- the facing (the first number, 1 to 4, 0xe74d0) picks which side of the
-  declared block the door stands on (the tables at 0xe7dfc and 0xe7dec);
-- the door gets a block animation (0x120d0) of 8 frames from the second
-  number (0x12410), shown on its face (0x69ac0), and its block is flagged
-  0x80 (0x69670, which reads as flat);
-- its type (+0x1f) is 0 and its record starts shut and off.
+- **The facing** (the first number; 0xe74d0 passes 0 to 3, stops on 4 and
+  reads any other as 0) puts the door on the declared block's west (0),
+  east (1), north (2) or south (3) edge.
+- **The face.** The door gets a block animation (0x120d0) showing its first
+  frame (0x12410), and 0x69ac0 writes that animation's slot into one face
+  as its tile. The block is flagged 0x80 (0x69670), so it is drawn flat:
+  - facing 0: the declared block's east face, which a flat block draws on
+    its west edge;
+  - facing 1: the declared block's east face is cleared and the next
+    block east gets the door on its west face, both flagged;
+  - facing 2: the declared block's south face, drawn on its north edge;
+  - facing 3: as 1, southwards.
+- **The floor.** When the third number is not 0 (0xa8430 gives it to
+  0xe7e10), it becomes the lid of the three blocks under the door's row,
+  one layer down (the tables at 0xe7dec).
+
+**The block animation** (0x53-byte records at 0x142888, stepped by 0x124f0
+once a game frame, just before the script). 0x122a0 lays out the frames
+forwards and 0x12350 backwards; each shows for 15 game frames. On reaching
+the last frame the animation stops and calls the event dispatcher (0x10e60)
+with the kind 0x12450 gave it: 2 for a door that has opened (0xe8860:
+state 0) and 3 for one that has shut (0xe88a0: state 1). Both play sound
+0x26 at the door (0x15e20). An opening or shutting takes 105 game frames,
+4.5 seconds.
+
+**The scan's door pass** (the start of 0xf3800, before the triggers). For
+each door that is on and open or shut, and each player (his position by
+0xcdb40, his car's in a car):
+- in range (his block within the range of the door's block on both axes)
+  and shut: if he passes its check type (the table at 0xf36b0), the door
+  opens (0xe84e0). A `DOOR`'s check (type 0) is that he is in a car, his
+  state 0. Others want an emergency vehicle (models 4, 5, 15, 16, 32 and
+  44, or a car whose +0x34 is 14), a given car in a given colour (+0x21,
+  +0x23), a given model, or the mission's car.
+- out of range and open: unless a player is in the doorway (0xe8900: on
+  the declared block, or up to 3 blocks behind it on its axis), it starts
+  to shut (state 3): the animation runs backwards (0x12350, 0x12450) and
+  0xe7d30 runs (not read).
+
+**Opening** (0xe84e0): state 2; the declared block becomes field (0x69450
+with 0x40), and the animation starts forwards (0x122a0 with 15). **Shutting**
+from a command (0xe8580, for `PARK` and `CLOSE_DOOR`): state 3 and the
+animation backwards from its last frame, whatever the door was doing.
 
 AmiGTA1 (`gta_main.c`, `doors_build`) models the same door from research
-notes: a thin wall on one edge of the block beside the declared one, its
-face the animated tile, solid while shut. Opening clears the wall and turns
-the declared block to field; closing puts the wall back. It gives a `DOOR`
-radius 2 and plays a frame every 15 of the original's frames.
+notes, and agrees with all of the above that was checked: a thin wall on
+the door's edge, solid while shut, the declared block field once it opens.
+
+**In gfa-sim** (`gfa_sim::mission::Door`, `ScriptWorld::door_build`):
+- The world makes each door in its map when the mission starts
+  (`SimMap::set_block`, which gives the edited cell a column and record of
+  its own): the flags, the cleared face and the floor, as above.
+- The door's face is left empty in the map, and the renderer draws it on
+  its edge with a tile of its own past the style's, which the tile
+  animation table points at the door's frame now (`CityMesh::
+  build_with_doors`, `TileAnimator::set_door`).
+- Its wall is a thin wall in `SimMap` (stopping people, cars and shots),
+  cleared when the door starts to open and put back when it starts to shut,
+  as AmiGTA1 does. The original's collision with the door's face has not
+  been read, so a car can roll through a door still opening.
+- The record, the door pass, the animation and its timing are the
+  original's.
 
 Liberty City's opening turns on the seven bomb shop doors (31500 to
 31560). Before that, no bomb shop opens.
@@ -622,14 +674,25 @@ stay in it, or the command waits. Then, by the process's state:
      east, 8 west), and +0xa, +0xb1 and +0xbb are set as for the car's own
      control code, which is not read;
    - if he is at the wheel, he is made to get out (0xcf850) and walk to a
-     point 74 pixels out from the door on its line, facing it (the turns
-     at 0x132ba8: 0, 768, 512, 256 for p4 0 to 3).
+     point just outside the door, facing it: from the door block's corner,
+     (32, 74), (-10, 32), (32, -10) or (74, 32) pixels for p4 0 to 3, the
+     turns at 0x132ba8 (0, 768, 512, 256).
 3. **In.** While the car is still short of the door's block, it is pushed
    in at 10 (-10 facing out). Once he is out of the car (his ped's +0x66
    is no longer 7), the door shuts (0xe8580), the car stops and is no
-   longer the mission's (+0x12b -1), an event of kind 0 for the car runs
-   10 frames later (0x10b50 with 200 + the car), the command pays p5 and
-   takes p2, and 0xcdea0 and 0x759a0 run for the player (not read).
+   longer the mission's (+0x12b -1), an event of kind 0 for the car goes
+   on the timed queue for 10 frames (0x10b50 with 200 + the car), the
+   command pays p5 and takes p2, and 0xcdea0 and 0x759a0 run for the player
+   (not read). The event (0x9f863) takes the car away (0x1eb60) if it is
+   still there.
+
+In gfa-sim (`Vm::park`), all of this but three things:
+- the car's control fields are not set: gfa-sim leaves the car where it
+  stopped, which the test above has put inside the door's line;
+- he is not walked out: he stands at the point at once, on foot, facing
+  the door (`ScriptWorld::park_walk_out`). The car is put back in the
+  fleet where it stood;
+- 0xcd7f0, 0xcdea0 and 0x759a0 are not run.
 
 **`RESET`'s clean-up** (0x76490) takes away each car on the mission's list,
 together with its driver, unless a test keeps it (0x1e0f0, not read). One
@@ -738,17 +801,18 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
     waits for the career data, M8);
   - the trigger records in load order;
   - the scan for types 4, 12 and 13;
-  - the door records, which never move because the doors themselves are
-    not made yet;
+  - the `DOOR`s: made in the map, opened by the scan's door pass and shut
+    behind him or by a command, animated and drawn (see _Doors_);
   - the phones, drawn from the style as object 0x28 in the frame
     `MPHONE` sets, and the phone lock;
-  - the timed queue, for the two events the ported commands use;
+  - the timed queue, for the three events the ported commands use;
   - the view rectangle, from gfa-sim's model of the camera;
   - the arrow: placed each frame as 0xff0e0 does, on a fixed point or on
     a car, and drawn from the style;
   - the briefs, shown in gfa-app's brief box;
   - `PARKED_ON`'s cars, which stand in gfa-sim's fleet as the mission's.
     The clearing of their place and `RESET`'s clean-up are not ported;
+  - `PARK`, but for the walk out of the garage (see _Cars_);
   - the commands marked done or in part in `MISSION_OPCODES.md`.
 - **What the coverage report counts:** a command is done when every use of
   it in GTA's scripts runs as above, and in part when some uses wait.
@@ -777,24 +841,29 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
     (191). Its side processes watch the car (`150 IS_GOAL_DEAD`) and him
     (`430 IS_PED_IN_CAR`). On the garage's trigger, 225, `125
     IS_PED_IN_CAR` and `126 CHECK_CAR` pass, and `130 DOOR_ON` turns the
-    door on. The job waits at `135 PARK`.
+    door on.
+  - **The garage.** On the trigger the door opens for him, the car rolls
+    in, and `135 PARK` stands him outside, pays 20000 and shuts the door;
+    the car is taken away. `170 CLOSE_DOOR` shuts it again, `175
+    SPEECH_BRIEF` shows 1004, `178 DOOR_OFF` turns it off and `190 ARROW`
+    points at phone 72 for the next job, where the run waits on `205
+    P_BRIEF_TIMED`.
   - **The checks.** `tools/scripts/mission_opening.txt`,
     `mission_crates.txt`, `mission_phones.txt` and `mission_job1.txt`
     check this.
-- **Next:** the garage: the doors themselves (made in the map, opened by
-  the scan's door pass, closed by `CLOSE_DOOR`), then `PARK`. Then the
-  section's own cars (`PARKED`), which the later jobs' car commands name.
+- **Next:** the second job's commands (`P_BRIEF_TIMED`, `ANSWER`,
+  `CANCEL_BRIEFING`, `MESSAGE_BRIEF`), and the section's own cars
+  (`PARKED`), which the later jobs' car commands name.
 - **Still to read:**
-  - the other trigger types, and the doors' scan pass;
+  - the other trigger types;
   - the per-kind `ENABLE` routine;
   - the brief clean-ups (0x102260, 0x1029a0), and kinds 0 and 2 of the
     brief routine (0x102ec0, 0x1031d0);
   - `RESET`'s test for keeping a car (0x1e0f0);
-  - for the doors: which kinds get which check type, the range (+0xc),
-    the doorway test (0xe8900), the block animation's timing (0x12350,
-    0x122a0) and what the door does to the map in each facing;
-  - for `PARK`: the car's control fields it sets, and 0xcd7f0, 0xcdea0
-    and 0x759a0;
+  - for the doors: the other door kinds' loaders and which check type each
+    gets, the original's collision with a door's face, and 0xe7d30;
+  - for `PARK`: the walk out of the garage (0xcf850), the car's control
+    fields it sets, and 0xcd7f0, 0xcdea0 and 0x759a0;
   - the timed queue's kind 4;
   - how a `TELEPHONE`'s turn reaches the screen. gfa-app draws it as
     Carnage3D reads the map's objects (clockwise, the art facing south).

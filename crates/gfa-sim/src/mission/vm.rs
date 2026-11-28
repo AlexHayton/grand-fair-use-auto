@@ -101,8 +101,7 @@ pub enum TriggerState {
 }
 
 /// A trigger record (GTA8.EXE's 29 bytes at 0x3db2e8, made by 0xe8340).
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Trigger {
     pub state: TriggerState,
     /// GTA8.EXE's trigger type, 0 to 33 (record +4). `TRIGGER` makes 4.
@@ -142,8 +141,7 @@ pub enum DoorState {
 /// closes it behind him (`docs/MISSION_VM.md`, "Doors"); the world makes
 /// it in the map ([`ScriptWorld::door_build`]) and the renderer draws its
 /// frame.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Door {
     pub state: DoorState,
     /// Turned on by `DOOR_ON`, so it can open (the record's +8, 0 when on).
@@ -167,8 +165,7 @@ pub struct Door {
 /// A door's animation running (0x122a0 forwards, 0x12350 backwards): a
 /// step every [`DOOR_FRAME_DELAY`] game frames; on reaching the last of
 /// [`DOOR_FRAMES`], the door is open or shut (0xe8860, 0xe88a0).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DoorAnim {
     pub opening: bool,
     /// Which frame of the run it shows, from 0.
@@ -185,10 +182,8 @@ const DOOR_FRAME_DELAY: u8 = 15;
 /// axes (0xe8600 with 2).
 const DOOR_RADIUS: i32 = 2;
 
-
 /// A phone (GTA8.EXE's object 0x28, made by 0x76da0 for each `TELEPHONE`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Phone {
     /// The declaration's block: the phone stands at its centre.
     pub block: [i32; 3],
@@ -201,21 +196,22 @@ pub struct Phone {
 }
 
 /// An event on GTA8.EXE's timed queue (0x10b50 puts one on, 0x10ed0 runs
-/// the ones due once a frame, before the script). Only the two the ported
+/// the ones due once a frame, before the script). Only the ones the ported
 /// commands schedule are kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Event {
     /// Kind 0 with 20, from `STARTUP`: sound 0 (0x16870). Sound is M8's.
     StartupSound,
     /// Kind 0 with 50 + the player, from answering a phone: his phone lock
     /// ends (0x2d24f0 cleared, at 0x9f85d).
     PhoneLockOver,
+    /// Kind 0 with 200 + a car, from `PARK`: the car parked in the garage
+    /// is taken away (0x1eb60), if it is still there (0x9f863).
+    RemoveCar(u64),
 }
 
 /// A declaration as the interpreter keeps it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Decl {
     pub label: i32,
     /// `None` for a name GTA8.EXE does not know.
@@ -233,8 +229,7 @@ pub struct Decl {
 
 /// A command. Its numbers can change as it runs: `SURVIVE` counts in its
 /// `p3`, and `KICKSTART` writes its record into `p4` and its slot into `p5`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Cmd {
     pub label: i32,
     /// `None` for a name GTA8.EXE does not know.
@@ -245,8 +240,7 @@ pub struct Cmd {
 }
 
 /// A process slot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Proc {
     pub in_use: bool,
     /// The command it is on, by index.
@@ -275,8 +269,7 @@ impl Proc {
 /// What the arrow follows (its +0, read each frame by 0xfefe0). The
 /// original also follows a ped (3) and a player (4), whose setters' commands
 /// are not ported.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Follows {
     /// 1: a fixed point (`ARROW`, 0xfee50).
     Point,
@@ -286,8 +279,7 @@ pub enum Follows {
 
 /// The arrow `ARROW` and `ARROWCAR` put up (GTA8.EXE's first arrow,
 /// 0x3e73e0), in the original's pixels: 16.16, 64 to a block.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Arrow {
     pub follows: Follows,
     /// What it points at (0x3e73e6): x, y and z. A car's x and y are read
@@ -315,11 +307,10 @@ const ARROW_EASE_STEP: i32 = 8;
 /// A text a command puts in the brief box at the bottom of the screen.
 /// GTA8.EXE's 0x1023d0 looks the key up in the text file and hands it to
 /// 0x101f00 with the icon; the world passes it on to the HUD.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Brief {
-    /// `BRIEF` shows the phone (0x101f00's kind 0), `MOBILE_BRIEF` the
-    /// mobile (kind 2).
+    /// `BRIEF` shows the phone (0x101f00's kind 0), `SPEECH_BRIEF` the talk
+    /// icon (kind 1), `MOBILE_BRIEF` the mobile (kind 2).
     pub icon: BriefKind,
     /// The text's key: the key's decimal digits name it (0x10fd8d).
     pub key: i32,
@@ -329,8 +320,7 @@ pub struct Brief {
 const FIRST_BRIEF_KEY: i32 = 1000;
 
 /// One section's script, running.
-#[derive(Debug, Clone)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Vm {
     pub section: u32,
     pub decls: Vec<Decl>,
@@ -361,6 +351,9 @@ pub struct Vm {
     /// the world's handle for each. Such a declaration has become a `CAR`
     /// whose handle is its index here (GTA8.EXE's is the car's own index).
     pub cars: Vec<u64>,
+    /// The car the player is parking (`PARK`, 0x26d6cc), from the first
+    /// frame he sits in one with the command running.
+    park_car: Option<u64>,
     /// The event clock (0x1427a0): one a game frame.
     clock: u32,
     /// Timed events, soonest first: (due, event).
@@ -403,6 +396,7 @@ impl Vm {
             phone_lock: false,
             phones: Vec::new(),
             cars: Vec::new(),
+            park_car: None,
             clock: 0,
             events: Vec::new(),
             briefs: Vec::new(),
@@ -766,7 +760,7 @@ impl Vm {
     /// One game frame: the events due, the trigger scan, then every process
     /// once.
     pub fn run_frame(&mut self, w: &mut dyn ScriptWorld) {
-        self.run_events();
+        self.run_events(w);
         self.step_doors(w);
         self.scan_triggers(w);
         for slot in 0..SLOTS {
@@ -854,7 +848,7 @@ impl Vm {
     }
 
     /// 0x10ed0: the events due now, then the clock moves on.
-    fn run_events(&mut self) {
+    fn run_events(&mut self, w: &mut dyn ScriptWorld) {
         while self.events.first().is_some_and(|&(d, _)| d == self.clock) {
             let (_, e) = self.events.remove(0);
             match e {
@@ -865,6 +859,7 @@ impl Vm {
                     self.phone_lock = false;
                     self.log.push("mission: the phones can ring again".into());
                 }
+                Event::RemoveCar(car) => w.car_remove(car),
             }
         }
         self.clock = self.clock.wrapping_add(1);
@@ -1233,7 +1228,11 @@ impl Vm {
         match op {
             // The empty case: the process stays on it.
             Op::Donowt | Op::Driveon | Op::Unused122 | Op::Unused123 => Step::Stay,
-            Op::End => {self.kill(slot); w.end_chapter(p1,self.cmds[ci].label);Step::Moved}
+            Op::End => {
+                self.kill(slot);
+                w.end_chapter(p1, self.cmds[ci].label);
+                Step::Moved
+            }
             Op::MissionEnd => {
                 w.mission_done(self.cmds[ci].label);
                 self.paid(slot, w)
@@ -1627,6 +1626,8 @@ impl Vm {
                 self.door_close(k, w);
                 self.paid(slot, w)
             }
+            // 0x7f1e0.
+            Op::Park => self.park(p, slot, w),
             // 0xa5d86: text p5 (a word) by the talk icon (0xf1d10, kind 4);
             // moves on by p2 without pay.
             Op::SpeechBrief => {
@@ -1721,11 +1722,15 @@ impl Vm {
         let ring = self.cmds[ci].p[3];
         let (hx, hy) = (px >> 15, py >> 15);
         let mut rang = None;
+        let mut ring_block = None;
         for (i, &d) in phones.iter().enumerate() {
             let handle = self.decls[d].handle;
             if handle > -1 && (ring == 0 || ring == RING_SECOND) {
                 rang = Some(ring);
                 if let Some(p) = self.phone_mut(d) {
+                    if ring_block.is_none() {
+                        ring_block = Some(p.block);
+                    }
                     p.frame = match p.frame {
                         2 => 3,
                         3 => 2,
@@ -1740,12 +1745,103 @@ impl Vm {
                 return self.answer(slot, ci, i, d);
             }
         }
+        if let Some(block) = ring_block {
+            w.phone_sound(block);
+        }
         match rang {
             Some(0) => self.cmds[ci].p[3] = -1,
             Some(_) => self.cmds[ci].p[3] = RING_START,
             None => {}
         }
         Step::Stay
+    }
+
+    /// `PARK` (0x7f1e0): he brings a car into p1's garage and leaves it
+    /// there. The car being parked is the first one he sits in while the
+    /// command runs; until he is out of it, he must stay in it. By the
+    /// process's state:
+    /// 1. Arriving: on to 2. (For a `PARK` without p3, the original also
+    ///    runs 0xcd7f0 when the car is in its trigger's area; not read.)
+    /// 2. Once the car is inside the door's block by half its length,
+    ///    coming in from p4's side, the game takes it over and he gets out
+    ///    and walks to a point just outside the door, facing it (gfa-sim
+    ///    stands him there at once: [`ScriptWorld::park_walk_out`]).
+    /// 3. Once he is out of it, the door shuts (0xe8580), the car is no
+    ///    longer the mission's and goes 10 frames later, and the command
+    ///    pays p5 and takes p2. (The original pushes a car that rolled back
+    ///    out in again first, and runs 0xcdea0 and 0x759a0; not read.)
+    fn park(&mut self, p: [i32; 5], slot: usize, w: &mut dyn ScriptWorld) -> Step {
+        let [p1, _, _, p4, _] = p;
+        let d = &self.decls[self.decl_index(p1)];
+        if d.kind != Some(DeclKind::Door) {
+            return Step::Wait("PARK at a gate or specific door, whose loaders are not read");
+        }
+        let Some(k) = usize::try_from(d.handle)
+            .ok()
+            .filter(|&k| k < self.doors.len())
+        else {
+            return Step::Wait("PARK at a DOOR that got no record");
+        };
+        if !(0..=3).contains(&p4) {
+            return Step::Stay;
+        }
+        let state = self.procs[slot].state;
+        let car = match self.park_car {
+            None => match w.player_car() {
+                Some(car) => {
+                    self.park_car = Some(car);
+                    car
+                }
+                None => return Step::Stay,
+            },
+            Some(car) => {
+                if state < 3 && w.player_car() != Some(car) {
+                    return Step::Stay;
+                }
+                car
+            }
+        };
+        match state {
+            1 => {
+                self.procs[slot].state = 2;
+                Step::Stay
+            }
+            2 => {
+                let (Some((x, y)), Some(length)) = (w.car_pos(car), w.car_length(car)) else {
+                    return Step::Stay;
+                };
+                let [bx, by, _] = self.doors[k].place.block;
+                let (dx, dy) = (bx * 64, by * 64);
+                if !park_inside(p4, (x >> 16, y >> 16), length, (dx, dy)) {
+                    return Step::Stay;
+                }
+                // 0x132ba8: the way he faces, for p4 0 to 3.
+                const TURN: [i32; 4] = [0, 768, 512, 256];
+                let at = match p4 {
+                    0 => (dx + 32, dy + 74),
+                    1 => (dx - 10, dy + 32),
+                    2 => (dx + 32, dy - 10),
+                    _ => (dx + 74, dy + 32),
+                };
+                if w.player_in_car().is_some() {
+                    w.park_walk_out(at, TURN[p4 as usize]);
+                }
+                self.log.push(format!("mission: car parked at door {p1}"));
+                self.procs[slot].state = 3;
+                Step::Stay
+            }
+            3 => {
+                if w.player_in_car().is_some() {
+                    return Step::Stay;
+                }
+                self.door_close(k, w);
+                w.car_unmark(car);
+                self.schedule(10, Event::RemoveCar(car));
+                self.park_car = None;
+                self.paid(slot, w)
+            }
+            _ => Step::Stay,
+        }
     }
 
     /// 0x7d700: he answered the `i`th phone, `d`. Every other process ends
@@ -1840,8 +1936,34 @@ impl Vm {
         h.u32(self.clock);
         for &(due, e) in &self.events {
             h.u32(due);
-            h.u8(e as u8);
+            match e {
+                Event::StartupSound => h.u8(0),
+                Event::PhoneLockOver => h.u8(1),
+                Event::RemoveCar(car) => {
+                    h.u8(2);
+                    h.bytes(&car.to_le_bytes());
+                }
+            }
         }
+        h.bytes(&self.park_car.unwrap_or(0).to_le_bytes());
+    }
+}
+
+/// `PARK`'s test (0x7f4d0, 0x7f663, 0x7f7d7, 0x7f971): is the car at
+/// `(x, y)` (whole pixels) inside the door's block at `(dx, dy)` by half its
+/// length (32 pixels, or 64 for one longer than a block), coming in from
+/// p4's side, and no more than 3 blocks past it, and within 64 pixels of its
+/// line? p4 0 comes in northwards, 1 eastwards, 2 southwards, 3 westwards.
+fn park_inside(p4: i32, (x, y): (i32, i32), length: i32, (dx, dy): (i32, i32)) -> bool {
+    let half = if length > 64 { 64 } else { 32 };
+    let (bx, by) = (x >> 6, y >> 6);
+    let along_x = (dx - 64..=dx + 64).contains(&x);
+    let along_y = (dy - 64..=dy + 64).contains(&y);
+    match p4 {
+        0 => y < dy + 64 - half && by > (dy >> 6) - 3 && along_x,
+        1 => x > dx + half && bx < (dx >> 6) + 3 && along_y,
+        2 => y > dy + half && by < (dy >> 6) + 3 && along_x,
+        _ => x < dx + 64 - half && bx > (dx >> 6) - 3 && along_y,
     }
 }
 
@@ -1996,6 +2118,12 @@ mod tests {
         in_car: Option<u8>,
         /// His health, if not 100.
         health: Option<i32>,
+        /// What the doors asked of the map, in order.
+        doors: Vec<String>,
+        /// Blocks at which a payphone rang, in order.
+        phone_rings: Vec<[i32; 3]>,
+        /// What `PARK` did with the car and him.
+        parked: Vec<String>,
     }
 
     /// A car `car_on` made: its handle, what it was asked for, and where it
@@ -2092,6 +2220,38 @@ mod tests {
         }
         fn player_health(&self) -> i32 {
             self.health.unwrap_or(100)
+        }
+        fn door_build(&mut self, d: &DoorPlace) {
+            self.doors
+                .push(format!("build {:?} {} {}", d.block, d.facing, d.lid));
+        }
+        fn door_wall(&mut self, _: &DoorPlace, solid: bool) {
+            self.doors.push(format!("wall {solid}"));
+        }
+        fn door_field(&mut self, _: &DoorPlace) {
+            self.doors.push("field".into());
+        }
+        fn door_sound(&mut self, _: &DoorPlace) {
+            self.doors.push("sound".into());
+        }
+        fn phone_sound(&mut self, block: [i32; 3]) {
+            self.phone_rings.push(block);
+        }
+        fn car_length(&self, car: u64) -> Option<i32> {
+            self.made.iter().any(|c| c.handle == car).then_some(62)
+        }
+        /// He gets out, and the car stands where it is.
+        fn park_walk_out(&mut self, (x, y): (i32, i32), turn: i32) -> bool {
+            self.parked.push(format!("out at ({x},{y}) facing {turn}"));
+            self.driving = None;
+            self.in_car = None;
+            true
+        }
+        fn car_unmark(&mut self, car: u64) {
+            self.parked.push(format!("unmark {car}"));
+        }
+        fn car_remove(&mut self, car: u64) {
+            self.parked.push(format!("remove {car}"));
         }
     }
 
@@ -2410,8 +2570,10 @@ mod tests {
         };
         frames(&mut v, &mut w, 25);
         assert_eq!(v.cmds[1].p[3], -1, "the first ring, at 0");
+        assert_eq!(w.phone_rings, vec![[50, 50, 4]]);
         frames(&mut v, &mut w, 9);
         assert_eq!(v.cmds[1].p[3], 25, "the second, at -10");
+        assert_eq!(w.phone_rings, vec![[50, 50, 4], [50, 50, 4]]);
         w.block = Some((66, 50));
         frames(&mut v, &mut w, 1);
         assert!(jobs(&v).iter().all(|j| j.2 != "MPHONE"), "the slot is free");
@@ -2765,5 +2927,158 @@ mod tests {
         let mut v = vm("293 1 (106,119,4) PARKED 31 0\n-1\n0 IS_GOAL_DEAD 293 0 0 0 0\n-1\n");
         frames(&mut v, &mut w, 2);
         assert_eq!(on(&v), (0, "IS_GOAL_DEAD"), "the loader's car waits");
+    }
+
+    /// Liberty City's first garage: door 191, on the east edge of
+    /// (114,104) at the original's height 3.
+    const DOOR_191: &str = "191 (114,104,3) DOOR 1 11 7\n-1\n";
+
+    #[test]
+    fn a_door_is_made_in_the_map_shut_and_off() {
+        let mut v = vm(&format!("{DOOR_191}0 DONOWT 0 0 0 0 0\n-1\n"));
+        let mut w = Fake::default();
+        v.place_doors(&mut w);
+        assert_eq!(w.doors, vec!["build [114, 104, 2] 1 7"]);
+        let d = &v.doors[0];
+        assert_eq!(
+            (d.state, d.on, d.first, d.frame),
+            (DoorState::Shut, false, 11, 0)
+        );
+        assert_eq!(
+            d.place.face(),
+            (115, 104, 2, false),
+            "the next block's west edge"
+        );
+    }
+
+    #[test]
+    fn the_door_opens_for_him_in_a_car_and_shuts_behind_him() {
+        let mut v = vm(&format!(
+            "{DOOR_191}0 DOOR_ON 191 0 0 0 0\n1 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        // On foot beside it: it stays shut.
+        let mut w = Fake {
+            block: Some((115, 104)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 3);
+        assert!(v.doors[0].on);
+        assert_eq!(v.doors[0].state, DoorState::Shut, "only for a car");
+        // In a car, two blocks off: it opens, a frame every 15.
+        w.car = Some(18);
+        w.block = Some((116, 104));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.doors[0].state, DoorState::Opening);
+        assert_eq!(w.doors, vec!["field", "wall false"]);
+        frames(&mut v, &mut w, 15);
+        assert_eq!(v.doors[0].frame, 1);
+        frames(&mut v, &mut w, 15 * 6 - 1);
+        assert_eq!(v.doors[0].state, DoorState::Opening);
+        frames(&mut v, &mut w, 1);
+        assert_eq!((v.doors[0].state, v.doors[0].frame), (DoorState::Open, 7));
+        assert_eq!(w.doors.last().map(String::as_str), Some("sound"));
+        // Three blocks in, out of its range but in the doorway: it stays.
+        w.block = Some((111, 104));
+        frames(&mut v, &mut w, 5);
+        assert_eq!(v.doors[0].state, DoorState::Open);
+        // Gone: it shuts, the wall back at once, the frames run backwards.
+        w.block = Some((120, 104));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            (v.doors[0].state, v.doors[0].frame),
+            (DoorState::Closing, 7)
+        );
+        assert_eq!(w.doors.last().map(String::as_str), Some("wall true"));
+        frames(&mut v, &mut w, 15 * 7);
+        assert_eq!((v.doors[0].state, v.doors[0].frame), (DoorState::Shut, 0));
+    }
+
+    #[test]
+    fn close_door_shuts_it_whatever_it_was_doing_and_pays() {
+        let mut v = vm(&format!(
+            "{DOOR_191}0 CLOSE_DOOR 191 0 0 0 5\n1 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.doors[0].state, DoorState::Closing, "even from shut");
+        assert_eq!(w.paid, vec![5]);
+        assert_eq!(on(&v), (1, "DONOWT"));
+        frames(&mut v, &mut w, 15 * 7);
+        assert_eq!(v.doors[0].state, DoorState::Shut);
+    }
+
+    #[test]
+    fn speech_brief_shows_its_text_by_the_talk_icon() {
+        let mut v = vm("-1\n0 SPEECH_BRIEF 0 0 0 0 1004\n1 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            v.drain_briefs(),
+            vec![Brief {
+                icon: BriefKind::Talk,
+                key: 1004
+            }]
+        );
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn park_takes_the_car_in_and_pays_once_he_is_out() {
+        let mut v = vm(&format!(
+            "{}189 (167,97,4) FUTURECAR 18 256\n-1\n\
+             0 PARKED_ON 189 0 0 0 0\n1 PARK 191 0 0 3 20000\n2 DONOWT 0 0 0 0 0\n-1\n",
+            DOOR_191.trim_end_matches("-1\n")
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert_eq!(on(&v), (1, "PARK"), "not in a car: it waits");
+        // At the wheel of car 189, still out by the car park.
+        w.driving = Some(7000);
+        w.in_car = Some(18);
+        frames(&mut v, &mut w, 3);
+        assert!(w.parked.is_empty());
+        // Into the door's block, coming in westwards: x below 114 * 64 + 32.
+        w.made[0].at = (7330 << 16, 6688 << 16);
+        frames(&mut v, &mut w, 1);
+        assert!(w.parked.is_empty(), "not far enough in");
+        w.made[0].at = (7327 << 16, 6688 << 16);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.parked, vec!["out at (7370,6688) facing 256"]);
+        assert!(w.paid.is_empty());
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.doors[0].state, DoorState::Closing);
+        assert_eq!(w.paid, vec![20000]);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert_eq!(w.parked.last().map(String::as_str), Some("unmark 7000"));
+        // The queue's clock has moved on past this frame: 11 frames.
+        frames(&mut v, &mut w, 10);
+        assert_eq!(w.parked.last().map(String::as_str), Some("unmark 7000"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.parked.last().map(String::as_str), Some("remove 7000"));
+    }
+
+    #[test]
+    fn park_inside_reads_each_side() {
+        let door = (114 * 64, 104 * 64);
+        let mid = (114 * 64 + 32, 104 * 64 + 32);
+        // Westwards (3): past the door's line by half a car.
+        assert!(park_inside(3, (door.0 + 31, mid.1), 62, door));
+        assert!(!park_inside(3, (door.0 + 32, mid.1), 62, door));
+        assert!(
+            !park_inside(3, (door.0 + 31, mid.1), 130, door),
+            "a long car needs 64"
+        );
+        assert!(
+            !park_inside(3, (door.0 - 3 * 64, mid.1), 62, door),
+            "3 blocks past"
+        );
+        assert!(
+            !park_inside(3, (door.0 + 31, door.1 + 65), 62, door),
+            "off its line"
+        );
+        // Eastwards (1), northwards (0), southwards (2).
+        assert!(park_inside(1, (door.0 + 33, mid.1), 62, door));
+        assert!(park_inside(0, (mid.0, door.1 + 31), 62, door));
+        assert!(park_inside(2, (mid.0, door.1 + 33), 62, door));
     }
 }

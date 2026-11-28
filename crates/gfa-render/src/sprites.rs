@@ -210,6 +210,19 @@ pub fn startup_height(z: i16) -> f32 {
     f32::from(6 * 64 - 1 - z)
 }
 
+/// Height in map pixels of a non-vehicle startup object of `kind` at `z`.
+/// Tree canopies (`kind` `26..=28`) are raised 8 map pixels above their map
+/// `z`, matching `GTA8.EXE` (`0xad5ef..0xad5fe`), so they float above cars
+/// and pedestrians with perspective parallax.
+pub fn startup_object_height(kind: u8, z: i16) -> f32 {
+    let z = if matches!(kind, 26..=28) {
+        z.saturating_sub(8)
+    } else {
+        z
+    };
+    startup_height(z)
+}
+
 /// A startup object's heading: its rotation field counts 1024 steps a turn,
 /// clockwise from north (256 is east, as Carnage3D reads it). Radians.
 pub fn startup_heading(rotation: i16) -> f32 {
@@ -409,6 +422,13 @@ pub fn wreck_sprite(style: &Style, vtype: u8) -> Option<usize> {
 /// furniture, and the vehicles the simulation does not own (trains and
 /// trams, until it does). Returns how many were skipped for want of a
 /// sprite.
+///
+/// Invisible collision objects (`status == 3`, such as tree trunks `68` and
+/// invisible barriers `65/66/71/72/73`) are intentionally omitted without
+/// counting as missing sprites, matching `GTA8.EXE` (`0xad666`, `0x68149`).
+/// Tree canopies (`kind` `26..=28`) are raised 8 map pixels above their map
+/// `z`, matching `GTA8.EXE` (`0xad5ef..0xad5fe`), so they float above cars
+/// and pedestrians with perspective parallax.
 pub fn push_startup_objects(
     map: &gfa_formats::cmp::Cmp,
     style: &Style,
@@ -416,11 +436,12 @@ pub fn push_startup_objects(
     batch: &mut SpriteBatch,
     keep: impl Fn(&gfa_formats::cmp::StartupObject) -> bool,
 ) -> usize {
+    const STATUS_INVISIBLE: u8 = 3;
     let mut skipped = 0;
     for o in map.objects.iter().filter(|o| keep(o)) {
         // A remap byte of 128 and up marks a car whose model is `kind`.
-        let found = if o.remap >= 128 {
-            style
+        let (found, height) = if o.remap >= 128 {
+            let found = style
                 .cars
                 .iter()
                 .position(|c| c.model == o.kind)
@@ -431,13 +452,22 @@ pub fn push_startup_objects(
                         remap: o.remap - 128,
                     };
                     Some((sprite, colours))
-                })
+                });
+            (found, startup_height(o.z))
         } else {
-            style
+            if style
+                .objects
+                .get(o.kind as usize)
+                .is_some_and(|info| info.status == STATUS_INVISIBLE)
+            {
+                continue;
+            }
+            let found = style
                 .objects
                 .get(o.kind as usize)
                 .and_then(|info| style.object_sprite(info))
-                .map(|s| (s, SpriteColours::Own))
+                .map(|s| (s, SpriteColours::Own));
+            (found, startup_object_height(o.kind, o.z))
         };
         let Some((sprite, colours)) = found else {
             skipped += 1;
@@ -447,7 +477,7 @@ pub fn push_startup_objects(
             pos: [
                 f32::from(o.x),
                 f32::from(o.y),
-                startup_height(o.z),
+                height,
                 draw_angle(startup_heading(o.rotation)),
             ],
             rect: atlas.rects[sprite],
@@ -714,5 +744,13 @@ mod tests {
         b.push(inst(128.0, 3));
         let order: Vec<u16> = b.sorted().iter().map(|i| i.rect[0]).collect();
         assert_eq!(order, [2, 1, 3]);
+    }
+
+    #[test]
+    fn tree_startup_objects_float_above_ground() {
+        assert_eq!(startup_object_height(26, 255), 136.0);
+        assert_eq!(startup_object_height(27, 255), 136.0);
+        assert_eq!(startup_object_height(28, 255), 136.0);
+        assert_eq!(startup_object_height(1, 255), 128.0);
     }
 }

@@ -117,8 +117,8 @@ them.
     `KEEP_THIS_PROC`, `KILL_SIDE_PROC`;
   - triggers and counters: `DISABLE`, `COMPARE`, `INCCOUNT`, `DECCOUNT`;
   - crates: `POWERUP_OFF`, `IS_POWERUP_DONE`;
-  - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `ARROW_OFF`. Their
-    texts go to the HUD's brief box;
+  - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `SPEECH_BRIEF`,
+    `ARROW_OFF`. Their texts go to the HUD's brief box;
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
 - **Commands it carries out in part:**
   - `ENABLE`: it waits when the declaration is a door or a watch trigger.
@@ -130,8 +130,10 @@ them.
   - `POWERUP_ON`: it waits when the label names no `POWERUP`. That is 56
     uses in sections [102] and [103], which in the original read
     declaration record 0.
-  - `DOOR_ON` and `DOOR_OFF`: they wait on the gates and specific doors
-    (20 uses), whose loaders have not been read.
+  - `DOOR_ON`, `DOOR_OFF`, `CLOSE_DOOR` and `PARK`: they wait on the
+    gates and specific doors, whose loaders have not been read. `PARK`
+    stands him outside the door at once, where the original has him get
+    out and walk there.
   - `MPHONE`: it waits on its one use whose labels name no `TELEPHONE`.
   - `ARROWCAR`, `STEAL`, `CHECK_CAR` and `IS_GOAL_DEAD`: they wait on
     the cars and people the section's loader makes (`PARKED`, `HELLS`,
@@ -150,8 +152,10 @@ them.
     and keeps each `FUTURECAR`'s model and turn for its `PARKED_ON`.
     Every other kind that makes a trigger gets its record in the
     original's order, but none of those fires yet.
-  - Each `DOOR` gets its door record, which `DOOR_ON`, `DOOR_OFF` and
-    `RESET` use. The door itself is not made yet, so it never moves.
+  - Each `DOOR` is made in the map as the original makes it: its blocks
+    flagged flat, a wall on its edge, and its face drawn from the style's
+    aux tiles. The scan's door pass opens it for a player in a car and
+    shuts it behind him, and it animates as the original's does.
   - The world reads five kinds when it loads a level:
     - `PLAYER` (the start);
     - `POWERUP`: a crate on every one, which only a test script without
@@ -166,12 +170,11 @@ number. In the gfa-sim column, `yes` marks a command the VM carries out or
 a declaration kind the world reads.
 
 <!-- BEGIN gfa-tool mission coverage --markdown -->
-
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 18 of them, 8386 of the 20130 lines (41.6%), and 13 more in part (4896 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 19 of them, 8699 of the 20130 lines (43.2%), and 15 more in part (4978 lines).
 
-Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 15 of them, 2793 of the 4568 lines (61.1%).
+Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 16 of them, 2936 of the 4568 lines (64.2%).
 
 | No. | Command                    | Lines | [1] | [2] | [102] | [103] | [202] | [203] | gfa-sim |
 | --: | -------------------------- | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
@@ -192,7 +195,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  26 | `ARROW`                    |   393 |  72 |  93 |    91 |    62 |    39 |    36 | part    |
 |  31 | `PED_ON`                   |   392 |  23 |  39 |    54 |    98 |    85 |    93 |         |
 | 128 | `COMPARE`                  |   331 |  64 |  67 |    11 |    12 |    65 |   112 | yes     |
-| 110 | `SPEECH_BRIEF`             |   313 |  36 |  54 |    49 |    30 |    57 |    87 |         |
+| 110 | `SPEECH_BRIEF`             |   313 |  36 |  54 |    49 |    30 |    57 |    87 | yes     |
 | 142 | `RESET_KF`                 |   280 |  21 |  21 |    34 |    34 |    80 |    90 |         |
 |   3 | `STEAL`                    |   255 |  21 |  35 |    59 |    24 |    90 |    26 | part    |
 | 106 | `GENERAL_ONSCREEN`         |   247 |  23 |  18 |     9 |    16 |    50 |   131 | part    |
@@ -227,7 +230,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  71 | `DOOR_OFF`                 |    54 |   2 |  12 |     6 |     4 |    15 |    15 | part    |
 | 138 | `KF_CANCEL_BRIEFING`       |    54 |   0 |   0 |    12 |    12 |    15 |    15 |         |
 |  79 | `KILL_PED`                 |    54 |  10 |  12 |     1 |     3 |    12 |    16 |         |
-|  23 | `PARK`                     |    51 |   7 |  18 |     6 |     6 |    12 |     2 |         |
+|  23 | `PARK`                     |    51 |   7 |  18 |     6 |     6 |    12 |     2 | part    |
 |  17 | `DONOWT`                   |    48 |  16 |  27 |     2 |     1 |     1 |     1 | yes     |
 |   2 | `ANSWER`                   |    47 |   5 |   5 |    16 |     8 |     5 |     8 |         |
 |   9 | `SENDTO`                   |    46 |   0 |  17 |     3 |    13 |    10 |     3 |         |
@@ -243,7 +246,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 139 | `KF_BRIEF_GENERAL`         |    32 |   0 |   0 |     0 |     0 |    15 |    17 |         |
 | 140 | `KF_CANCEL_GENERAL`        |    32 |   0 |   0 |     0 |     0 |    15 |    17 |         |
 | 100 | `POWERUP_OFF`              |    32 |   0 |   0 |     0 |     0 |    15 |    17 | yes     |
-|  74 | `CLOSE_DOOR`               |    31 |   3 |  14 |     3 |     4 |     6 |     1 |         |
+|  74 | `CLOSE_DOOR`               |    31 |   3 |  14 |     3 |     4 |     6 |     1 | part    |
 | 120 | `IS_PED_ARRESTED`          |    27 |   4 |   6 |     1 |     4 |     6 |     6 |         |
 |  28 | `UNLOCK_DOOR`              |    27 |   0 |   3 |     6 |     5 |     3 |    10 |         |
 |  66 | `CHANGE_BLOCK`             |    26 |   0 |   0 |     7 |     1 |     9 |     9 |         |
@@ -318,7 +321,7 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |  29 | `FUTURECAR`              |   227 |  11 |  36 |    28 |    43 |    67 |    42 | yes     |
 |  10 | `TARGET`                 |   171 |  13 |  25 |    15 |    47 |    20 |    51 | yes     |
 |  12 | `COUNTER`                |   145 |  11 |  11 |    17 |    19 |    34 |    53 | yes     |
-|   9 | `DOOR`                   |   143 |  15 |  31 |    31 |    33 |    12 |    21 |         |
+|   9 | `DOOR`                   |   143 |  15 |  31 |    31 |    33 |    12 |    21 | yes     |
 |   5 | `PARKED`                 |    74 |   9 |  12 |     8 |     9 |    19 |    17 |         |
 |  25 | `CARTRIGGER`             |    71 |   7 |  11 |     6 |     9 |    19 |    19 |         |
 |  42 | `DUM_MISSION_TRIG`       |    68 |   1 |  38 |     2 |    13 |    11 |     3 |         |
@@ -361,5 +364,4 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |   2 | `OBJECT`                 |     1 |   1 |   0 |     0 |     0 |     0 |     0 |         |
 
 In the original's table but used by none of these sections: `CAR`, `DRIVER`, `MODEL`, `CLOCK`, `ESCORT`, `CARBOMB`, `ESCORTED`, `STOPPED`, `INIT`, `FUTUREDROP`, `DRIVER_PARK`, `ONETRIGGER`, `MODEL_DOOR`, `MY_MODEL`, `CLOCK_START`, `CLOCK_STOP`, `MIDPOINT_MULTI`, `MID_MULTI_SETUP`, `FINAL_MULTI`, `SPECIFIC_DOOR_BOMB`, `SETUP_SPEED`, `CANNON_START`.
-
 <!-- END gfa-tool mission coverage --markdown -->

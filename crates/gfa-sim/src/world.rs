@@ -38,8 +38,7 @@ pub const FOOT_ARREST_TICKS: i32 = 14;
 pub const BUST_TICKS: i32 = 150;
 
 /// Full-screen card state after arrest or death.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Card {
     #[default]
     None,
@@ -48,8 +47,7 @@ pub enum Card {
     GameOver,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct SprayShop {
     pub line: i32,
     pub bx: i32,
@@ -58,8 +56,7 @@ pub struct SprayShop {
     pub used: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BombShop {
     pub line: i32,
     pub bx: i32,
@@ -90,8 +87,7 @@ pub const KNOCKED_TICKS: i32 = 100;
 /// `GTA8.EXE` `0x571bc` (`car+0xf7 > 10`), set once at `0x52012`.
 pub const BOMB4_DAMAGE: i32 = 10;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct CarBomb {
     pub serial: u64,
     pub kind: i32,
@@ -99,8 +95,7 @@ pub struct CarBomb {
 }
 
 /// Where the player starts: a block, and optionally a heading.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Start {
     pub bx: i32,
     pub by: i32,
@@ -138,8 +133,7 @@ pub struct LogLine {
 }
 
 /// Walking to a car's door and getting in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Entering {
     pub car: Parked,
     /// Where he walks to, and where he walked from (with his heading).
@@ -164,8 +158,7 @@ pub struct Entering {
 }
 
 /// Sliding under a tall vehicle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Slide {
     pub steps: i32,
     /// True once his body has overlapped the vehicle beneath which he slides.
@@ -183,8 +176,7 @@ impl SimHash for Slide {
 /// four ticks is a state, and at each state's end he looks a pixel ahead:
 /// still car, and he stays up (the frame advances to the fourth and holds);
 /// clear, and he lands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Vault {
     pub head: i32,
     pub step: i32,
@@ -214,8 +206,7 @@ impl SimHash for Vault {
 
 /// Getting in from the far side: he runs at the near flank (that is
 /// `Entering::door` meanwhile), goes over the roof, then walks to the door.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Over {
     /// The real door.
     pub door: (i64, i64),
@@ -226,8 +217,7 @@ pub struct Over {
 }
 
 /// Getting out; the car keeps rolling, with nobody at the controls.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Exiting {
     /// The car's heading when he opened the door.
     pub face: i32,
@@ -252,8 +242,7 @@ pub struct ShownCar {
 }
 
 /// What the player is doing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Doing {
     OnFoot,
     Entering(Entering),
@@ -384,7 +373,49 @@ macro_rules! checkpoint_fields {
     }
 }
 checkpoint_fields!(
-    chapter_result, tick, view, camera, player, doing, driven, trains, traffic, peds, health, armour, burning, arms, weapons, cannon, frenzy, weapons_clock, pickups, marks, service, score, lives, jail_free, player_speed, knocked, bust_timer, card, foot_arrest, game_over, live_city, sprays, bombshops, bomb_cost, bombs, shop_half, cops_killed_seen, explode_proc, mission, start, prev, prev_fire, hud
+    chapter_result,
+    tick,
+    view,
+    camera,
+    player,
+    doing,
+    driven,
+    trains,
+    traffic,
+    peds,
+    health,
+    armour,
+    burning,
+    arms,
+    weapons,
+    cannon,
+    frenzy,
+    weapons_clock,
+    pickups,
+    marks,
+    service,
+    score,
+    lives,
+    jail_free,
+    player_speed,
+    knocked,
+    bust_timer,
+    card,
+    foot_arrest,
+    game_over,
+    live_city,
+    sprays,
+    bombshops,
+    bomb_cost,
+    bombs,
+    shop_half,
+    cops_killed_seen,
+    explode_proc,
+    mission,
+    start,
+    prev,
+    prev_fire,
+    hud
 );
 
 impl World {
@@ -454,7 +485,8 @@ impl World {
             card: Card::None,
             foot_arrest: 0,
             game_over: false,
-            completed_job: None,chapter_result:None,
+            completed_job: None,
+            chapter_result: None,
             live_city: map_cars,
             sprays: Vec::new(),
             bombshops: Vec::new(),
@@ -2499,7 +2531,7 @@ impl World {
     /// Leave the driven car standing in the fleet where it is, facing
     /// `face`, under the serial it had before (AmiGTA1's `leave_car`). Its
     /// dents go with it, which AmiGTA1 drops.
-    fn park_driven(&mut self, face: i32) {
+    pub(crate) fn park_driven(&mut self, face: i32) {
         let Some(d) = self.driven.take() else {
             return;
         };
@@ -3698,7 +3730,9 @@ impl World {
         let Some(section) = &self.section else {
             return false;
         };
-        self.mission = Some(Box::new(crate::mission::Vm::new(section)));
+        let mut vm = Box::new(crate::mission::Vm::new(section));
+        vm.place_doors(self);
+        self.mission = Some(vm);
         let placed = self
             .pickups
             .p

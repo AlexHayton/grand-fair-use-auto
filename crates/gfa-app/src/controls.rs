@@ -211,7 +211,9 @@ impl Action {
             | Self::PreviousWeapon
             | Self::NextWeapon => ActionGroup::Combat,
             Self::Map
-            | Self::Quicksave | Self::Quickload | Self::RadioNext
+            | Self::Quicksave
+            | Self::Quickload
+            | Self::RadioNext
             | Self::Pause
             | Self::RepeatPager
             | Self::ShowArea

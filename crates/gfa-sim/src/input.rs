@@ -9,8 +9,9 @@ use crate::hash::{SimHash, StateHasher};
 use std::fmt::Write as _;
 
 /// Buttons held during a tick.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct Buttons(pub u16);
 
 impl Buttons {

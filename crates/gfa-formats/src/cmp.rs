@@ -56,8 +56,9 @@ pub enum GroundType {
 }
 
 /// One map block record, exactly as stored. Bitfields are decoded on demand.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[derive(serde::Serialize,serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct Block {
     pub type_map: u16,
     pub type_map_ext: u8,
@@ -385,7 +386,10 @@ impl Cmp {
     /// column of its own and a record equal to `block`; no other cell
     /// changes. A column lower than `z` grows, with empty blocks between.
     pub fn set_block(&mut self, x: usize, y: usize, z: usize, block: Block) {
-        assert!(x < MAP_DIM && y < MAP_DIM && z < MAP_LAYERS, "({x},{y},{z})");
+        assert!(
+            x < MAP_DIM && y < MAP_DIM && z < MAP_LAYERS,
+            "({x},{y},{z})"
+        );
         // Ground first, layer 0 upwards.
         let mut ids: Vec<u16> = self.column(x, y)[1..].iter().rev().copied().collect();
         if ids.len() <= z {
@@ -657,7 +661,11 @@ mod tests {
         m.set_block(3, 4, 1, lid7);
         assert_eq!(m.block(3, 4, 1), Some(&lid7));
         assert_eq!(m.block(3, 4, 0), m.block(0, 0, 0), "the ground stays");
-        assert_eq!(m.block(0, 0, 1).unwrap().face(Face::Lid), 9, "others keep theirs");
+        assert_eq!(
+            m.block(0, 0, 1).unwrap().face(Face::Lid),
+            9,
+            "others keep theirs"
+        );
         // Up past the column's top: it grows, with empty blocks between.
         m.set_block(3, 4, 4, lid7);
         assert_eq!(m.column_height(3, 4), 5);

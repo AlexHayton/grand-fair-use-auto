@@ -359,7 +359,10 @@ impl Game {
             for line in self.world.drain_log() {
                 log::debug!("[{}] {}", line.tick, line.text);
             }
-            if self.world.completed_job.is_some() || self.world.chapter_result.is_some() { self.pacer.owed += u64::from(n-i-1)*u64::from(TICK_US); return i + 1; }
+            if self.world.completed_job.is_some() || self.world.chapter_result.is_some() {
+                self.pacer.owed += u64::from(n - i - 1) * u64::from(TICK_US);
+                return i + 1;
+            }
         }
         n
     }
@@ -598,10 +601,12 @@ mod tests {
         let idle = TickInput::new(Buttons::NONE);
         for _ in 0..100 {
             world.step(idle);
-            if world.completed_job.is_some() {break;}
+            if world.completed_job.is_some() {
+                break;
+            }
         }
-        assert_eq!(world.completed_job.take(),Some(100));
-        assert_eq!(world.score.score,500);
+        assert_eq!(world.completed_job.take(), Some(100));
+        assert_eq!(world.score.score, 500);
         let saved = world.checkpoint().unwrap();
         let mut restored = south_road(saloon());
         restored.load_section(&section[0]);
@@ -609,23 +614,29 @@ mod tests {
         for _ in 0..150 {
             world.step(idle);
             restored.step(idle);
-            assert_eq!(world.hash(),restored.hash());
+            assert_eq!(world.hash(), restored.hash());
             assert!(restored.completed_job.is_none());
         }
-        assert_eq!(restored.score.score,500);
+        assert_eq!(restored.score.score, 500);
     }
 
     #[test]
     fn driving_checkpoint_replays_the_same_future_ticks() {
         let mut live = south_road(saloon());
         let up = TickInput::new(Buttons::UP);
-        for _ in 0..113 { live.step(up); }
+        for _ in 0..113 {
+            live.step(up);
+        }
         let bytes = live.checkpoint().unwrap();
         let mut loaded = south_road(saloon());
         loaded.restore_checkpoint(&bytes).unwrap();
         assert_eq!(live.hash(), loaded.hash());
         for n in 0..240 {
-            let input = if n % 13 < 5 { TickInput::new(Buttons::LEFT) } else { up };
+            let input = if n % 13 < 5 {
+                TickInput::new(Buttons::LEFT)
+            } else {
+                up
+            };
             live.step(input);
             loaded.step(input);
             assert_eq!(live.hash(), loaded.hash(), "tick {n}");

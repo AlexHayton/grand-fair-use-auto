@@ -322,15 +322,35 @@ impl CityRenderer {
     pub fn animate(&mut self, queue: &wgpu::Queue, seconds: f64) {
         let frame = (seconds * crate::style_tables::ORIGINAL_FRAME_HZ) as u64;
         if self.animator.set_frame(frame) {
-            let size = self.anim_texture.size();
-            write_whole(
-                queue,
-                &self.anim_texture,
-                bytemuck::cast_slice(self.animator.texels()),
-                TABLE_WIDTH * 2,
-                size,
-            );
+            self.upload_animation(queue);
         }
+    }
+
+    /// Show each mission door's frame: `(door, aux tile)` pairs, the doors
+    /// numbered as the mesh was built with them.
+    pub fn set_doors(
+        &mut self,
+        queue: &wgpu::Queue,
+        doors: impl IntoIterator<Item = (usize, usize)>,
+    ) {
+        let mut changed = false;
+        for (k, aux) in doors {
+            changed |= self.animator.set_door(k, aux);
+        }
+        if changed {
+            self.upload_animation(queue);
+        }
+    }
+
+    fn upload_animation(&self, queue: &wgpu::Queue) {
+        let size = self.anim_texture.size();
+        write_whole(
+            queue,
+            &self.anim_texture,
+            bytemuck::cast_slice(self.animator.texels()),
+            TABLE_WIDTH * 2,
+            size,
+        );
     }
 
     /// Upload this frame's camera. Call before [`CityRenderer::draw`].

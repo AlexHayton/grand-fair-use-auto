@@ -13,7 +13,7 @@ use gfa_formats::style::Style;
 use gfa_render::Gpu;
 use gfa_render::camera::Camera;
 use gfa_render::city::{CityRenderer, DebugView, DepthTarget, begin_scene};
-use gfa_render::city_mesh::{BLOCK_PX, CityMesh, TileBanks};
+use gfa_render::city_mesh::{BLOCK_PX, CityMesh, DoorFace, TileBanks};
 use gfa_render::glam::Vec3;
 use gfa_render::offscreen::{OFFSCREEN_FORMAT, Offscreen};
 use gfa_render::sprites::{SpriteAtlas, SpriteBatch, SpriteInstance, SpriteRenderer};
@@ -67,6 +67,8 @@ pub struct Scene {
     pub style_path: String,
     style: Style,
     atlas: SpriteAtlas,
+    /// The city is drawn from a world's map with its mission's doors.
+    world_city: bool,
 }
 
 impl Scene {
@@ -161,7 +163,58 @@ impl Scene {
             style_path,
             style,
             atlas,
+            world_city: false,
         })
+    }
+
+    /// Draw `world`'s map, which its mission edits for its doors: the first
+    /// time a world has a mission, the city is built again from its map
+    /// with each door on its edge. Every time, each door shows its frame.
+    pub fn follow_world(&mut self, world: &gfa_sim::world::World) {
+        let Some(vm) = &world.mission else {
+            return;
+        };
+        if !self.world_city {
+            self.world_city = true;
+            let animator = TileAnimator::with_doors(&self.style, vm.doors.len());
+            let faces: Vec<DoorFace> = vm
+                .doors
+                .iter()
+                .enumerate()
+                .filter_map(|(k, d)| {
+                    let (x, y, z, north) = d.place.face();
+                    Some(DoorFace {
+                        x: usize::try_from(x).ok()?,
+                        y: usize::try_from(y).ok()?,
+                        z: usize::try_from(z).ok()?,
+                        north,
+                        tile: animator.door_tile(k),
+                    })
+                })
+                .collect();
+            let mesh = CityMesh::build_with_doors(
+                world.map.cmp(),
+                TileBanks {
+                    side: self.style.side_tiles,
+                    lid: self.style.lid_tiles,
+                },
+                &faces,
+            );
+            let tables = StyleTables::new(&self.style);
+            self.city = CityRenderer::new(
+                &self.gpu.device,
+                &self.gpu.queue,
+                OFFSCREEN_FORMAT,
+                &tables,
+                animator,
+                &mesh,
+            );
+        }
+        let frames = vm.doors.iter().enumerate();
+        self.city.set_doors(
+            &self.gpu.queue,
+            frames.map(|(k, d)| (k, usize::from(d.first) + usize::from(d.frame))),
+        );
     }
 
     pub fn mesh_summary(&self) -> String {

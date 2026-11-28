@@ -60,10 +60,10 @@ impl Menu {
 
     fn with_store(source: Box<dyn AssetSource>, store: Result<SaveStore, String>) -> Self {
         let save = CareerSave::open(source.as_ref(), store);
-        let art=Art::load(source.as_ref());
-        Self::from_career(source,save,art)
+        let art = Art::load(source.as_ref());
+        Self::from_career(source, save, art)
     }
-    pub fn from_career(source:Box<dyn AssetSource>,save:CareerSave,art:Art)->Self {
+    pub fn from_career(source: Box<dyn AssetSource>, save: CareerSave, art: Art) -> Self {
         let career = &save.career;
 
         let english = source
@@ -96,7 +96,11 @@ impl Menu {
             Err(e) => error = e.to_string(),
         }
         Self {
-            requested_load: None,checkpoints:vec![],in_game:false,options_done:false,draft_filter:o.hud_filter,
+            requested_load: None,
+            checkpoints: vec![],
+            in_game: false,
+            options_done: false,
+            draft_filter: o.hud_filter,
             edit_name: String::new(),
             reset_row: 0,
             sounds: Vec::new(),
@@ -120,9 +124,11 @@ impl Menu {
     }
 
     pub fn open_options(&mut self) {
-        self.page=Page::Options; self.option_row=0; self.draft=self.settings;
-        self.bindings=self.save.career.options.keybindings.clone();
-        self.draft_filter=self.save.career.options.hud_filter;
+        self.page = Page::Options;
+        self.option_row = 0;
+        self.draft = self.settings;
+        self.bindings = self.save.career.options.keybindings.clone();
+        self.draft_filter = self.save.career.options.hud_filter;
     }
     pub fn name(&self) -> String {
         self.save.career.players[self.player].name.clone()
@@ -210,8 +216,11 @@ impl Menu {
                 }
                 if choose && self.title_row == 1 {
                     self.sounds.push(MenuSfx::Confirm);
-                    self.page=Page::Options; self.option_row=0; self.draft=self.settings;
-                    self.bindings=self.save.career.options.keybindings.clone();self.draft_filter=self.save.career.options.hud_filter;
+                    self.page = Page::Options;
+                    self.option_row = 0;
+                    self.draft = self.settings;
+                    self.bindings = self.save.career.options.keybindings.clone();
+                    self.draft_filter = self.save.career.options.hud_filter;
                 } else if choose && !self.chapters.is_empty() {
                     self.sounds.push(MenuSfx::Confirm);
                     self.page = Page::Player;
@@ -232,7 +241,7 @@ impl Menu {
                         "Music Mode: {}",
                         ["Radio", "Constant"][usize::from(self.draft[3])]
                     ),
-                    format!("HUD: {}",self.draft_filter.name()),
+                    format!("HUD: {}", self.draft_filter.name()),
                 ];
                 let mut adjust = dx;
                 for (row, label) in labels.iter().enumerate() {
@@ -245,26 +254,29 @@ impl Menu {
                 }
                 c.icon("KEY", frame, 114., 198. + self.option_row as f32 * 30.);
                 let row = self.option_row;
-                if row==4 {
+                if row == 4 {
                     use gfa_render::hud::HudFilter::*;
-                    let filters=[Original,Epx,SmoothHd];
-                    let i=filters.iter().position(|f|*f==self.draft_filter).unwrap_or(0);
-                    self.draft_filter=filters[cycle(i,adjust,3)];
+                    let filters = [Original, Epx, SmoothHd];
+                    let i = filters
+                        .iter()
+                        .position(|f| *f == self.draft_filter)
+                        .unwrap_or(0);
+                    self.draft_filter = filters[cycle(i, adjust, 3)];
                 } else {
-                let (min, max) = [(0, 7), (0, 7), (1, 3), (0, 1)][row];
-                let prev = self.draft[row];
-                self.draft[row] = (i32::from(self.draft[row]) + adjust - min)
-                    .rem_euclid(max - min + 1) as u8
-                    + min as u8;
-                if adjust != 0 && self.draft[row] != prev {
-                    match row {
-                        0 => self.sounds.push(MenuSfx::SoundTest),
-                        1 => {} // Music volume changes live with no SFX.
-                        2 => self.sounds.push(MenuSfx::for_text_speed(self.draft[2])),
-                        3 => self.sounds.push(MenuSfx::for_music_mode(self.draft[3])),
-                        _ => {}
+                    let (min, max) = [(0, 7), (0, 7), (1, 3), (0, 1)][row];
+                    let prev = self.draft[row];
+                    self.draft[row] = (i32::from(self.draft[row]) + adjust - min)
+                        .rem_euclid(max - min + 1) as u8
+                        + min as u8;
+                    if adjust != 0 && self.draft[row] != prev {
+                        match row {
+                            0 => self.sounds.push(MenuSfx::SoundTest),
+                            1 => {} // Music volume changes live with no SFX.
+                            2 => self.sounds.push(MenuSfx::for_text_speed(self.draft[2])),
+                            3 => self.sounds.push(MenuSfx::for_music_mode(self.draft[3])),
+                            _ => {}
+                        }
                     }
-                }
                 }
                 if c.action("MTEXT", "K: Key bindings", 196., 389., Min)
                     .clicked()
@@ -283,14 +295,16 @@ impl Menu {
                         options.text_speed,
                         options.music_mode,
                     ] = self.settings;
-                    options.hud_filter=self.draft_filter;
+                    options.hud_filter = self.draft_filter;
                     options.keybindings = self.bindings.clone();
                     self.save.commit();
-                    self.options_done=self.in_game; self.page = Page::Title;
+                    self.options_done = self.in_game;
+                    self.page = Page::Title;
                 }
                 if c.action("MTEXT", "Esc: Cancel", 0., 450., Min).clicked() || esc {
                     self.sounds.push(MenuSfx::Cancel);
-                    self.options_done=self.in_game; self.page = Page::Title;
+                    self.options_done = self.in_game;
+                    self.page = Page::Title;
                 }
             }
             Page::Bindings => {
@@ -349,7 +363,9 @@ impl Menu {
                 }
                 c.icon("KEY", frame, 114., 198. + 40. * self.reset_row as f32);
                 if confirm && self.reset_row == 1 {
-                    if let Err(e) = self.save.reset_player(self.player) { self.error = e; }
+                    if let Err(e) = self.save.reset_player(self.player) {
+                        self.error = e;
+                    }
                 }
                 if confirm {
                     self.sounds.push(MenuSfx::Confirm);
@@ -449,11 +465,27 @@ impl Menu {
                     self.sounds.push(MenuSfx::Confirm);
                     self.save.career.current_slot = self.player;
                     self.save.commit();
-                    self.checkpoints=match self.save.checkpoints(self.player,Dataset::Gta) {
-                        Ok(mut slots)=>{crate::checkpoint::check_slots(&mut slots,self.source.as_ref(),Dataset::Gta,None);slots}, Err(e)=>{self.error=e;vec![]}
+                    self.checkpoints = match self.save.checkpoints(self.player, Dataset::Gta) {
+                        Ok(mut slots) => {
+                            crate::checkpoint::check_slots(
+                                &mut slots,
+                                self.source.as_ref(),
+                                Dataset::Gta,
+                                None,
+                            );
+                            slots
+                        }
+                        Err(e) => {
+                            self.error = e;
+                            vec![]
+                        }
                     };
-                    self.option_row=0;
-                    self.page=if self.checkpoints.is_empty(){Page::Chapter}else{Page::Continue};
+                    self.option_row = 0;
+                    self.page = if self.checkpoints.is_empty() {
+                        Page::Chapter
+                    } else {
+                        Page::Continue
+                    };
                 }
                 if c.action("MTEXT", "Esc: Cancel", 0., 450., Min).clicked() || esc {
                     self.sounds.push(MenuSfx::Cancel);
@@ -462,30 +494,69 @@ impl Menu {
             }
             Page::Continue | Page::Loads => {
                 use crate::checkpoint::Kind;
-                let chooser=self.page==Page::Loads;
-                let newest=self.checkpoints.iter().find(|s|s.incompatibility.is_none());
-                self.option_row=cycle(self.option_row,dy,3);
-                let rows=if chooser {["Quicksave","Mission autosave","Back"]}else{["Continue","Load checkpoint","Choose chapter"]};
-                c.text("MHEAD",&name,320.,125.,Center);
-                for (i,label) in rows.iter().enumerate(){
-                    let y=200.+65.*i as f32;
-                    let meta=if chooser && i<2 {self.checkpoints.iter().find(|s|s.kind==[Kind::Quick,Kind::Auto][i])}
-                        else if !chooser && i==0 {newest} else {None};
-                    let click=c.action("MTEXT",label,180.,y,Min).clicked();
-                    if (chooser && i<2)||(!chooser && i==0) {
-                        let detail=meta.map_or_else(||"Empty".into(),|m|if let Some(reason)=m.incompatibility{reason.into()}else{format!("{} · {}",m.kind.label(),m.description())});
-                        c.text("MMISS",&detail,180.,y+22.,Min);
+                let chooser = self.page == Page::Loads;
+                let newest = self
+                    .checkpoints
+                    .iter()
+                    .find(|s| s.incompatibility.is_none());
+                self.option_row = cycle(self.option_row, dy, 3);
+                let rows = if chooser {
+                    ["Quicksave", "Mission autosave", "Back"]
+                } else {
+                    ["Continue", "Load checkpoint", "Choose chapter"]
+                };
+                c.text("MHEAD", &name, 320., 125., Center);
+                for (i, label) in rows.iter().enumerate() {
+                    let y = 200. + 65. * i as f32;
+                    let meta = if chooser && i < 2 {
+                        self.checkpoints
+                            .iter()
+                            .find(|s| s.kind == [Kind::Quick, Kind::Auto][i])
+                    } else if !chooser && i == 0 {
+                        newest
+                    } else {
+                        None
+                    };
+                    let click = c.action("MTEXT", label, 180., y, Min).clicked();
+                    if (chooser && i < 2) || (!chooser && i == 0) {
+                        let detail = meta.map_or_else(
+                            || "Empty".into(),
+                            |m| {
+                                if let Some(reason) = m.incompatibility {
+                                    reason.into()
+                                } else {
+                                    format!("{} · {}", m.kind.label(), m.description())
+                                }
+                            },
+                        );
+                        c.text("MMISS", &detail, 180., y + 22., Min);
                     }
-                    if i==self.option_row{c.icon("KEY",frame,103.,y-18.);}
-                    if click || (enter && self.option_row==i) {
-                        if let Some(m)=meta.filter(|m|m.incompatibility.is_none()) { self.requested_load=Some(m.kind); }
-                        else if !chooser && i==1{self.page=Page::Loads;self.option_row=0;}
-                        else if !chooser && i==2{self.page=Page::Chapter;}
-                        else if chooser && i==2{self.page=Page::Continue;self.option_row=0;}
+                    if i == self.option_row {
+                        c.icon("KEY", frame, 103., y - 18.);
+                    }
+                    if click || (enter && self.option_row == i) {
+                        if let Some(m) = meta.filter(|m| m.incompatibility.is_none()) {
+                            self.requested_load = Some(m.kind);
+                        } else if !chooser && i == 1 {
+                            self.page = Page::Loads;
+                            self.option_row = 0;
+                        } else if !chooser && i == 2 {
+                            self.page = Page::Chapter;
+                        } else if chooser && i == 2 {
+                            self.page = Page::Continue;
+                            self.option_row = 0;
+                        }
                         break;
                     }
                 }
-                if esc{self.page=if chooser{Page::Continue}else{Page::Player};self.option_row=0;}
+                if esc {
+                    self.page = if chooser {
+                        Page::Continue
+                    } else {
+                        Page::Player
+                    };
+                    self.option_row = 0;
+                }
             }
             Page::Chapter => {
                 let group = |id: u32| id / 100;

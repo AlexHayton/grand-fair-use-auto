@@ -42,7 +42,13 @@ impl WebMusic {
         self.el.set_volume(self.volume);
     }
 
-    pub(crate) fn set_paused(&self,paused:bool){if paused{let _=self.el.pause();}else if self.object_url.is_some(){let _=self.el.play();}}
+    pub(crate) fn set_paused(&self, paused: bool) {
+        if paused {
+            let _ = self.el.pause();
+        } else if self.object_url.is_some() {
+            let _ = self.el.play();
+        }
+    }
 
     pub(crate) fn stop(&mut self) {
         let _ = self.el.pause();
@@ -80,7 +86,6 @@ impl WebMusic {
                 if dur.is_finite() && dur > 0.5 {
                     el_clone.set_current_time(start_secs % dur);
                 }
-
             });
             self.el
                 .set_onloadedmetadata(Some(cb.as_ref().unchecked_ref()));

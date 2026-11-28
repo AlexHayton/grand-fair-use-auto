@@ -69,6 +69,7 @@ struct Backend {
     #[cfg(target_arch = "wasm32")]
     web_music: Option<web_music::WebMusic>,
     voice_handle: Option<StaticSoundHandle>,
+    brief_handle: Option<StaticSoundHandle>,
     engine: Option<LoopingVoice>,
     siren: Option<LoopingVoice>,
     horn: Option<LoopingVoice>,
@@ -93,7 +94,9 @@ impl Backend {
                 return None;
             }
         };
-        let menu_sfx=manager.add_sub_track(TrackBuilder::new().volume(volume_db(sound_volume))).ok()?;
+        let menu_sfx = manager
+            .add_sub_track(TrackBuilder::new().volume(volume_db(sound_volume)))
+            .ok()?;
         let music = match manager.add_sub_track(TrackBuilder::new().volume(volume_db(music_volume)))
         {
             Ok(t) => t,
@@ -104,12 +107,14 @@ impl Backend {
         };
         Some(Self {
             _manager: manager,
-            sfx,menu_sfx,
+            sfx,
+            menu_sfx,
             music,
             music_handle: None,
             #[cfg(target_arch = "wasm32")]
             web_music: web_music::WebMusic::new(music_volume),
             voice_handle: None,
+            brief_handle: None,
             engine: None,
             siren: None,
             horn: None,
@@ -139,6 +144,9 @@ impl Backend {
             if let Some(mut v) = slot.take() {
                 v.handle.stop(LOOP_STOP_TWEEN);
             }
+        }
+        if let Some(mut h) = self.brief_handle.take() {
+            h.stop(LOOP_STOP_TWEEN);
         }
     }
 
@@ -203,6 +211,7 @@ pub struct Audio {
     frontend_bank: Option<SfxBank>,
     level_bank: Option<SfxBank>,
     voice_bank: Option<SfxBank>,
+    brief_bank: Option<SfxBank>,
     pub radio: Radio,
     /// Music queued before the web AudioContext was unlocked by a user gesture.
     pending_music: Option<(Vec<u8>, bool, f64)>,
@@ -228,6 +237,7 @@ impl Audio {
             frontend_bank: None,
             level_bank: None,
             voice_bank: None,
+            brief_bank: None,
             radio: Radio::new(),
             pending_music: None,
         };
@@ -247,6 +257,7 @@ impl Audio {
             frontend_bank: None,
             level_bank: None,
             voice_bank: None,
+            brief_bank: None,
             radio: Radio::new(),
             pending_music: None,
         }
@@ -350,6 +361,11 @@ impl Audio {
             .inspect(|b| log::info!("loaded {voice_path}: {} lines", b.len()))
             .inspect_err(|e| log::warn!("voice bank unavailable ({voice_path}): {e}"))
             .ok();
+        let brief_path = format!("{base}/AUDIO/MISBRIEF");
+        self.brief_bank = SfxBank::load(src, &brief_path)
+            .inspect(|b| log::info!("loaded {brief_path}: {} clips", b.len()))
+            .inspect_err(|e| log::warn!("brief bank unavailable ({brief_path}): {e}"))
+            .ok();
         self.radio.music_mode = music_mode.min(1);
         self.radio.load(src, dataset);
     }
@@ -433,6 +449,50 @@ impl Audio {
         match backend.sfx.play(data) {
             Ok(h) => backend.voice_handle = Some(h),
             Err(e) => log::debug!("could not play voice {line}: {e}"),
+        }
+    }
+
+    /// Number of clips loaded from `MISBRIEF`.
+    pub fn brief_sample_count(&self) -> usize {
+        self.brief_bank.as_ref().map_or(0, SfxBank::len)
+    }
+
+    /// Whether a `MISBRIEF` chatter clip is currently playing.
+    pub fn is_brief_playing(&self) -> bool {
+        self.backend.as_ref().is_some_and(|b| {
+            b.brief_handle
+                .as_ref()
+                .is_some_and(|h| h.state() == PlaybackState::Playing)
+        })
+    }
+
+    /// Play a `MISBRIEF` chatter clip (interrupting any previous brief clip).
+    pub fn play_brief(&mut self, index: usize, gain: f32) {
+        if self.silent || gain <= 0.01 {
+            return;
+        }
+        let Some(backend) = self.backend.as_mut() else {
+            return;
+        };
+        if let Some(mut h) = backend.brief_handle.take() {
+            h.stop(LOOP_STOP_TWEEN);
+        }
+        let Some(base) = self.brief_bank.as_ref().and_then(|b| b.get(index)) else {
+            return;
+        };
+        let data = base.volume(gain_db(gain));
+        match backend.sfx.play(data) {
+            Ok(h) => backend.brief_handle = Some(h),
+            Err(e) => log::debug!("could not play brief clip {index}: {e}"),
+        }
+    }
+
+    /// Stop any playing `MISBRIEF` chatter clip.
+    pub fn stop_brief(&mut self) {
+        if let Some(backend) = self.backend.as_mut()
+            && let Some(mut h) = backend.brief_handle.take()
+        {
+            h.stop(LOOP_STOP_TWEEN);
         }
     }
 
@@ -567,11 +627,19 @@ impl Audio {
     }
 
     /// Freeze the gameplay mixer. Menu feedback has its own track.
-    pub fn pause_game(&mut self, paused:bool) {
-        if let Some(b)=&mut self.backend {
-            if paused {b.sfx.pause(STOP_TWEEN);b.music.pause(STOP_TWEEN);}else{b.sfx.resume(STOP_TWEEN);b.music.resume(STOP_TWEEN);}
-            #[cfg(target_arch="wasm32")]
-            if let Some(m)=&mut b.web_music {m.set_paused(paused);}
+    pub fn pause_game(&mut self, paused: bool) {
+        if let Some(b) = &mut self.backend {
+            if paused {
+                b.sfx.pause(STOP_TWEEN);
+                b.music.pause(STOP_TWEEN);
+            } else {
+                b.sfx.resume(STOP_TWEEN);
+                b.music.resume(STOP_TWEEN);
+            }
+            #[cfg(target_arch = "wasm32")]
+            if let Some(m) = &mut b.web_music {
+                m.set_paused(paused);
+            }
         }
     }
 

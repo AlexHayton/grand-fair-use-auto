@@ -102,7 +102,8 @@ enum UserEvent {
     /// An on-screen button went down or up (the web page's touch buttons).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Touch(gfa_sim::input::Buttons, bool),
-    #[cfg(target_arch="wasm32")] Pause,
+    #[cfg(target_arch = "wasm32")]
+    Pause,
 }
 
 struct App {
@@ -119,11 +120,11 @@ struct App {
     pause_art: Option<menu::art::Art>,
     playing_career: Option<save::CareerSave>,
     fingerprint: Vec<u8>,
-    restored: Option<(Game,hud::HudState)>,
+    restored: Option<(Game, hud::HudState)>,
     retry_checkpoint: Option<checkpoint::Checkpoint>,
     notice_until: Option<Instant>,
-    #[cfg(target_arch="wasm32")]
-    pending_ack: Option<(u32,checkpoint::Kind)>,
+    #[cfg(target_arch = "wasm32")]
+    pending_ack: Option<(u32, checkpoint::Kind)>,
     /// Retained while in-game so radio tracks can be read on demand.
     source: Option<Box<dyn AssetSource>>,
     audio: gfa_audio::Audio,
@@ -163,8 +164,13 @@ impl App {
             menu: None,
             pause: pause::PauseMenu::new(),
             pause_art: None,
-            playing_career: None,fingerprint:vec![],restored:None,retry_checkpoint:None,notice_until:None,
-            #[cfg(target_arch="wasm32")] pending_ack:None,
+            playing_career: None,
+            fingerprint: vec![],
+            restored: None,
+            retry_checkpoint: None,
+            notice_until: None,
+            #[cfg(target_arch = "wasm32")]
+            pending_ack: None,
             source: None,
             audio,
             sound_state: sound::SoundState::default(),
@@ -254,7 +260,7 @@ impl App {
     fn apply_options(&mut self, options: &career::Options) {
         self.controls.bindings.clone_from(&options.keybindings);
         self.music_mode = options.music_mode;
-        self.audio.radio.music_mode=options.music_mode;
+        self.audio.radio.music_mode = options.music_mode;
         self.text_speed = options.text_speed;
         self.audio.set_sound_volume(options.sound_volume);
         self.audio.set_music_volume(options.music_volume);
@@ -266,7 +272,9 @@ impl App {
     fn accept_data(&mut self, src: Box<dyn AssetSource>) {
         self.audio.pause_game(false);
         self.playing_career = None;
-        self.retry_checkpoint=None; self.pause.retry=false; self.notice_until=None;
+        self.retry_checkpoint = None;
+        self.pause.retry = false;
+        self.notice_until = None;
         self.pause.close();
         self.pause.map.invalidate_texture();
         self.pause_art = None;
@@ -306,8 +314,8 @@ impl App {
             .and_then(|files| Level::load(src, files));
         match result {
             Ok(level) => {
-                self.fingerprint=checkpoint::identity(src,&level).unwrap_or_default();
-                self.install_level(src,level);
+                self.fingerprint = checkpoint::identity(src, &level).unwrap_or_default();
+                self.install_level(src, level);
             }
             Err(e) => {
                 log::error!("{e}");
@@ -316,43 +324,57 @@ impl App {
         }
     }
 
-    fn install_level(&mut self,src:&dyn AssetSource,level:Level) {
-                log::info!(
-                    "level [{}] {}: {} with {}",
-                    level.files.section,
-                    level.files.name,
-                    level.files.map,
-                    level.style_path
-                );
-                if let Some(w) = &self.window {
-                    w.set_title(&format!("{TITLE}: {}", level.files.name));
-                }
-                self.status.clear();
-                self.audio.load_level(
-                    src,
-                    self.config.game,
-                    level.map.sample_number,
-                    self.music_mode,
-                );
-                self.sound_state.reset();
-                self.pending_hud = Some((
-                    hud::load_fonts(src, self.config.game),
-                    hud::load_fxt(src, self.config.game),
-                ));
-                self.pending = Some(level);
-                self.build_scene();
+    fn install_level(&mut self, src: &dyn AssetSource, level: Level) {
+        log::info!(
+            "level [{}] {}: {} with {}",
+            level.files.section,
+            level.files.name,
+            level.files.map,
+            level.style_path
+        );
+        if let Some(w) = &self.window {
+            w.set_title(&format!("{TITLE}: {}", level.files.name));
+        }
+        self.status.clear();
+        self.audio.load_level(
+            src,
+            self.config.game,
+            level.map.sample_number,
+            self.music_mode,
+        );
+        self.sound_state.reset();
+        self.pending_hud = Some((
+            hud::load_fonts(src, self.config.game),
+            hud::load_fxt(src, self.config.game),
+        ));
+        self.pending = Some(level);
+        self.build_scene();
     }
 
-    fn notify(&mut self,text: impl Into<String>, error:bool) {
-        self.status=text.into();
-        self.notice_until=Some(Instant::now()+Duration::from_secs(if error {86400} else {4}));
+    fn notify(&mut self, text: impl Into<String>, error: bool) {
+        self.status = text.into();
+        self.notice_until =
+            Some(Instant::now() + Duration::from_secs(if error { 86400 } else { 4 }));
     }
 
     fn refresh_slots(&mut self) {
-        if let Some(save)=&self.playing_career {
-            match save.checkpoints(save.career.current_slot,self.config.game) {
-                Ok(mut slots)=>{if let Some(src)=self.source.as_deref(){checkpoint::check_slots(&mut slots,src,self.config.game,Some((self.config.level,&self.fingerprint)));}self.pause.slots=slots;},
-                Err(e)=>{self.pause.slots.clear(); self.notify(e,true);}
+        if let Some(save) = &self.playing_career {
+            match save.checkpoints(save.career.current_slot, self.config.game) {
+                Ok(mut slots) => {
+                    if let Some(src) = self.source.as_deref() {
+                        checkpoint::check_slots(
+                            &mut slots,
+                            src,
+                            self.config.game,
+                            Some((self.config.level, &self.fingerprint)),
+                        );
+                    }
+                    self.pause.slots = slots;
+                }
+                Err(e) => {
+                    self.pause.slots.clear();
+                    self.notify(e, true);
+                }
             }
         }
     }
@@ -361,88 +383,157 @@ impl App {
         self.pause.close();
         self.controls.clear_held();
         self.audio.pause_game(false);
-        self.controls.paused=false;
-        self.last_frame=Instant::now();
-        #[cfg(target_arch="wasm32")] web::set_playing(true);
+        self.controls.paused = false;
+        self.last_frame = Instant::now();
+        #[cfg(target_arch = "wasm32")]
+        web::set_playing(true);
     }
 
     fn pause_game(&mut self) {
-        self.controls.clear_held();self.controls.paused=false;
+        self.controls.clear_held();
+        self.controls.paused = false;
         self.audio.pause_game(true);
-        self.pause.open_root();self.refresh_slots();
-        #[cfg(target_arch="wasm32")] web::set_playing(false);
+        self.pause.open_root();
+        self.refresh_slots();
+        #[cfg(target_arch = "wasm32")]
+        web::set_playing(false);
     }
 
     fn show_result(&mut self) {
-        if self.game.as_ref().is_some_and(|g|g.world.chapter_result.is_some()){
-            self.pause_game();self.pause.page=pause::PausePage::Result;
+        if self
+            .game
+            .as_ref()
+            .is_some_and(|g| g.world.chapter_result.is_some())
+        {
+            self.pause_game();
+            self.pause.page = pause::PausePage::Result;
         }
     }
 
     fn title(&mut self) {
-        if let Some(src)=self.source.take(){
-            self.audio.stop_music();self.config.show_menu=true;self.config.game=Dataset::Gta;
+        if let Some(src) = self.source.take() {
+            self.audio.stop_music();
+            self.config.show_menu = true;
+            self.config.game = Dataset::Gta;
             self.accept_data(src);
         }
     }
-    fn capture(&mut self,job:Option<i32>) {
-        let (Some(g),Some(hud),Some(scene))=(&self.game,&self.hud,&self.scene)else{return};
-        if job.is_none() && let Some(reason)=checkpoint::unavailable(&g.world){self.notify(reason,true);return;}
-        if self.fingerprint.is_empty(){self.notify("Cannot identify the game data",true);return;}
-        match checkpoint::Checkpoint::capture(&g.world,hud,&scene.level,&self.fingerprint,job){
-            Ok(cp)=>{self.retry_checkpoint=Some(cp);self.persist_checkpoint();}
-            Err(e)=>self.notify(e,true)
+    fn capture(&mut self, job: Option<i32>) {
+        let (Some(g), Some(hud), Some(scene)) = (&self.game, &self.hud, &self.scene) else {
+            return;
+        };
+        if job.is_none()
+            && let Some(reason) = checkpoint::unavailable(&g.world)
+        {
+            self.notify(reason, true);
+            return;
+        }
+        if self.fingerprint.is_empty() {
+            self.notify("Cannot identify the game data", true);
+            return;
+        }
+        match checkpoint::Checkpoint::capture(&g.world, hud, &scene.level, &self.fingerprint, job) {
+            Ok(cp) => {
+                self.retry_checkpoint = Some(cp);
+                self.persist_checkpoint();
+            }
+            Err(e) => self.notify(e, true),
         }
     }
 
-    fn persist_checkpoint(&mut self){
-        let (Some(cp),Some(save))=(&self.retry_checkpoint,&mut self.playing_career)else{return};
-        let kind=cp.meta.kind;
-        match save.write_checkpoint(self.config.game,cp){
-            Ok(())=>{
-                self.pause.retry=false;
-                #[cfg(target_arch="wasm32")] {
-                    self.pending_ack=Some((save::browser::ticket(),kind));
-                    self.notify("Saving…",false);
+    fn persist_checkpoint(&mut self) {
+        let (Some(cp), Some(save)) = (&self.retry_checkpoint, &mut self.playing_career) else {
+            return;
+        };
+        let kind = cp.meta.kind;
+        match save.write_checkpoint(self.config.game, cp) {
+            Ok(()) => {
+                self.pause.retry = false;
+                #[cfg(target_arch = "wasm32")]
+                {
+                    self.pending_ack = Some((save::browser::ticket(), kind));
+                    self.notify("Saving…", false);
                 }
-                #[cfg(not(target_arch="wasm32"))] {
-                    self.retry_checkpoint=None;
-                    self.notify(if kind==checkpoint::Kind::Quick{"Quicksaved"}else{"Mission autosaved"},false);
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.retry_checkpoint = None;
+                    self.notify(
+                        if kind == checkpoint::Kind::Quick {
+                            "Quicksaved"
+                        } else {
+                            "Mission autosaved"
+                        },
+                        false,
+                    );
                 }
                 self.refresh_slots();
-            },
-            Err(e)=>{self.pause.retry=true;self.notify(format!("Save failed: {e}"),true);}
+            }
+            Err(e) => {
+                self.pause.retry = true;
+                self.notify(format!("Save failed: {e}"), true);
+            }
         }
     }
 
-    fn load_checkpoint(&mut self, choice:Option<checkpoint::Kind>)->Result<(),String> {
-        let (src,save)=if let Some(menu)=&self.menu {(menu.source.as_ref(),&menu.save)}else{
-            (self.source.as_deref().ok_or("No game data")?,self.playing_career.as_ref().ok_or("No career")?)
+    fn load_checkpoint(&mut self, choice: Option<checkpoint::Kind>) -> Result<(), String> {
+        let (src, save) = if let Some(menu) = &self.menu {
+            (menu.source.as_ref(), &menu.save)
+        } else {
+            (
+                self.source.as_deref().ok_or("No game data")?,
+                self.playing_career.as_ref().ok_or("No career")?,
+            )
         };
-        let dataset=if self.menu.is_some(){Dataset::Gta}else{self.config.game};
-        let kind=match choice {Some(kind)=>kind,None=>{
-            let slots=save.checkpoints(save.career.current_slot,dataset)?;
-            if slots.iter().any(|s|s.kind==checkpoint::Kind::Quick){checkpoint::Kind::Quick}else{checkpoint::Kind::Auto}
-        }};
-        let cp=save.read_checkpoint(dataset,kind)?;
-        let level=level::find(src,dataset,cp.meta.section).and_then(|f|Level::load(src,f)).map_err(|e|e.to_string())?;
-        let fingerprint=checkpoint::identity(src,&level)?;
-        let restored=cp.restore(&level,&fingerprint)?;
-        if let Some(m)=self.menu.take(){
+        let dataset = if self.menu.is_some() {
+            Dataset::Gta
+        } else {
+            self.config.game
+        };
+        let kind = match choice {
+            Some(kind) => kind,
+            None => {
+                let slots = save.checkpoints(save.career.current_slot, dataset)?;
+                if slots.iter().any(|s| s.kind == checkpoint::Kind::Quick) {
+                    checkpoint::Kind::Quick
+                } else {
+                    checkpoint::Kind::Auto
+                }
+            }
+        };
+        let cp = save.read_checkpoint(dataset, kind)?;
+        let level = level::find(src, dataset, cp.meta.section)
+            .and_then(|f| Level::load(src, f))
+            .map_err(|e| e.to_string())?;
+        let fingerprint = checkpoint::identity(src, &level)?;
+        let restored = cp.restore(&level, &fingerprint)?;
+        if let Some(m) = self.menu.take() {
             self.apply_options(&m.save.career.options);
-            self.source=Some(m.source);self.playing_career=Some(m.save);self.pause_art=Some(m.art);
+            self.source = Some(m.source);
+            self.playing_career = Some(m.save);
+            self.pause_art = Some(m.art);
         }
-        self.config.game=dataset;self.config.level=cp.meta.section;
-        self.fingerprint=fingerprint;self.restored=Some(restored);
-        let src=self.source.take().ok_or("No game data")?;
-        self.install_level(src.as_ref(),level);self.source=Some(src);
-        self.resume(); self.show_result(); self.notify(format!("Loaded {}",kind.label()),false);
+        self.config.game = dataset;
+        self.config.level = cp.meta.section;
+        self.fingerprint = fingerprint;
+        self.restored = Some(restored);
+        let src = self.source.take().ok_or("No game data")?;
+        self.install_level(src.as_ref(), level);
+        self.source = Some(src);
+        self.resume();
+        self.show_result();
+        self.notify(format!("Loaded {}", kind.label()), false);
         Ok(())
     }
 
-    fn request_load(&mut self,choice:Option<checkpoint::Kind>) {
-        #[cfg(target_arch="wasm32")] if self.pending_ack.is_some(){self.notify("Finish saving before loading",false);return;}
-        if let Err(e)=self.load_checkpoint(choice){self.notify(format!("Load failed: {e}"),true);}
+    fn request_load(&mut self, choice: Option<checkpoint::Kind>) {
+        #[cfg(target_arch = "wasm32")]
+        if self.pending_ack.is_some() {
+            self.notify("Finish saving before loading", false);
+            return;
+        }
+        if let Err(e) = self.load_checkpoint(choice) {
+            self.notify(format!("Load failed: {e}"), true);
+        }
     }
 
     /// Turn a pending level into a scene once the GPU is up.
@@ -456,10 +547,14 @@ impl App {
             return;
         };
         let started = Instant::now();
-        let (game,restored_hud)=match self.restored.take(){Some((g,h))=>(g,Some(h)),None=>(Game::new(&level),None)};
+        let (game, restored_hud) = match self.restored.take() {
+            Some((g, h)) => (g, Some(h)),
+            None => (Game::new(&level), None),
+        };
         self.controls.jump_to(game.frame().follow.pos);
         self.audio.pause_game(false);
-        self.controls.clear_held();self.controls.paused=false;
+        self.controls.clear_held();
+        self.controls.paused = false;
         self.pause.close();
         self.pause.map.invalidate_texture();
         self.game = Some(game);
@@ -470,12 +565,20 @@ impl App {
             .overlay
             .as_ref()
             .map_or(gfa_render::hud::HudFilter::SmoothHd, |o| o.hud_filter);
-        self.hud = Some(if let Some(mut h)=restored_hud {h.fxt=fxt;h.text_speed=self.text_speed.into();h}else{hud::HudState::new(fxt,self.text_speed)});
+        self.hud = Some(if let Some(mut h) = restored_hud {
+            h.fxt = fxt;
+            h.text_speed = self.text_speed.into();
+            h
+        } else {
+            hud::HudState::new(fxt, self.text_speed)
+        });
+        let world = &self.game.as_ref().expect("the game is made above").world;
         let mut scene = Scene::new(
             gpu,
             surface.format(),
             surface.size(),
             level,
+            world,
             hud_fonts,
             hud_filter,
         );
@@ -495,13 +598,27 @@ impl App {
     const OCCLUDED_PROBE: Duration = Duration::from_millis(250);
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
-        #[cfg(target_arch="wasm32")]
-        if let Some((ticket,kind))=self.pending_ack {
+        #[cfg(target_arch = "wasm32")]
+        if let Some((ticket, kind)) = self.pending_ack {
             match save::browser::status(ticket) {
-                1=>{self.pending_ack=None;self.retry_checkpoint=None;self.pause.retry=false;
-                    self.notify(if kind==checkpoint::Kind::Quick{"Quicksaved"}else{"Mission autosaved"},false);}
-                -1 if !self.pause.retry=>{self.pause.retry=true;self.notify("Save failed. Open the pause menu to retry.",true);}
-                _=>{}
+                1 => {
+                    self.pending_ack = None;
+                    self.retry_checkpoint = None;
+                    self.pause.retry = false;
+                    self.notify(
+                        if kind == checkpoint::Kind::Quick {
+                            "Quicksaved"
+                        } else {
+                            "Mission autosaved"
+                        },
+                        false,
+                    );
+                }
+                -1 if !self.pause.retry => {
+                    self.pause.retry = true;
+                    self.notify("Save failed. Open the pause menu to retry.", true);
+                }
+                _ => {}
             }
         }
         let now = Instant::now();
@@ -530,11 +647,15 @@ impl App {
         let input = self.controls.input();
         let radio_next = self.controls.take_radio_next();
         let (rep_pager, show_area, rep_brief) = self.controls.take_hud_keys();
-        let mut completed_job=None;
+        let mut completed_job = None;
         let frame = self.game.as_mut().map(|g| {
             let was_over = g.world.game_over;
-            let ticks = if effective_paused {0}else{g.advance(sim_us, input)};
-            completed_job=g.world.completed_job.take();
+            let ticks = if effective_paused {
+                0
+            } else {
+                g.advance(sim_us, input)
+            };
+            completed_job = g.world.completed_job.take();
             if !was_over
                 && g.world.game_over
                 && self.config.show_menu
@@ -549,6 +670,22 @@ impl App {
                     self.status.clone_from(&save.error);
                 }
             }
+            let brief_speaking =
+                if let (Some(hud), Some(scene)) = (self.hud.as_mut(), self.scene.as_ref()) {
+                    if rep_pager {
+                        hud.repeat_pager();
+                    }
+                    if show_area {
+                        hud.show_area(&g.world);
+                    }
+                    if rep_brief {
+                        hud.repeat_brief();
+                    }
+                    hud.tick(&mut g.world, &scene.hud_renderer, ticks);
+                    hud.is_voice_brief_active()
+                } else {
+                    false
+                };
             sound::tick(
                 &mut self.audio,
                 &mut self.sound_state,
@@ -558,22 +695,20 @@ impl App {
                 effective_paused,
                 radio_next,
             );
-            if let (Some(hud), Some(scene)) = (self.hud.as_mut(), self.scene.as_ref()) {
-                if rep_pager {
-                    hud.repeat_pager();
-                }
-                if show_area {
-                    hud.show_area(&g.world);
-                }
-                if rep_brief {
-                    hud.repeat_brief();
-                }
-                hud.tick(&mut g.world, &scene.hud_renderer, ticks);
-            }
+            sound::tick_brief(
+                &mut self.audio,
+                &mut self.sound_state,
+                brief_speaking,
+                effective_paused,
+            );
             (g.frame(), g.floor_z(), ticks)
         });
-        if let Some(job)=completed_job {self.capture(Some(job));}
-        if !pause_open {self.show_result();}
+        if let Some(job) = completed_job {
+            self.capture(Some(job));
+        }
+        if !pause_open {
+            self.show_result();
+        }
         // A debug menu press is let go once a tick has run with it.
         if frame.is_some_and(|f| f.2 > 0) {
             self.controls.ticked();
@@ -591,7 +726,10 @@ impl App {
             }
             _ => None,
         };
-        if !effective_paused {self.controls.update(dt, frame.map(|(f, _)| (f.follow.pos, f.zoom)), ceiling);}
+        if !effective_paused {
+            self.controls
+                .update(dt, frame.map(|(f, _)| (f.follow.pos, f.zoom)), ceiling);
+        }
 
         let needs_setup = self.needs_setup();
         let Some((gpu, surface)) = self.gfx.as_mut() else {
@@ -638,7 +776,7 @@ impl App {
         let frame_ms = elapsed.as_secs_f32() * 1000.0;
         let mut actions = overlay::OverlayActions::default();
         let fps = self.stats.fps;
-        let show_notice=self.notice_until.is_some_and(|until|until>now);
+        let show_notice = self.notice_until.is_some_and(|until| until > now);
         let status = self.status.clone();
         let target = self.controls.target;
         let free_look = self.controls.free_look;
@@ -653,6 +791,9 @@ impl App {
         let outcome = surface.frame(gpu, |encoder, view| {
             match scene.as_mut() {
                 Some(s) => {
+                    if let Some(g) = game {
+                        s.sync_doors(gpu, &g.world);
+                    }
                     s.draw(gpu, encoder, view, size, &camera, seconds, &extra);
                     if let (Some(h), Some(g)) = (hud, game) {
                         s.draw_hud(gpu, encoder, view, size, h, &g.world, paused && !pause.open);
@@ -662,7 +803,8 @@ impl App {
             }
             if let Some(o) = overlay.as_mut() {
                 let info = OverlayInfo {
-                    needs_setup, show_notice,
+                    needs_setup,
+                    show_notice,
                     fps,
                     frames,
                     frame_ms,
@@ -718,33 +860,79 @@ impl App {
                 self.status.clone_from(&save.error);
             }
         }
-        #[cfg(target_arch="wasm32")]
-        if self.pending_ack.is_some() && matches!(actions.pause,pause::PauseAction::Restart | pause::PauseAction::NextChapter | pause::PauseAction::ReturnToTitle | pause::PauseAction::Load(_)) {
-            self.notify(if self.pause.retry {"Retry the failed save before leaving"}else{"Waiting for the save to finish"},self.pause.retry);
+        #[cfg(target_arch = "wasm32")]
+        if self.pending_ack.is_some()
+            && matches!(
+                actions.pause,
+                pause::PauseAction::Restart
+                    | pause::PauseAction::NextChapter
+                    | pause::PauseAction::ReturnToTitle
+                    | pause::PauseAction::Load(_)
+            )
+        {
+            self.notify(
+                if self.pause.retry {
+                    "Retry the failed save before leaving"
+                } else {
+                    "Waiting for the save to finish"
+                },
+                self.pause.retry,
+            );
             return;
         }
         match actions.pause {
             pause::PauseAction::None => {}
             pause::PauseAction::Resume => self.resume(),
-            pause::PauseAction::Retry=>{
-                #[cfg(target_arch="wasm32")]
-                if let Some((_,kind))=self.pending_ack{save::browser::retry();self.pending_ack=Some((save::browser::ticket(),kind));self.pause.retry=false;}else{self.persist_checkpoint();}
-                #[cfg(not(target_arch="wasm32"))]self.persist_checkpoint();
-            },
-            pause::PauseAction::NextChapter=>{
-                let next=menu::SECTIONS.iter().position(|s|*s==self.config.level).and_then(|i|menu::SECTIONS.get(i+1)).copied();
-                if self.config.game==Dataset::Gta && let Some(next)=next && let Some(src)=self.source.take(){
-                    self.config.level=next;self.load_level(src.as_ref());self.source=Some(src);self.last_frame=Instant::now();
-                }else{self.title();}
-            },
-            pause::PauseAction::Save=>self.capture(None),
-            pause::PauseAction::Load(kind)=>self.request_load(Some(kind)),
-            pause::PauseAction::Restart=>{
-                if let Some(src)=self.source.take(){self.load_level(src.as_ref());self.source=Some(src);self.controls.clear_held();self.last_frame=Instant::now();}
-            },
-            pause::PauseAction::Options=>{
-                if let (Some(src),Some(save),Some(art))=(self.source.take(),self.playing_career.take(),self.pause_art.take()){
-                    let mut m=menu::Menu::from_career(src,save,art);m.in_game=true;m.open_options();self.menu=Some(m);
+            pause::PauseAction::Retry => {
+                #[cfg(target_arch = "wasm32")]
+                if let Some((_, kind)) = self.pending_ack {
+                    save::browser::retry();
+                    self.pending_ack = Some((save::browser::ticket(), kind));
+                    self.pause.retry = false;
+                } else {
+                    self.persist_checkpoint();
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                self.persist_checkpoint();
+            }
+            pause::PauseAction::NextChapter => {
+                let next = menu::SECTIONS
+                    .iter()
+                    .position(|s| *s == self.config.level)
+                    .and_then(|i| menu::SECTIONS.get(i + 1))
+                    .copied();
+                if self.config.game == Dataset::Gta
+                    && let Some(next) = next
+                    && let Some(src) = self.source.take()
+                {
+                    self.config.level = next;
+                    self.load_level(src.as_ref());
+                    self.source = Some(src);
+                    self.last_frame = Instant::now();
+                } else {
+                    self.title();
+                }
+            }
+            pause::PauseAction::Save => self.capture(None),
+            pause::PauseAction::Load(kind) => self.request_load(Some(kind)),
+            pause::PauseAction::Restart => {
+                if let Some(src) = self.source.take() {
+                    self.load_level(src.as_ref());
+                    self.source = Some(src);
+                    self.controls.clear_held();
+                    self.last_frame = Instant::now();
+                }
+            }
+            pause::PauseAction::Options => {
+                if let (Some(src), Some(save), Some(art)) = (
+                    self.source.take(),
+                    self.playing_career.take(),
+                    self.pause_art.take(),
+                ) {
+                    let mut m = menu::Menu::from_career(src, save, art);
+                    m.in_game = true;
+                    m.open_options();
+                    self.menu = Some(m);
                 }
             }
             pause::PauseAction::ReturnToTitle => {
@@ -779,13 +967,21 @@ impl App {
                 self.audio.play_menu(sfx);
             }
         }
-        if self.menu.as_ref().is_some_and(|m|m.options_done) && let Some(m)=self.menu.take(){
+        if self.menu.as_ref().is_some_and(|m| m.options_done)
+            && let Some(m) = self.menu.take()
+        {
             self.apply_options(&m.save.career.options);
-            if let Some(h)=&mut self.hud{h.text_speed=self.text_speed.into();}
-            self.source=Some(m.source);self.pause_art=Some(m.art);self.playing_career=Some(m.save);
+            if let Some(h) = &mut self.hud {
+                h.text_speed = self.text_speed.into();
+            }
+            self.source = Some(m.source);
+            self.pause_art = Some(m.art);
+            self.playing_career = Some(m.save);
             self.pause_game();
         }
-        if let Some(kind)=self.menu.as_mut().and_then(|m|m.requested_load.take()){self.request_load(Some(kind));}
+        if let Some(kind) = self.menu.as_mut().and_then(|m| m.requested_load.take()) {
+            self.request_load(Some(kind));
+        }
         if self.menu.as_ref().is_some_and(|m| m.quit) {
             self.audio.stop_music();
             #[cfg(not(target_arch = "wasm32"))]
@@ -867,6 +1063,9 @@ impl App {
             .as_ref()
             .map(|g| scene.game_sprites(g))
             .unwrap_or_default();
+        if let Some(g) = self.game.as_ref() {
+            scene.sync_doors(gpu, &g.world);
+        }
         scene.draw(
             gpu,
             &mut encoder,
@@ -976,7 +1175,12 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             },
             UserEvent::DataReady(src) => self.accept_data(src),
-            #[cfg(target_arch="wasm32")] UserEvent::Pause=>{if self.game.is_some() && self.menu.is_none(){self.pause_game();}},
+            #[cfg(target_arch = "wasm32")]
+            UserEvent::Pause => {
+                if self.game.is_some() && self.menu.is_none() {
+                    self.pause_game();
+                }
+            }
             UserEvent::Touch(b, down) => {
                 if self.menu.is_none() && !self.pause.open {
                     self.controls.touch(b, down)
@@ -1034,18 +1238,34 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
         }
-        if self.game.is_some() && self.menu.is_none()
-            && let WindowEvent::KeyboardInput {event,..}=&event
-            && event.state==ElementState::Pressed && !event.repeat
-            && let PhysicalKey::Code(key)=event.physical_key {
+        if self.game.is_some()
+            && self.menu.is_none()
+            && let WindowEvent::KeyboardInput { event, .. } = &event
+            && event.state == ElementState::Pressed
+            && !event.repeat
+            && let PhysicalKey::Code(key) = event.physical_key
+        {
             use controls::Action;
-            if Action::Pause.matches(&self.controls.bindings,key){
-                if self.pause.page==pause::PausePage::Result {return;}
-                if self.pause.open {self.resume();}else{self.pause_game();} return;
+            if Action::Pause.matches(&self.controls.bindings, key) {
+                if self.pause.page == pause::PausePage::Result {
+                    return;
+                }
+                if self.pause.open {
+                    self.resume();
+                } else {
+                    self.pause_game();
+                }
+                return;
             }
             if !self.pause.open {
-                if Action::Quicksave.matches(&self.controls.bindings,key){self.capture(None);return;}
-                if Action::Quickload.matches(&self.controls.bindings,key){self.request_load(None);return;}
+                if Action::Quicksave.matches(&self.controls.bindings, key) {
+                    self.capture(None);
+                    return;
+                }
+                if Action::Quickload.matches(&self.controls.bindings, key) {
+                    self.request_load(None);
+                    return;
+                }
             }
         }
         if let (Some(o), Some(w)) = (self.overlay.as_mut(), self.window.as_ref())
@@ -1210,8 +1430,10 @@ pub fn run_web(canvas_id: &str) {
         let _ = proxy.send_event(UserEvent::DataReady(src));
     });
     let proxy = event_loop.create_proxy();
-    web::set_pause_sink(move ||{let _=proxy.send_event(UserEvent::Pause);});
-    let proxy=event_loop.create_proxy();
+    web::set_pause_sink(move || {
+        let _ = proxy.send_event(UserEvent::Pause);
+    });
+    let proxy = event_loop.create_proxy();
     web::set_touch_sink(move |b, down| {
         let _ = proxy.send_event(UserEvent::Touch(b, down));
     });

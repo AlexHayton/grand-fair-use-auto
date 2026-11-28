@@ -57,8 +57,7 @@ pub const BLOOD_TYRE_STEP_PX: i64 = 4 << FP;
 pub const SPARK_LIFE: i32 = 5;
 const ORIG_UNIT: i64 = 0x4000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Mark {
     pub x: i64,
     pub y: i64,
@@ -69,8 +68,7 @@ pub struct Mark {
     pub bloody: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum StainKind {
     #[default]
     Pool = 0,
@@ -78,8 +76,7 @@ pub enum StainKind {
     Trail = 2,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Stain {
     pub x: i64,
     pub y: i64,
@@ -89,8 +86,7 @@ pub struct Stain {
     pub kind: StainKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Cloud {
     pub x: i64,
     pub y: i64,
@@ -99,8 +95,7 @@ pub struct Cloud {
     pub splash: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Debris {
     pub x: i64,
     pub y: i64,
@@ -110,8 +105,7 @@ pub struct Debris {
     pub frame: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Spark {
     pub x: i64,
     pub y: i64,
@@ -132,8 +126,7 @@ pub struct MarkSprite {
     pub frame: usize,
 }
 
-#[derive(Debug, Clone)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Marks {
     #[serde(with = "serde_big_array::BigArray")]
     pub marks: [Mark; MAX_MARKS],

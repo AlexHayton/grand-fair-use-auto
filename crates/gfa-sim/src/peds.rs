@@ -174,8 +174,7 @@ const PUNCH_WHEEL: i32 = 11;
 const PUNCH_LANDS: i32 = 10;
 
 /// What a punch did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Punch {
     /// Met nobody.
     Nobody,
@@ -213,8 +212,7 @@ pub mod frame {
 }
 
 /// One person.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Ped {
     /// 16.16 world px.
     pub x: i64,
@@ -404,8 +402,7 @@ impl Ped {
 }
 
 /// Counts for the log and the tests; nothing reads them back.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PedStats {
     pub spawned: u64,
     pub runover: u64,
@@ -419,8 +416,7 @@ pub struct PedStats {
 }
 
 /// The pool, and what every ped shares.
-#[derive(Debug, Clone)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Peds {
     pub p: Vec<Ped>,
     next_serial: u64,

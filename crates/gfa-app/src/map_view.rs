@@ -4,8 +4,8 @@
 //! shops, mission objective, payphones, cranes, and city services).
 
 use egui::{
-    Align2, Color32, ColorImage, CornerRadius, FontId, Key, Pos2, Rect, Sense, Stroke,
-    StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
+    Align2, Color32, ColorImage, CornerRadius, FontId, Key, Pos2, Rect, Sense, Stroke, StrokeKind,
+    TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
 };
 use gfa_formats::cmp::{Cmp, Face, GroundType, MAP_DIM, MAP_LAYERS};
 use gfa_formats::style::{Style, TILE_DIM, TileKind};
@@ -272,19 +272,16 @@ impl MapScreen {
         } else {
             Rect::from_min_max(
                 body_rect.min,
-                pos2(body_rect.max.x, (body_rect.max.y - 78.0).max(body_rect.min.y + 120.0)),
+                pos2(
+                    body_rect.max.x,
+                    (body_rect.max.y - 78.0).max(body_rect.min.y + 120.0),
+                ),
             )
         };
         let legend_rect = if wide {
-            Rect::from_min_max(
-                pos2(map_rect.max.x + 8.0, body_rect.min.y),
-                body_rect.max,
-            )
+            Rect::from_min_max(pos2(map_rect.max.x + 8.0, body_rect.min.y), body_rect.max)
         } else {
-            Rect::from_min_max(
-                pos2(body_rect.min.x, map_rect.max.y + 6.0),
-                body_rect.max,
-            )
+            Rect::from_min_max(pos2(body_rect.min.x, map_rect.max.y + 6.0), body_rect.max)
         };
 
         // Header bar.
@@ -440,7 +437,11 @@ impl MapScreen {
 
         // Paint the clipped city map canvas.
         let painter = ui.painter_at(map_rect);
-        painter.rect_filled(map_rect, CornerRadius::same(4), Color32::from_rgb(8, 10, 14));
+        painter.rect_filled(
+            map_rect,
+            CornerRadius::same(4),
+            Color32::from_rgb(8, 10, 14),
+        );
 
         if let Some((_, tex)) = &self.texture {
             let tl = self.block_to_screen(0.0, 0.0, map_rect);
@@ -574,9 +575,11 @@ impl MapScreen {
         );
         footer_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
-                egui::RichText::new("Drag / Arrows: Pan   •   Wheel / Pinch / +/-: Zoom   •   Space: Center")
-                    .font(FontId::proportional(11.5))
-                    .color(TEXT_MUTED),
+                egui::RichText::new(
+                    "Drag / Arrows: Pan   •   Wheel / Pinch / +/-: Zoom   •   Space: Center",
+                )
+                .font(FontId::proportional(11.5))
+                .color(TEXT_MUTED),
             );
         });
 
@@ -919,7 +922,12 @@ fn draw_marker_icon(
                 ring_r,
                 Stroke::new(
                     2.0 * scale,
-                    Color32::from_rgba_unmultiplied(255, 224, 96, (180.0 * (1.0 - pulse * 0.5)) as u8),
+                    Color32::from_rgba_unmultiplied(
+                        255,
+                        224,
+                        96,
+                        (180.0 * (1.0 - pulse * 0.5)) as u8,
+                    ),
                 ),
             );
             // Directional arrow chevron pointing along heading_rad (0 = north / -Y).
@@ -930,12 +938,7 @@ fn draw_marker_icon(
                     center.y + (dx * s + dy * c) * scale,
                 )
             };
-            let pts = vec![
-                rot(0.0, -9.5),
-                rot(7.0, 7.5),
-                rot(0.0, 3.5),
-                rot(-7.0, 7.5),
-            ];
+            let pts = vec![rot(0.0, -9.5), rot(7.0, 7.5), rot(0.0, 3.5), rot(-7.0, 7.5)];
             painter.add(egui::Shape::convex_polygon(
                 pts,
                 Color32::from_rgb(255, 232, 82),
@@ -955,9 +958,11 @@ fn draw_marker_icon(
             painter.circle_filled(center, r, Color32::from_rgb(42, 184, 236));
             painter.circle_stroke(center, r, Stroke::new(2.0 * scale, black));
             // Miniature spray can silhouette.
-            let body = Rect::from_center_size(center + vec2(0.0, 1.5 * scale), vec2(5.5, 7.5) * scale);
+            let body =
+                Rect::from_center_size(center + vec2(0.0, 1.5 * scale), vec2(5.5, 7.5) * scale);
             painter.rect_filled(body, CornerRadius::same(1), Color32::WHITE);
-            let cap = Rect::from_center_size(center + vec2(0.0, -3.5 * scale), vec2(3.0, 2.2) * scale);
+            let cap =
+                Rect::from_center_size(center + vec2(0.0, -3.5 * scale), vec2(3.0, 2.2) * scale);
             painter.rect_filled(cap, CornerRadius::ZERO, Color32::from_rgb(255, 224, 96));
         }
         MarkerKind::BombShop => {
@@ -1009,7 +1014,12 @@ fn draw_marker_icon(
             let half = 6.8 * scale;
             let rect = Rect::from_center_size(center, vec2(half * 2.0, half * 2.0));
             painter.rect_filled(rect, CornerRadius::same(2), Color32::from_rgb(232, 184, 42));
-            painter.rect_stroke(rect, CornerRadius::same(2), Stroke::new(1.8 * scale, black), StrokeKind::Inside);
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(2),
+                Stroke::new(1.8 * scale, black),
+                StrokeKind::Inside,
+            );
             painter.text(
                 center,
                 Align2::CENTER_CENTER,
@@ -1036,11 +1046,17 @@ fn draw_marker_icon(
             painter.circle_stroke(center, r, Stroke::new(1.8 * scale, black));
             let red = Color32::from_rgb(220, 38, 38);
             painter.line_segment(
-                [center + vec2(-3.5 * scale, 0.0), center + vec2(3.5 * scale, 0.0)],
+                [
+                    center + vec2(-3.5 * scale, 0.0),
+                    center + vec2(3.5 * scale, 0.0),
+                ],
                 Stroke::new(2.2 * scale, red),
             );
             painter.line_segment(
-                [center + vec2(0.0, -3.5 * scale), center + vec2(0.0, 3.5 * scale)],
+                [
+                    center + vec2(0.0, -3.5 * scale),
+                    center + vec2(0.0, 3.5 * scale),
+                ],
                 Stroke::new(2.2 * scale, red),
             );
         }
@@ -1106,7 +1122,8 @@ pub fn generate_city_image(cmp: &Cmp, style: &Style, tables: &StyleTables) -> Co
                     let mut sum = [0u32; 3];
                     let mut count = 0u32;
                     for oy in [step / 4, (step * 3) / 4] {
-                        let atlas_row = (ay + sy * step + oy) * gfa_render::style_tables::ATLAS_WIDTH + ax;
+                        let atlas_row =
+                            (ay + sy * step + oy) * gfa_render::style_tables::ATLAS_WIDTH + ax;
                         for ox in [step / 4, (step * 3) / 4] {
                             let idx = tables.atlas[atlas_row + sx * step + ox];
                             if flat && idx == 0 {
@@ -1120,7 +1137,12 @@ pub fn generate_city_image(cmp: &Cmp, style: &Style, tables: &StyleTables) -> Co
                         }
                     }
                     if let Some(n) = std::num::NonZeroU32::new(count) {
-                        *cell = [(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8, 255];
+                        *cell = [
+                            (sum[0] / n) as u8,
+                            (sum[1] / n) as u8,
+                            (sum[2] / n) as u8,
+                            255,
+                        ];
                     }
                 }
             }
@@ -1137,7 +1159,8 @@ pub fn generate_city_image(cmp: &Cmp, style: &Style, tables: &StyleTables) -> Co
         for bx in 0..MAP_DIM {
             let top_z = heights[by * MAP_DIM + bx] as usize;
             let east_lower = bx + 1 < MAP_DIM && (heights[by * MAP_DIM + bx + 1] as usize) < top_z;
-            let south_lower = by + 1 < MAP_DIM && (heights[(by + 1) * MAP_DIM + bx] as usize) < top_z;
+            let south_lower =
+                by + 1 < MAP_DIM && (heights[(by + 1) * MAP_DIM + bx] as usize) < top_z;
 
             let shade = match top_z {
                 0 => 0.88_f32,
@@ -1254,8 +1277,14 @@ mod tests {
         map.zoom_around(1.5, cursor, rect);
         let after = map.screen_to_block(cursor, rect);
 
-        assert!((before.x - after.x).abs() < 1e-3, "x drifted: {before:?} vs {after:?}");
-        assert!((before.y - after.y).abs() < 1e-3, "y drifted: {before:?} vs {after:?}");
+        assert!(
+            (before.x - after.x).abs() < 1e-3,
+            "x drifted: {before:?} vs {after:?}"
+        );
+        assert!(
+            (before.y - after.y).abs() < 1e-3,
+            "y drifted: {before:?} vs {after:?}"
+        );
     }
 
     #[test]
@@ -1310,8 +1339,20 @@ mod tests {
         });
 
         let markers = collect_markers(&world, true, true);
-        assert!(markers.iter().any(|m| matches!(m.kind, MarkerKind::Player { .. })));
-        assert!(markers.iter().any(|m| matches!(m.kind, MarkerKind::SprayShop) && m.bx == 20.5));
-        assert!(markers.iter().any(|m| matches!(m.kind, MarkerKind::BombShop) && m.by == 45.5));
+        assert!(
+            markers
+                .iter()
+                .any(|m| matches!(m.kind, MarkerKind::Player { .. }))
+        );
+        assert!(
+            markers
+                .iter()
+                .any(|m| matches!(m.kind, MarkerKind::SprayShop) && m.bx == 20.5)
+        );
+        assert!(
+            markers
+                .iter()
+                .any(|m| matches!(m.kind, MarkerKind::BombShop) && m.by == 45.5)
+        );
     }
 }

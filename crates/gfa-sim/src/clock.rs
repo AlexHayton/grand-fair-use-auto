@@ -39,8 +39,7 @@ pub(crate) fn dos_frames(ticks: u64) -> u64 {
 ///
 /// AmiGTA1 writes these as `half ^= 1; if (half) return;` (runs on the
 /// second tick) or `if (!half) return;` (runs on the first).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Half {
     flag: bool,
     runs_when_set: bool,
@@ -69,8 +68,7 @@ impl Half {
 
 /// A subsystem that runs `num` times every `den` ticks, spread evenly by an
 /// accumulator: `acc += num; if acc >= den { acc -= den; run }`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Ratio {
     num: u32,
     den: u32,

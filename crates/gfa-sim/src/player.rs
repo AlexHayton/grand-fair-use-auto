@@ -63,8 +63,7 @@ pub mod frames {
 }
 
 /// What the player is doing, for the sprite.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Anim {
     Stand,
     Walk,
@@ -102,8 +101,7 @@ pub struct Stick {
     pub walk: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Player {
     /// 16.16 world pixels, 32 to a block.
     pub x: i32,
@@ -312,7 +310,8 @@ fn resolve_layer(map: &SimMap, bx: i32, by: i32, want: i32) -> Option<i32> {
 
 /// Can the body stand at `(x, y)` on layer `z`? Every corner must be on a
 /// walkable block of that layer, or over the top step of a ramp on the
-/// layer below (its surface reaches this layer).
+/// layer below (its surface reaches this layer), and clear of static tree
+/// trunks.
 fn can_stand(map: &SimMap, x: i32, y: i32, z: i32) -> bool {
     const CORNERS: [(i32, i32); 4] = [
         (-BODY_R, -BODY_R),
@@ -320,8 +319,10 @@ fn can_stand(map: &SimMap, x: i32, y: i32, z: i32) -> bool {
         (-BODY_R, BODY_R),
         (BODY_R, BODY_R),
     ];
-    CORNERS.iter().all(|&(dx, dy)| {
-        let (bx, by) = (blk(x + dx), blk(y + dy));
-        map.walkable(bx, by, z) || (map.slope_is_top(bx, by, z - 1) && map.walkable(bx, by, z - 1))
-    })
+    !map.trunk_hit_box(z, x, y, BODY_R)
+        && CORNERS.iter().all(|&(dx, dy)| {
+            let (bx, by) = (blk(x + dx), blk(y + dy));
+            map.walkable(bx, by, z)
+                || (map.slope_is_top(bx, by, z - 1) && map.walkable(bx, by, z - 1))
+        })
 }

@@ -413,6 +413,7 @@ Ref, for the HUD and text: `gta_hud.c`, `gta_font.c`, `gta_text.c`, `gta_main.c:
   - the per-kind `ENABLE` routine (0x7aa60);
   - the arrow's setters for a ped and a player, the second arrow and the margins, for `ARROWPED` and its kin;
   - what `PARKED_ON`'s car clears from its place (0xefd10), and `RESET`'s test for keeping a car (0x1e0f0);
+  - `PARK`'s walk out of the garage (0xcf850), and the other door kinds' loaders;
   - how a phone's turn reaches the screen (a DOS screenshot of one turned 0 or 512);
   - the score routine's multiplier (0xca190);
   - what taking a kill frenzy does beyond freeing its record.
@@ -931,6 +932,17 @@ Each entry: date, decision, why.
 - **2026-11-20. Rust + wgpu (Metal native, WebGL2 web), one codebase.**
 
 ## Progress log
+
+- **2026-11-28. M7: the garage doors and `PARK`; Liberty City's first job plays through.**
+  - **Read in GTA8.EXE** (`docs/MISSION_VM.md`, "Doors" and "Cars"): the `DOOR` loader and record, what a door does to the map in each facing, the block animation (8 frames of 15 game frames, stepped before the script), the scan's door pass and doorway test, `DOOR_ON`, `DOOR_OFF`, `CLOSE_DOOR`, `RESET`'s door clean-up, `PARK`'s three states and the event that takes the parked car away, and `SPEECH_BRIEF`.
+  - **Ported:**
+    - `Cmp::set_block` and `SimMap::set_block`: a mission's map edits, each cell given a column and record of its own, the grids worked out again round it; door walls kept in `SimMap`;
+    - the doors: made in the map when the mission starts, opened for a player in a car and shut behind him, animated, with their wall and the garage block made field;
+    - the renderer draws each door on its edge with a virtual tile the animation table points at its frame (`CityMesh::build_with_doors`, `TileAnimator::set_door`); gfa-app and gfa-tool's pictures draw the world's edited map;
+    - `PARK`, `CLOSE_DOOR` and `SPEECH_BRIEF`.
+  - **Checked:** `tools/scripts/mission_job1.txt` (36 checks) plays the whole first job on Liberty City's script: the garage door opens, the car rolls in, `PARK` pays 20000, the door shuts and the car is taken away, and the arrow moves to phone 72. Pictures show the door shut and rolled up.
+  - **Differences:** `PARK` stands him outside the door at once, where the original has him get out and walk there (0xcf850, not read); the door's wall clears as it starts to open, as AmiGTA1 has it, so a car can roll through a door still opening.
+  - **Next:** the second job (`P_BRIEF_TIMED`, `ANSWER`, `CANCEL_BRIEFING`, `MESSAGE_BRIEF`), and the section's `PARKED` cars.
 
 - **2026-11-28. M7: the first job's checks, and what "in a car" means.**
   - **Read in GTA8.EXE** (`docs/MISSION_VM.md`): `IS_PED_IN_CAR`, `CHECK_CAR`, `IS_GOAL_DEAD` and its health routine (0x7af40); `PARK`'s three states; the scan's door pass and how a door opens and closes.

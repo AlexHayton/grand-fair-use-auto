@@ -318,8 +318,7 @@ fn parkable(ci: &CarInfo) -> bool {
 }
 
 /// One car of the fleet. Field names follow AmiGTA1's `gta_car`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Car {
     /// Centre, 16.16 world px.
     pub x: i64,
@@ -491,8 +490,9 @@ impl Car {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 struct Claim {
     x: u8,
     y: u8,
@@ -504,8 +504,9 @@ struct Claim {
     on_ser: u64,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 struct Occ {
     x: u8,
     y: u8,
@@ -514,8 +515,7 @@ struct Occ {
     next: u16,
 }
 
-#[derive(Debug, Clone)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct MField {
     x: i32,
     y: i32,
@@ -526,15 +526,19 @@ struct MField {
 }
 
 mod field_bytes {
-    use serde::{Deserialize,Deserializer,Serializer};
-    pub fn serialize<S: Serializer>(field: &[u8; 65536], s:S)->Result<S::Ok,S::Error>{ s.serialize_bytes(field) }
-    pub fn deserialize<'de,D:Deserializer<'de>>(d:D)->Result<Box<[u8;65536]>,D::Error>{
-        Vec::<u8>::deserialize(d)?.into_boxed_slice().try_into().map_err(|_|serde::de::Error::custom("invalid traffic field"))
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(field: &[u8; 65536], s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_bytes(field)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Box<[u8; 65536]>, D::Error> {
+        Vec::<u8>::deserialize(d)?
+            .into_boxed_slice()
+            .try_into()
+            .map_err(|_| serde::de::Error::custom("invalid traffic field"))
     }
 }
 /// The fleet.
-#[derive(Debug, Clone)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Traffic {
     /// AmiGTA1's fixed array of slots; the fleet is `cars[..n]`. A new car
     /// keeps the fields AmiGTA1 does not set from the slot's last car.

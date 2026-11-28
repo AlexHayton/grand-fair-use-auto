@@ -92,6 +92,8 @@ pub fn is_play_file(game_path: &str) -> bool {
                 "LEVEL003.RAW",
                 "VOCALCOM.SDT",
                 "VOCALCOM.RAW",
+                "MISBRIEF.SDT",
+                "MISBRIEF.RAW",
             ]
             .iter()
             .any(|n| name.eq_ignore_ascii_case(n));
@@ -378,12 +380,13 @@ mod tests {
         assert!(is_play_file("GTADATA/AUDIO/LEVEL000.RAW"));
         assert!(is_play_file("GTADATA/AUDIO/LEVEL001.SDT"));
         assert!(is_play_file("GTADATA/AUDIO/VOCALCOM.RAW"));
+        assert!(is_play_file("GTADATA/AUDIO/MISBRIEF.SDT"));
+        assert!(is_play_file("GTADATA/AUDIO/MISBRIEF.RAW"));
         assert!(is_play_file("MUSIC/GTA/CDAUDIO.DAT"));
         assert!(is_play_file("MUSIC/GTA/Track02.ogg"));
         assert!(is_play_file("MUSIC/GTA/Track03.ogg"));
         assert!(is_play_file("MUSIC/GTA/Track11.ogg"));
         assert!(!is_play_file("MUSIC/GTA/Track12.ogg"));
-        assert!(!is_play_file("GTADATA/AUDIO/MISBRIEF.SDT"));
         assert!(!is_play_file("GTADATA/AUDIO/FOO.INI"));
         assert!(!is_play_file("GTADATA/1.REP"));
         assert!(!is_play_file("GTADATA"));

@@ -152,10 +152,25 @@ pub struct TileAnimator {
     /// `(tile, frames including the tile itself, game frames per frame)`.
     anims: Vec<(usize, Vec<u16>, u32)>,
     table: Vec<u16>,
+    /// The style's tiles: a mission door's virtual tile comes after them.
+    tiles: usize,
+    /// The first aux tile, linear.
+    aux: usize,
+    /// How many aux tiles there are.
+    aux_tiles: usize,
+    /// Mission doors with a virtual tile.
+    doors: usize,
 }
 
 impl TileAnimator {
     pub fn new(style: &Style) -> Self {
+        Self::with_doors(style, 0)
+    }
+
+    /// As [`TileAnimator::new`], with a virtual tile for each of `doors`
+    /// mission doors, showing the first aux tile until
+    /// [`TileAnimator::set_door`].
+    pub fn with_doors(style: &Style, doors: usize) -> Self {
         let anims = style
             .animations
             .iter()
@@ -169,11 +184,40 @@ impl TileAnimator {
             })
             .collect();
         let tiles = style.tile_total();
-        let mut table = vec![0u16; TABLE_WIDTH * table_rows(tiles)];
+        let aux = style.side_tiles + style.lid_tiles;
+        let mut table = vec![0u16; TABLE_WIDTH * table_rows(tiles + doors)];
         for (t, v) in table.iter_mut().enumerate().take(tiles) {
             *v = t as u16;
         }
-        TileAnimator { anims, table }
+        for v in &mut table[tiles..tiles + doors] {
+            *v = aux as u16;
+        }
+        TileAnimator {
+            anims,
+            table,
+            tiles,
+            aux,
+            aux_tiles: style.aux_tiles,
+            doors,
+        }
+    }
+
+    /// The virtual tile mission door `k` draws with.
+    pub fn door_tile(&self, k: usize) -> usize {
+        self.tiles + k
+    }
+
+    /// Show aux tile `aux` on door `k`. Returns whether the table changed;
+    /// a door or tile the table does not have changes nothing.
+    pub fn set_door(&mut self, k: usize, aux: usize) -> bool {
+        if k >= self.doors || aux >= self.aux_tiles {
+            return false;
+        }
+        let now = (self.aux + aux) as u16;
+        let slot = &mut self.table[self.tiles + k];
+        let changed = *slot != now;
+        *slot = now;
+        changed
     }
 
     /// Set the table for game frame `frame`. Returns whether it changed.

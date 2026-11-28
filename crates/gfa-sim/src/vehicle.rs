@@ -144,8 +144,7 @@ pub struct Pedals {
 }
 
 /// A driven vehicle.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Veh {
     /// Centre of mass, 16.16 world px.
     pub x: i64,
@@ -705,6 +704,14 @@ pub fn body_blocked(
         }
     }
     map.post_hit(
+        layer,
+        cx as i32,
+        cy as i32,
+        (fx as i32, fy as i32),
+        (rx as i32, ry as i32),
+        hl,
+        hw,
+    ) || map.trunk_hit_obb(
         layer,
         cx as i32,
         cy as i32,

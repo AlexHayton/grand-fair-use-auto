@@ -334,6 +334,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::Deccount,
     Op::MobileBrief,
     Op::Brief,
+    Op::SpeechBrief,
     Op::ParkedOn,
     Op::ArrowOff,
     Op::PowerupOff,
@@ -349,8 +350,9 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 /// - `POWERUP_ON` waits on the 56 uses whose label names no `POWERUP`
 ///   (sections 102 and 103), and `MPHONE` on its one whose labels name no
 ///   `TELEPHONE`.
-/// - `DOOR_ON` and `DOOR_OFF` wait on the gates and specific doors, whose
-///   loaders are not read.
+/// - `DOOR_ON`, `DOOR_OFF`, `CLOSE_DOOR` and `PARK` wait on the gates and
+///   specific doors, whose loaders are not read. `PARK` stands him outside
+///   the door at once where the original walks him there.
 /// - `ARROWCAR`, `STEAL`, `CHECK_CAR` and `IS_GOAL_DEAD` wait on the cars
 ///   and people the section's loader makes (`PARKED`, `HELLS`, `PED`),
 ///   which gfa-sim does not make yet. `ARROWCAR` and `STEAL` also wait on
@@ -368,6 +370,8 @@ pub const PARTIAL_OPS: &[Op] = &[
     Op::Mphone,
     Op::DoorOn,
     Op::DoorOff,
+    Op::CloseDoor,
+    Op::Park,
     Op::Reset,
     Op::Arrowcar,
     Op::Steal,
@@ -380,12 +384,13 @@ pub const PARTIAL_OPS: &[Op] = &[
 /// shops with the level (`World::load_section`, `Pickups::from_section`);
 /// when the mission runs, the crates are the script's `POWERUP_ON`s'. The
 /// VM fires `TRIGGER`s, `MPHONES` and `PHONE_TOGG`s, counts with the
-/// counters, points at `TARGET`s, rings the `TELEPHONE`s and makes the
-/// `FUTURECAR`s' cars. Every other trigger-making kind gets its trigger record, in
-/// the original's order, but none of them fires yet. `DOOR`s get their door
-/// records for `DOOR_ON`, but the doors themselves are not made.
+/// counters, points at `TARGET`s, rings the `TELEPHONE`s, makes the
+/// `FUTURECAR`s' cars, and makes the `DOOR`s in the map and opens and shuts
+/// them. Every other trigger-making kind gets its trigger record, in the
+/// original's order, but none of them fires yet.
 pub const READ_DECLS: &[DeclKind] = &[
     DeclKind::Player,
+    DeclKind::Door,
     DeclKind::Powerup,
     DeclKind::Spray,
     DeclKind::Bombshop,

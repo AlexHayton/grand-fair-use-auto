@@ -142,6 +142,7 @@ fn picture_path(out: &Path, n: usize) -> PathBuf {
 
 /// The view from above the player, with him in it.
 fn picture(scene: &mut render::Scene, world: &World, path: &Path) -> Result<()> {
+    scene.follow_world(world);
     let rgba = render_world(scene, world);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;

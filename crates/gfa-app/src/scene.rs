@@ -6,7 +6,7 @@ use gfa_formats::cmp::{Face, MAP_DIM, MAP_LAYERS};
 use gfa_formats::style::SpriteCategory;
 use gfa_render::camera::Camera;
 use gfa_render::city::{CityRenderer, DepthTarget};
-use gfa_render::city_mesh::{BLOCK_PX, CityMesh, TileBanks};
+use gfa_render::city_mesh::{BLOCK_PX, CityMesh, DoorFace, TileBanks};
 use gfa_render::hud::{HUD_VIRTUAL_H, HudBatch, HudFilter, HudFonts, HudRenderer};
 use gfa_render::sprites::{
     SpriteAtlas, SpriteBatch, SpriteInstance, SpriteRenderer, own_sprite, push_startup_objects,
@@ -33,21 +33,42 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// The city is drawn from the world's map, which the mission has
+    /// already edited for its doors, with each door on its edge.
     pub fn new(
         gpu: &Gpu,
         format: wgpu::TextureFormat,
         size: (u32, u32),
         level: Level,
+        world: &gfa_sim::world::World,
         hud_fonts: HudFonts,
         hud_filter: HudFilter,
     ) -> Self {
         let tables = StyleTables::new(&level.style);
-        let mesh = CityMesh::build(
-            &level.map,
+        let doors = world.mission.as_ref().map_or(&[][..], |vm| &vm.doors[..]);
+        let animator = TileAnimator::with_doors(&level.style, doors.len());
+        let faces: Vec<DoorFace> = doors
+            .iter()
+            .enumerate()
+            .filter_map(|(k, d)| {
+                let (x, y, z, north) = d.place.face();
+                let at = |v: i32, n: usize| usize::try_from(v).ok().filter(|&v| v < n);
+                Some(DoorFace {
+                    x: at(x, MAP_DIM)?,
+                    y: at(y, MAP_DIM)?,
+                    z: at(z, MAP_LAYERS)?,
+                    north,
+                    tile: animator.door_tile(k),
+                })
+            })
+            .collect();
+        let mesh = CityMesh::build_with_doors(
+            world.map.cmp(),
             TileBanks {
                 side: level.style.side_tiles,
                 lid: level.style.lid_tiles,
             },
+            &faces,
         );
         log::info!(
             "{}: {} faces from {} blocks; {} tile animations",
@@ -56,14 +77,7 @@ impl Scene {
             mesh.stats.blocks,
             level.style.animations.len()
         );
-        let city = CityRenderer::new(
-            &gpu.device,
-            &gpu.queue,
-            format,
-            &tables,
-            TileAnimator::new(&level.style),
-            &mesh,
-        );
+        let city = CityRenderer::new(&gpu.device, &gpu.queue, format, &tables, animator, &mesh);
         let atlas = SpriteAtlas::new(&level.style);
         let sprites =
             SpriteRenderer::new(&gpu.device, &gpu.queue, format, &atlas, city.palette_view());
@@ -422,6 +436,17 @@ impl Scene {
             ));
         }
         out
+    }
+
+    /// Show each mission door's frame now (`gfa_sim::mission::Door`).
+    pub fn sync_doors(&mut self, gpu: &Gpu, world: &gfa_sim::world::World) {
+        if let Some(vm) = &world.mission {
+            let frames = vm.doors.iter().enumerate();
+            self.city.set_doors(
+                &gpu.queue,
+                frames.map(|(k, d)| (k, usize::from(d.first) + usize::from(d.frame))),
+            );
+        }
     }
 
     /// Draw the city, its objects and `extra` sprites.

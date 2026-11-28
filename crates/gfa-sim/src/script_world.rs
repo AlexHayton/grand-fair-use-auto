@@ -62,8 +62,7 @@ impl PlayerView {
 /// Where a mission's door stands (GTA8.EXE's door record +0x10 to +0x16):
 /// its declared block, which edge of it the door is on, and the floor tile
 /// laid under its row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DoorPlace {
     /// x, y and gfa-sim's layer.
     pub block: [i32; 3],
@@ -143,7 +142,7 @@ pub trait ScriptWorld {
     /// times his multiplier.
     fn pay(&mut self, points: i32);
     fn mission_done(&mut self, _label: i32) {}
-    fn end_chapter(&mut self,_result:i32,_label:i32) {}
+    fn end_chapter(&mut self, _result: i32, _label: i32) {}
 
     /// `POWERUP_ON` (GTA8.EXE's 0xd7c10): a crate of `kind` holding
     /// `amount` on block `[bx, by, bz]`; a kill frenzy (14) stands loose,
@@ -177,6 +176,24 @@ pub trait ScriptWorld {
     /// it is written off or gone.
     fn car_health(&self, car: u64) -> i32;
 
+    /// Car `car`'s length in the original's pixels, which `PARK` reads as
+    /// the car's +0x36 (a long car needs more room); `None` once it is gone.
+    fn car_length(&self, car: u64) -> Option<i32>;
+
+    /// `PARK` takes over the car he drives and makes him get out and walk
+    /// to `at` (the original's pixels), facing `turn` (1024 steps a turn,
+    /// counter-clockwise from north): 0xcf850, whose walk is not read.
+    /// False when he is not at the wheel.
+    fn park_walk_out(&mut self, _at: (i32, i32), _turn: i32) -> bool {
+        false
+    }
+
+    /// Car `car` is no longer the mission's (+0x12b -1).
+    fn car_unmark(&mut self, _car: u64) {}
+
+    /// Car `car` taken away (0x1eb60), if it is still there.
+    fn car_remove(&mut self, _car: u64) {}
+
     /// The car he is in, by his state (record +0xb9 0, +0xbd the car): at
     /// the wheel with the door shut. `STEAL`'s test (0xee930) comes to the
     /// same: the car's driver is his ped, in it, and his ped's sprite
@@ -200,6 +217,9 @@ pub trait ScriptWorld {
     /// The garage door's sound at the door, as it comes to rest (0x15e20
     /// with 0x26).
     fn door_sound(&mut self, _door: &DoorPlace) {}
+
+    /// A payphone's ring at its declared block (0xf1dd0, `snd::PHONE` / `0x1c`).
+    fn phone_sound(&mut self, _block: [i32; 3]) {}
 
     /// Has a player reached the level's points target (GTA8.EXE's 0xea550)?
     /// The target comes from the career data, which the world does not
@@ -287,7 +307,12 @@ impl ScriptWorld for World {
         self.health.max(0)
     }
 
-    fn end_chapter(&mut self,result:i32,label:i32){self.chapter_result=Some(result);if result==1{self.completed_job=Some(label);}}
+    fn end_chapter(&mut self, result: i32, label: i32) {
+        self.chapter_result = Some(result);
+        if result == 1 {
+            self.completed_job = Some(label);
+        }
+    }
     fn mission_done(&mut self, label: i32) {
         self.score.multiplier = (self.score.multiplier + 1).min(99);
         self.completed_job = Some(label);
@@ -408,6 +433,59 @@ impl ScriptWorld for World {
         self.at_wheel().map(|d| d.serial).filter(|&s| s != 0)
     }
 
+    fn car_length(&self, car: u64) -> Option<i32> {
+        let model = if let crate::world::Doing::Entering(e) = &self.doing
+            && e.serial == car
+        {
+            e.car.model
+        } else if let Some(d) = self.driven.as_ref().filter(|d| d.serial == car) {
+            d.veh.model
+        } else {
+            let n = self.traffic.n;
+            self.traffic.cars[..n]
+                .iter()
+                .find(|c| !c.done && c.serial == car)?
+                .model
+        };
+        self.cars.get(model).map(|c| i32::from(c.length))
+    }
+
+    /// gfa-sim has no walk for him to follow: the car is left where it
+    /// stands, and he stands at `at` at once, on foot.
+    fn park_walk_out(&mut self, (x, y): (i32, i32), turn: i32) -> bool {
+        let Some(d) = self.at_wheel() else {
+            return false;
+        };
+        let (face, layer) = (d.veh.angle(), d.layer);
+        self.park_driven(face);
+        let (mut p, _) = crate::player::Player::place(&self.map, x >> 6, y >> 6);
+        // The original's pixels are twice gfa-sim's.
+        p.x = x << 15;
+        p.y = y << 15;
+        p.layer = layer;
+        // Its turns run counter-clockwise; gfa-sim's angle clockwise.
+        p.angle = (-turn >> 2) & 255;
+        self.player = p;
+        self.doing = crate::world::Doing::OnFoot;
+        self.say(format!(
+            "player: out of the car at ({},{}), facing {}",
+            x >> 6,
+            y >> 6,
+            self.player.angle
+        ));
+        true
+    }
+
+    fn car_unmark(&mut self, car: u64) {
+        self.traffic.set_mission(car, false);
+    }
+
+    fn car_remove(&mut self, car: u64) {
+        if self.traffic.remove_car(car) {
+            self.say(format!("car: {car} taken away"));
+        }
+    }
+
     /// The faces the original sets to the door's animated tile are left
     /// empty here: the renderer draws the door on that edge from
     /// [`crate::mission::Door`]'s frame.
@@ -447,7 +525,11 @@ impl ScriptWorld for World {
         }
         if door.lid != 0 && z > 0 {
             for k in -1..=1 {
-                let (bx, by) = if door.facing >= 2 { (x + k, y) } else { (x, y + k) };
+                let (bx, by) = if door.facing >= 2 {
+                    (x + k, y)
+                } else {
+                    (x, y + k)
+                };
                 self.edit_block(bx, by, z - 1, |b| b.faces[Face::Lid as usize] = door.lid);
             }
         }
@@ -468,6 +550,16 @@ impl ScriptWorld for World {
         let (x, y, z, _) = door.face();
         let centre = |b: i32| (b * 32 + 16) << 16;
         self.emit_sfx(crate::audio::snd::GARAGE_DOOR, centre(x), centre(y), z);
+    }
+
+    fn phone_sound(&mut self, block: [i32; 3]) {
+        let [x, y, z] = block;
+        let centre = |b: i32| (b * 32 + 16) << 16;
+        let layer = self
+            .map
+            .stand_layer(x, y)
+            .unwrap_or(crate::map::LAYERS - 1 - z);
+        self.emit_sfx(crate::audio::snd::PHONE, centre(x), centre(y), layer);
     }
 }
 

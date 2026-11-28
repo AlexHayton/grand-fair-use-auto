@@ -11,8 +11,14 @@
 # - Two side processes watch him: 150 IS_GOAL_DEAD (is the car gone?) and
 #   430 IS_PED_IN_CAR (did he get out?). Neither fires here.
 # - He drives onto the garage's trigger, 225 at (115,104): 125 IS_PED_IN_CAR
-#   and 126 CHECK_CAR find him in car 189, 130 DOOR_ON turns the door on, and
-#   132 ends the 430 side process. The job waits at 135 PARK.
+#   and 126 CHECK_CAR find him in car 189, 130 DOOR_ON turns the door on,
+#   and the scan's door pass opens it for him. 132 ends the 430 side
+#   process.
+# - The car rolls into the garage. 135 PARK takes it over and stands him
+#   outside the door (gfa-sim's stand-in for the original's walk out), pays
+#   20000 and shuts the door; the car is taken away 11 frames on. 170
+#   CLOSE_DOOR shuts it again, 175 SPEECH_BRIEF shows 1004, and 190 points
+#   the arrow at phone 72 for the next job.
 #
 # section: 1
 # mission: on
@@ -26,9 +32,21 @@
 # expect: score: mission +5000
 # expect: mission: brief 1003 (mobile)
 # expect: mission: arrow at 191
-# expect: player: goto (115,104)
+# expect: player: goto (117,104)
 # expect: mission: trigger 225 starts line 125
-# expect: 135 PARK waits: not ported yet
+# expect: mission: door 191 opens
+# expect: player: out of the car at (115,104), facing 192
+# expect: mission: car parked at door 191
+# expect: score: mission +20000
+# expect: mission: door 191 closes
+# expect: mission: brief 1004 (speech)
+# expect: taken away
+# expect: mission: door 191 is shut
+# expect: mission: arrow at 72
+# reject: PARK waits
+# reject: CLOSE_DOOR waits
+# reject: SPEECH_BRIEF waits
+# reject: DOOR_OFF waits
 # reject: 125 IS_PED_IN_CAR waits
 # reject: 430 IS_PED_IN_CAR waits
 # reject: CHECK_CAR waits
@@ -46,5 +64,8 @@ wait 240
 goto 167 96
 enter
 wait 400
-goto 115 104
-wait 100
+goto 117 104 192
+run 30 1 0 0 0
+wait 300
+run 40 1 0 0 0
+wait 400

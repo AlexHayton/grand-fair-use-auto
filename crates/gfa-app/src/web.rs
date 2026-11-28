@@ -247,7 +247,14 @@ pub fn show_data_picker() {
     }
 }
 
-
-pub fn set_pause_sink(f:impl Fn()+'static){ PAUSE.with(|s|*s.borrow_mut()=Some(Box::new(f))); }
+pub fn set_pause_sink(f: impl Fn() + 'static) {
+    PAUSE.with(|s| *s.borrow_mut() = Some(Box::new(f)));
+}
 #[wasm_bindgen]
-pub fn gfa_pause(){PAUSE.with(|s|{if let Some(f)=s.borrow().as_ref(){f();}});}
+pub fn gfa_pause() {
+    PAUSE.with(|s| {
+        if let Some(f) = s.borrow().as_ref() {
+            f();
+        }
+    });
+}

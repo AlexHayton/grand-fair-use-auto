@@ -119,8 +119,7 @@ const TRAIN: u8 = 8;
 const TRAM: u8 = 9;
 
 /// A vehicle standing in the street.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Parked {
     /// Index into the style's car table.
     pub model: usize,
@@ -406,8 +405,7 @@ pub fn lerp_angle(a: i32, b: i32, t: i32, n: i32) -> i32 {
 }
 
 /// A car in the air off a ramp.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Air {
     /// Height above the layer it left, 16.16 px.
     pub z: i64,
@@ -419,8 +417,7 @@ pub struct Air {
 }
 
 /// The player's car while he is in it or getting out.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Driven {
     pub veh: Veh,
     pub layer: i32,
@@ -461,8 +458,7 @@ pub const TURRET_STEP: i32 = 8;
 /// routine): the first press of the special key puts it on and it stays
 /// on until he leaves the car; a press after that sounds it (the yelp)
 /// for as long as the key is held, and letting go goes back to on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Siren {
     #[default]
     Off,

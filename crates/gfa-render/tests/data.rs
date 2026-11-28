@@ -65,6 +65,17 @@ fn every_map_builds_and_fits_webgl2() {
         let mut batch = SpriteBatch::default();
         let skipped = push_startup_objects(&map, &style, &atlas, &mut batch, |_| true);
         assert_eq!(skipped, 0, "{path}: startup objects with no sprite");
-        assert_eq!(batch.len(), map.objects.len());
+        let visible = map
+            .objects
+            .iter()
+            .filter(|o| {
+                o.remap >= 128
+                    || style
+                        .objects
+                        .get(o.kind as usize)
+                        .is_some_and(|info| info.status != 3)
+            })
+            .count();
+        assert_eq!(batch.len(), visible);
     }
 }

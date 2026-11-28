@@ -163,10 +163,25 @@ fn raw_ground(b: &Block) -> u8 {
     ((b.type_map >> 4) & 7) as u8
 }
 
+/// Static tree/pole trunk collider extracted from the map's startup objects:
+/// `kind == 68` (invisible `8×8` map-px trunk, half-width 2 sim px) and
+/// `kind == 26` (standalone tree `4×4` map-px trunk, half-width 1 sim px).
+#[derive(Debug, Clone, Copy)]
+struct Trunk {
+    layer: u8,
+    by: u8,
+    bx: u8,
+    /// Half-width in 16.16 sim pixels (1 << 16 for kind 26, 2 << 16 for kind 68).
+    half: i32,
+    /// Centre in 16.16 sim pixels (32 per block).
+    x: i32,
+    y: i32,
+}
+
 /// The map plus the grids derived from it.
 #[derive(Debug, Clone)]
 pub struct SimMap {
-    edits: std::collections::BTreeMap<(i32,i32,i32), Block>,
+    edits: std::collections::BTreeMap<(i32, i32, i32), Block>,
     cmp: Cmp,
     walls_from: WallTiles,
     /// Ground type per cell, including inferred pavement.
@@ -179,19 +194,59 @@ pub struct SimMap {
     /// north edge, `(x, y, z, WALL_W or WALL_N)`. Their tiles are the
     /// mission's, not the style's, so the wall is kept here.
     door_walls: Vec<(i32, i32, i32, u8)>,
+    /// Static tree/pole trunks sorted by `(layer, by, bx)` for fast lookup.
+    trunks: Vec<Trunk>,
 }
 
-type MapEdits = (std::collections::BTreeMap<(i32,i32,i32), Block>, Vec<(i32,i32,i32,u8)>);
+type MapEdits = (
+    std::collections::BTreeMap<(i32, i32, i32), Block>,
+    Vec<(i32, i32, i32, u8)>,
+);
 
 impl SimMap {
-    pub(crate) fn edits(&self) -> MapEdits { (self.edits.clone(), self.door_walls.clone()) }
-    pub(crate) fn apply_edits(&mut self, (blocks,walls): MapEdits) {
-        for ((x,y,z),block) in blocks { self.set_block(x,y,z,block); }
-        for (x,y,z,bit) in self.door_walls.clone() { self.set_door_wall(x,y,z,bit==WALL_N,false); }
-        for (x,y,z,bit) in walls { self.set_door_wall(x,y,z,bit==WALL_N,true); }
+    pub(crate) fn edits(&self) -> MapEdits {
+        (self.edits.clone(), self.door_walls.clone())
+    }
+    pub(crate) fn apply_edits(&mut self, (blocks, walls): MapEdits) {
+        for ((x, y, z), block) in blocks {
+            self.set_block(x, y, z, block);
+        }
+        for (x, y, z, bit) in self.door_walls.clone() {
+            self.set_door_wall(x, y, z, bit == WALL_N, false);
+        }
+        for (x, y, z, bit) in walls {
+            self.set_door_wall(x, y, z, bit == WALL_N, true);
+        }
     }
 
     pub fn new(cmp: Cmp, walls_from: WallTiles) -> Self {
+        let mut trunks: Vec<Trunk> = cmp
+            .objects
+            .iter()
+            .filter_map(|o| {
+                if o.remap >= 128 {
+                    return None;
+                }
+                let half = match o.kind {
+                    68 => 2 << FP,
+                    26 => 1 << FP,
+                    _ => return None,
+                };
+                let height = 6 * 64 - 1 - i32::from(o.z);
+                let layer = (height >> 6).clamp(0, 5) as u8;
+                let bx = (i32::from(o.x) >> 6).clamp(0, 255) as u8;
+                let by = (i32::from(o.y) >> 6).clamp(0, 255) as u8;
+                Some(Trunk {
+                    layer,
+                    by,
+                    bx,
+                    half,
+                    x: i32::from(o.x) << 15,
+                    y: i32::from(o.y) << 15,
+                })
+            })
+            .collect();
+        trunks.sort_unstable_by_key(|t| (t.layer, t.by, t.bx));
         let n = MAP_DIM * MAP_DIM * MAP_LAYERS;
         let mut map = SimMap {
             edits: Default::default(),
@@ -201,6 +256,7 @@ impl SimMap {
             nav: vec![0; n],
             walls: vec![0; n],
             door_walls: Vec::new(),
+            trunks,
         };
         // Ground first: the nav byte of a missing block reads it.
         for z in 0..LAYERS {
@@ -245,7 +301,7 @@ impl SimMap {
         if !in_map(x, y, z) {
             return;
         }
-        self.edits.insert((x,y,z), block);
+        self.edits.insert((x, y, z), block);
         self.cmp
             .set_block(x as usize, y as usize, z as usize, block);
         self.refresh(x, y, z);
@@ -383,6 +439,78 @@ impl SimMap {
                     return true;
                 }
                 if w & WALL_N != 0 && inside(x * block + block / 2, y * block) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Does an axis-aligned square of half-width `r` (16.16 sim pixels) centred
+    /// at `(x, y)` on layer `z` overlap any static tree/pole trunk?
+    pub fn trunk_hit_box(&self, z: i32, x: i32, y: i32, r: i32) -> bool {
+        if self.trunks.is_empty() || !(0..LAYERS).contains(&z) {
+            return false;
+        }
+        let layer = z as u8;
+        let reach = r + (2 << FP);
+        let x0 = ((x - reach) >> (FP + BLOCK_SHIFT)).clamp(0, 255) as u8;
+        let x1 = ((x + reach) >> (FP + BLOCK_SHIFT)).clamp(0, 255) as u8;
+        let y0 = ((y - reach) >> (FP + BLOCK_SHIFT)).clamp(0, 255) as u8;
+        let y1 = ((y + reach) >> (FP + BLOCK_SHIFT)).clamp(0, 255) as u8;
+        for by in y0..=y1 {
+            let start = self
+                .trunks
+                .partition_point(|t| (t.layer, t.by, t.bx) < (layer, by, x0));
+            for t in &self.trunks[start..] {
+                if t.layer != layer || t.by != by || t.bx > x1 {
+                    break;
+                }
+                let lim = r + t.half;
+                if (x - t.x).abs() < lim && (y - t.y).abs() < lim {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Does a car's oriented bounding box touch any static tree/pole trunk on
+    /// layer `z`? Same box parameters as [`SimMap::post_hit`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn trunk_hit_obb(
+        &self,
+        z: i32,
+        cx: i32,
+        cy: i32,
+        f: (i32, i32),
+        r: (i32, i32),
+        hl: i32,
+        hw: i32,
+    ) -> bool {
+        if self.trunks.is_empty() || !(0..LAYERS).contains(&z) {
+            return false;
+        }
+        let layer = z as u8;
+        let (px, py) = (cx >> FP, cy >> FP);
+        let reach = hl.max(hw) + 4;
+        let x0 = ((px - reach) >> BLOCK_SHIFT).clamp(0, 255) as u8;
+        let x1 = ((px + reach) >> BLOCK_SHIFT).clamp(0, 255) as u8;
+        let y0 = ((py - reach) >> BLOCK_SHIFT).clamp(0, 255) as u8;
+        let y1 = ((py + reach) >> BLOCK_SHIFT).clamp(0, 255) as u8;
+        for by in y0..=y1 {
+            let start = self
+                .trunks
+                .partition_point(|t| (t.layer, t.by, t.bx) < (layer, by, x0));
+            for t in &self.trunks[start..] {
+                if t.layer != layer || t.by != by || t.bx > x1 {
+                    break;
+                }
+                let (dx, dy) = (i64::from((t.x >> FP) - px), i64::from((t.y >> FP) - py));
+                let a = ((dx * i64::from(f.0) + dy * i64::from(f.1)) >> 14).abs();
+                let b = ((dx * i64::from(r.0) + dy * i64::from(r.1)) >> 14).abs();
+                let th = i64::from(t.half >> FP);
+                if a <= i64::from(hl) + th && b <= i64::from(hw) + th {
                     return true;
                 }
             }
@@ -669,5 +797,63 @@ mod tests {
             assert_eq!(east, next_west, "slope {s}");
         }
         assert_eq!(slope_height(40, 32 << FP, 0), 32 << FP);
+    }
+
+    #[test]
+    fn tree_trunks_block_peds_and_vehicles_on_their_layer() {
+        use gfa_formats::cmp::{CmpBuilder, StartupObject};
+
+        let mut b = CmpBuilder::new(1);
+        // Invisible tree trunk (kind 68) at block (10, 10) centre, ground z=255 (layer 2).
+        b.object(StartupObject {
+            x: 10 * 64 + 32,
+            y: 10 * 64 + 32,
+            z: 255,
+            kind: 68,
+            remap: 0,
+            rotation: 0,
+            pitch: 0,
+            roll: 0,
+        });
+        // Standalone tree (kind 26) at block (12, 10) centre, ground z=255 (layer 2).
+        b.object(StartupObject {
+            x: 12 * 64 + 32,
+            y: 10 * 64 + 32,
+            z: 255,
+            kind: 26,
+            remap: 0,
+            rotation: 0,
+            pitch: 0,
+            roll: 0,
+        });
+        // A parked car whose model happens to be 26 (remap >= 128) must NOT be a trunk.
+        b.object(StartupObject {
+            x: 14 * 64 + 32,
+            y: 10 * 64 + 32,
+            z: 255,
+            kind: 26,
+            remap: 128,
+            rotation: 0,
+            pitch: 0,
+            roll: 0,
+        });
+        let map = SimMap::new(Cmp::parse(&b.build()).unwrap(), WallTiles::NONE);
+        let c10 = (10 * 32 + 16) << FP;
+        let c12 = (12 * 32 + 16) << FP;
+        let c14 = (14 * 32 + 16) << FP;
+        let ped_r = 3 << FP;
+
+        // Ped hits both kind 68 and kind 26 on layer 2, not layer 3, not car at 14.
+        assert!(map.trunk_hit_box(2, c10, c10, ped_r));
+        assert!(!map.trunk_hit_box(3, c10, c10, ped_r));
+        assert!(!map.trunk_hit_box(2, c10 + (6 << FP), c10, ped_r));
+        assert!(map.trunk_hit_box(2, c12, c10, ped_r));
+        assert!(!map.trunk_hit_box(2, c14, c10, ped_r));
+
+        // Vehicle OBB facing north: f = (0, -16384), r = (16384, 0), hl = 12, hw = 6.
+        assert!(map.trunk_hit_obb(2, c10, c10, (0, -16384), (16384, 0), 12, 6));
+        assert!(map.trunk_hit_obb(2, c12, c10, (0, -16384), (16384, 0), 12, 6));
+        assert!(!map.trunk_hit_obb(2, c14, c10, (0, -16384), (16384, 0), 12, 6));
+        assert!(!map.trunk_hit_obb(3, c10, c10, (0, -16384), (16384, 0), 12, 6));
     }
 }
