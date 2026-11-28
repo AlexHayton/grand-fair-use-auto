@@ -2,7 +2,7 @@
 use crate::career::{Career, Entry};
 use crate::checkpoint::{Checkpoint, Kind, Summary};
 use gfa_assets::AssetSource;
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use std::fmt::Display;
 
 const MIGRATIONS: &[&str] = &[
@@ -15,6 +15,25 @@ type Result<T, E = String> = std::result::Result<T, E>;
 
 fn message(error: impl Display) -> String {
     error.to_string()
+}
+
+fn checkpoint_summary(row: &Row<'_>) -> rusqlite::Result<Summary> {
+    Ok(Summary {
+        kind: if row.get::<_, String>("kind")? == "quick" {
+            Kind::Quick
+        } else {
+            Kind::Auto
+        },
+        section: row.get("section")?,
+        chapter: row.get("chapter")?,
+        job: row.get("job")?,
+        tick: row.get("tick")?,
+        score: row.get("score")?,
+        saved_at: row.get("saved_at")?,
+        version: row.get("version")?,
+        fingerprint: row.get("fingerprint")?,
+        incompatibility: None,
+    })
 }
 
 pub(crate) struct SaveStore {
@@ -276,45 +295,50 @@ impl CareerSave {
     }
 
     pub fn checkpoints(&self, slot: usize, dataset: gfa_assets::Dataset) -> Result<Vec<Summary>> {
-        let mut stmt=self.db()?.prepare("SELECT kind,section,chapter,job,tick,score,saved_at,version,fingerprint FROM checkpoints WHERE slot=?1 AND dataset=?2 ORDER BY saved_at DESC, kind DESC").map_err(message)?;
-        stmt.query_map(params![slot as i64, dataset.to_string()], |r| {
-            Ok(Summary {
-                kind: if r.get::<_, String>(0)? == "quick" {
-                    Kind::Quick
-                } else {
-                    Kind::Auto
-                },
-                section: r.get(1)?,
-                chapter: r.get(2)?,
-                job: r.get(3)?,
-                tick: r.get(4)?,
-                score: r.get(5)?,
-                saved_at: r.get(6)?,
-                version: r.get(7)?,
-                fingerprint: r.get(8)?,
-                incompatibility: None,
-            })
-        })
+        let mut stmt = self
+            .db()?
+            .prepare(
+                "SELECT kind,section,chapter,job,tick,score,saved_at,version,fingerprint
+             FROM checkpoints WHERE slot=?1 AND dataset=?2 ORDER BY saved_at DESC, kind DESC",
+            )
+            .map_err(message)?;
+        stmt.query_map(
+            params![slot as i64, dataset.to_string()],
+            checkpoint_summary,
+        )
         .map_err(message)?
         .collect::<rusqlite::Result<_>>()
         .map_err(message)
     }
 
     pub fn read_checkpoint(&self, dataset: gfa_assets::Dataset, kind: Kind) -> Result<Checkpoint> {
-        let slot = self.career.current_slot;
-        let meta = self
-            .checkpoints(slot, dataset)?
-            .into_iter()
-            .find(|s| s.kind == kind)
+        // One statement sees one SQLite snapshot, even if another session replaces the slot.
+        let (meta, checksum, bytes) = self
+            .db()?
+            .query_row(
+                "SELECT kind,section,chapter,job,tick,score,saved_at,version,fingerprint,checksum,
+                    CASE WHEN length(snapshot) <= ?4 THEN snapshot END AS payload
+             FROM checkpoints WHERE slot=?1 AND dataset=?2 AND kind=?3",
+                params![
+                    self.career.current_slot as i64,
+                    dataset.to_string(),
+                    kind.key(),
+                    crate::checkpoint::MAX_BYTES as i64
+                ],
+                |row| {
+                    Ok((
+                        checkpoint_summary(row)?,
+                        row.get::<_, Vec<u8>>("checksum")?,
+                        row.get::<_, Option<Vec<u8>>>("payload")?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(message)?
             .ok_or("Checkpoint slot is empty")?;
-        let (fingerprint,checksum,bytes):(Vec<u8>,Vec<u8>,Vec<u8>)=self.db()?.query_row(
-            "SELECT fingerprint,checksum,snapshot FROM checkpoints WHERE slot=?1 AND dataset=?2 AND kind=?3 AND length(snapshot)<=33554432",
-            params![slot as i64,dataset.to_string(),kind.key()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(message)?;
+        let bytes = bytes.ok_or("Checkpoint exceeds the supported size")?;
         if blake2s_simd::blake2s(&bytes).as_bytes() != checksum.as_slice() {
             return Err("Damaged checkpoint".into());
-        }
-        if fingerprint != meta.fingerprint {
-            return Err("Checkpoint changed while loading".into());
         }
         Ok(Checkpoint {
             passed: false,
@@ -485,6 +509,58 @@ mod tests {
         s.db.pragma_update(None, "user_version", 99).unwrap();
         assert!(s.open(|| panic!()).is_err());
         assert_eq!(version(&s.db), 99);
+    }
+
+    #[test]
+    fn schema_two_upgrade_and_failed_autosave_preserve_existing_progress() {
+        let mut store = version_one();
+        store.db.execute_batch(MIGRATIONS[1]).unwrap();
+        store.db.pragma_update(None, "user_version", 2).unwrap();
+        let career = store
+            .open(|| panic!("must upgrade existing career"))
+            .unwrap();
+        assert_eq!(career.players[4].best[&102], 9001);
+        let mut save = CareerSave {
+            career,
+            store: Some(store),
+            error: String::new(),
+        };
+        let dataset = gfa_assets::Dataset::Gta;
+        let mut cp = Checkpoint {
+            passed: false,
+            meta: Summary {
+                kind: Kind::Auto,
+                section: 102,
+                chapter: "Test chapter".into(),
+                job: Some(12),
+                tick: 42,
+                score: 9100,
+                saved_at: 100,
+                version: crate::checkpoint::VERSION,
+                fingerprint: vec![7; 32],
+                incompatibility: None,
+            },
+            bytes: vec![1, 2, 3],
+        };
+        save.write_checkpoint(dataset, &cp).unwrap();
+        save.db().unwrap().execute_batch("CREATE TRIGGER fail_save BEFORE INSERT ON checkpoints BEGIN SELECT RAISE(ABORT,'test failure'); END;").unwrap();
+        cp.meta.tick = 57;
+        cp.meta.score = 9600;
+        assert!(save.write_checkpoint(dataset, &cp).is_err());
+        assert_eq!(save.career.players[4].best[&102], 9100);
+        assert_eq!(
+            read_rows(save.db().unwrap()).unwrap().players[4].best[&102],
+            9100
+        );
+        assert_eq!(
+            save.read_checkpoint(dataset, Kind::Auto).unwrap().meta.tick,
+            42
+        );
+        save.db()
+            .unwrap()
+            .execute("UPDATE checkpoints SET snapshot=x'00'", [])
+            .unwrap();
+        assert!(matches!(save.read_checkpoint(dataset,Kind::Auto),Err(e) if e.contains("Damaged")));
     }
 
     #[cfg(not(target_arch = "wasm32"))]

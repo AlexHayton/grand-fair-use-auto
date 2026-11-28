@@ -87,6 +87,8 @@ Press **Escape** during play to pause, save, choose a checkpoint, open the map, 
 
 The first run imports the base game's career if available. On macOS the port stores its own database at `~/Library/Application Support/GrandFairUseAuto/career.sqlite3`. Windows uses `%APPDATA%/GrandFairUseAuto`, and Linux uses `$XDG_CONFIG_HOME/GrandFairUseAuto` (default `~/.config/GrandFairUseAuto`). The browser keeps the database in IndexedDB for the current origin, independently of the cached game files.
 
+Career schema upgrades run in a SQLite transaction when the game opens the database. Checkpoints carry a separate simulation format version and a fingerprint of the mission, map and style files. The load menu marks incompatible slots and still lets you start a chapter. The current simulation reads version 2 checkpoints. Careers with version 1 checkpoints retain their options, bindings and progress.
+
 ### Playing Vice City
 
 ```sh

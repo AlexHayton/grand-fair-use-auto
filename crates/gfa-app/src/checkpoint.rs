@@ -5,7 +5,7 @@ use gfa_assets::{AssetSource, level::Level};
 use gfa_sim::world::{Card, Doing, World};
 
 pub const VERSION: u32 = 2;
-const MAX_BYTES: usize = 32 << 20;
+pub(crate) const MAX_BYTES: usize = 32 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -130,6 +130,9 @@ impl Checkpoint {
             .serialize(&(state, hud))
             .map_err(|e| e.to_string())?;
         let bytes = miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 1);
+        if bytes.len() > MAX_BYTES {
+            return Err("Checkpoint exceeds the supported size".into());
+        }
         Ok(Self {
             passed: world.chapter_result == Some(1),
             meta: Summary {
