@@ -64,6 +64,7 @@ pub mod frames {
 
 /// What the player is doing, for the sprite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Anim {
     Stand,
     Walk,
@@ -102,6 +103,7 @@ pub struct Stick {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Player {
     /// 16.16 world pixels, 32 to a block.
     pub x: i32,

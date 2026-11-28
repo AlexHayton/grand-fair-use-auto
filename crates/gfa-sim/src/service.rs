@@ -32,6 +32,7 @@ fn angle_to(fx: i64, fy: i64, tx: i64, ty: i64) -> i32 {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum AmbState {
     #[default]
     Idle = 0,
@@ -41,6 +42,7 @@ pub enum AmbState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Ambulance {
     pub state: AmbState,
     pub car_serial: u64,
@@ -55,6 +57,7 @@ pub struct Ambulance {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum FireState {
     #[default]
     Idle = 0,
@@ -64,6 +67,7 @@ pub enum FireState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct FireEngine {
     pub state: FireState,
     pub car_serial: u64,
@@ -85,11 +89,16 @@ pub struct WaterJet {
 }
 
 #[derive(Debug, Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Service {
+    #[serde(with = "serde_big_array::BigArray")]
     pub amb: [Ambulance; AMB_MAX],
+    #[serde(with = "serde_big_array::BigArray")]
     pub bodies: [i32; AMB_BODIES],
     pub n_bodies: usize,
+    #[serde(with = "serde_big_array::BigArray")]
     pub eng: [FireEngine; ENGINE_MAX],
+    #[serde(with = "serde_big_array::BigArray")]
     pub seen_fires: [u64; FIREREC_MAX],
     pub stat_amb_sent: u64,
     pub stat_revived: u64,

@@ -100,9 +100,12 @@ pub fn load_fxt(src: &dyn AssetSource, dataset: Dataset) -> Option<Fxt> {
 }
 
 /// Persistent HUD state, ticked on the 50 Hz simulation clock.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct HudState {
-    fxt: Option<Fxt>,
+    #[serde(skip)]
+    pub(crate) fxt: Option<Fxt>,
     /// Text speed option: 1 slow, 2 normal, 3 fast.
+    #[serde(skip)]
     pub text_speed: i32,
     // Pager scroll (top-left)
     pager_line: Vec<u8>,

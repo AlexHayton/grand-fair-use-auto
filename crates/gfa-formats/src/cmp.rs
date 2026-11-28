@@ -57,6 +57,7 @@ pub enum GroundType {
 
 /// One map block record, exactly as stored. Bitfields are decoded on demand.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize,serde::Deserialize)]
 pub struct Block {
     pub type_map: u16,
     pub type_map_ext: u8,

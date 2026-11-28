@@ -145,6 +145,7 @@ pub struct Pedals {
 
 /// A driven vehicle.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Veh {
     /// Centre of mass, 16.16 world px.
     pub x: i64,

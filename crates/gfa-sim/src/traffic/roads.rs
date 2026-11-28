@@ -241,6 +241,7 @@ pub fn can_get_away(map: &SimMap, bx: i32, by: i32, z: i32) -> bool {
 /// The junction boxes: every road block of a crossing, grown out from the
 /// blocks that carry arrows on both axes, up to 8 blocks a side.
 #[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Boxes {
     bits: Vec<u8>,
 }

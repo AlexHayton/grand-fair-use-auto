@@ -63,6 +63,7 @@ impl PlayerView {
 /// its declared block, which edge of it the door is on, and the floor tile
 /// laid under its row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DoorPlace {
     /// x, y and gfa-sim's layer.
     pub block: [i32; 3],
@@ -141,6 +142,8 @@ pub trait ScriptWorld {
     /// Pay the player `points` (GTA8.EXE's 0xca190 with `100, 100, 0`),
     /// times his multiplier.
     fn pay(&mut self, points: i32);
+    fn mission_done(&mut self, _label: i32) {}
+    fn end_chapter(&mut self,_result:i32,_label:i32) {}
 
     /// `POWERUP_ON` (GTA8.EXE's 0xd7c10): a crate of `kind` holding
     /// `amount` on block `[bx, by, bz]`; a kill frenzy (14) stands loose,
@@ -282,6 +285,12 @@ impl ScriptWorld for World {
 
     fn player_health(&self) -> i32 {
         self.health.max(0)
+    }
+
+    fn end_chapter(&mut self,result:i32,label:i32){self.chapter_result=Some(result);if result==1{self.completed_job=Some(label);}}
+    fn mission_done(&mut self, label: i32) {
+        self.score.multiplier = (self.score.multiplier + 1).min(99);
+        self.completed_job = Some(label);
     }
 
     fn pay(&mut self, points: i32) {

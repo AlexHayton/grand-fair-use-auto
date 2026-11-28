@@ -76,6 +76,8 @@ pub struct MapScreen {
     pub show_phones: bool,
     /// Lazily built top-down satellite texture for the current level.
     texture: Option<(String, TextureHandle)>,
+    /// Pre-built CPU image ready to upload without stalling when the map opens.
+    pending_image: Option<(String, ColorImage)>,
 }
 
 impl Default for MapScreen {
@@ -95,12 +97,21 @@ impl MapScreen {
             show_services: true,
             show_phones: true,
             texture: None,
+            pending_image: None,
         }
     }
 
     /// Drop any cached city texture (e.g. when loading a different level).
     pub fn invalidate_texture(&mut self) {
         self.texture = None;
+        self.pending_image = None;
+        self.initialized = false;
+    }
+
+    /// Stage a pre-built satellite image from level load so opening the map is instant.
+    pub fn set_city_image(&mut self, level_name: String, image: ColorImage) {
+        self.texture = None;
+        self.pending_image = Some((level_name, image));
         self.initialized = false;
     }
 
@@ -197,13 +208,21 @@ impl MapScreen {
             self.open_for_world(world);
         }
 
-        // Ensure the satellite texture is generated once per level.
+        // Upload pre-built satellite texture (or build on demand if not staged).
         let need_tex = self
             .texture
             .as_ref()
             .is_none_or(|(name, _)| name != level_name);
         if need_tex {
-            let img = generate_city_image(world.map.cmp(), style);
+            let img = self
+                .pending_image
+                .take()
+                .filter(|(name, _)| name == level_name)
+                .map(|(_, img)| img)
+                .unwrap_or_else(|| {
+                    let tables = StyleTables::new(style);
+                    generate_city_image(world.map.cmp(), style, &tables)
+                });
             let handle = ui.ctx().load_texture(
                 format!("city_satellite_{level_name}"),
                 img,
@@ -1043,8 +1062,10 @@ fn draw_marker_icon(
 /// Build a `1024×1024` (4×4 px/block) top-down satellite `ColorImage` from the
 /// level's actual lid tiles and style palettes, with subtle rooftop height
 /// shading and building drop-edges.
-pub fn generate_city_image(cmp: &Cmp, style: &Style) -> ColorImage {
-    let tables = StyleTables::new(style);
+///
+/// Each unique `(lid, remap, flat)` tile is downsampled to `4×4` once and
+/// cached, avoiding millions of redundant atlas/palette lookups.
+pub fn generate_city_image(cmp: &Cmp, style: &Style, tables: &StyleTables) -> ColorImage {
     let mut heights = vec![0u8; MAP_DIM * MAP_DIM];
 
     // Pass 1: find the top visible layer per (bx, by) column.
@@ -1063,10 +1084,54 @@ pub fn generate_city_image(cmp: &Cmp, style: &Style) -> ColorImage {
         }
     }
 
-    // Pass 2: sample each block's lid tile (4×4 sub-pixels per block) with
-    // rotation, remap, elevation brightness ramp, and south/east drop-edges.
-    let mut pixels = vec![Color32::from_rgb(10, 14, 22); MAP_TEX_DIM * MAP_TEX_DIM];
+    // Cache of 4×4 RGBA stamps indexed by `((lid * 4 + remap) * 2 + flat)`.
+    // Alpha = 0 marks a transparent quadrant on a flat block so we fall through.
+    type Stamp = [[[u8; 4]; BLOCK_SAMPLES]; BLOCK_SAMPLES];
+    let cache_len = style.lid_tiles.max(1) * 8;
+    let mut stamps: Vec<Option<Stamp>> = vec![None; cache_len];
     let step = TILE_DIM / BLOCK_SAMPLES; // 16
+
+    let mut get_stamp = |lid: usize, remap: usize, flat: bool| -> Option<Stamp> {
+        let key = (lid * 4 + remap) * 2 + usize::from(flat);
+        if key >= stamps.len() {
+            return None;
+        }
+        if stamps[key].is_none() {
+            let tile = style.tile_linear(TileKind::Lid, lid)?;
+            let (ax, ay) = gfa_render::style_tables::atlas_origin(tile);
+            let pal = &tables.palettes[tables.tile_palettes[tile][remap] as usize];
+            let mut stamp: Stamp = [[[0; 4]; BLOCK_SAMPLES]; BLOCK_SAMPLES];
+            for (sy, row) in stamp.iter_mut().enumerate() {
+                for (sx, cell) in row.iter_mut().enumerate() {
+                    let mut sum = [0u32; 3];
+                    let mut count = 0u32;
+                    for oy in [step / 4, (step * 3) / 4] {
+                        let atlas_row = (ay + sy * step + oy) * gfa_render::style_tables::ATLAS_WIDTH + ax;
+                        for ox in [step / 4, (step * 3) / 4] {
+                            let idx = tables.atlas[atlas_row + sx * step + ox];
+                            if flat && idx == 0 {
+                                continue;
+                            }
+                            let rgba = pal[usize::from(idx)];
+                            sum[0] += u32::from(rgba[0]);
+                            sum[1] += u32::from(rgba[1]);
+                            sum[2] += u32::from(rgba[2]);
+                            count += 1;
+                        }
+                    }
+                    if let Some(n) = std::num::NonZeroU32::new(count) {
+                        *cell = [(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8, 255];
+                    }
+                }
+            }
+            stamps[key] = Some(stamp);
+        }
+        stamps[key]
+    };
+
+    // Pass 2: composite each block's 4×4 stamp with rotation, height shading,
+    // and south/east drop-edges.
+    let mut pixels = vec![Color32::from_rgb(10, 14, 22); MAP_TEX_DIM * MAP_TEX_DIM];
 
     for by in 0..MAP_DIM {
         for bx in 0..MAP_DIM {
@@ -1074,7 +1139,6 @@ pub fn generate_city_image(cmp: &Cmp, style: &Style) -> ColorImage {
             let east_lower = bx + 1 < MAP_DIM && (heights[by * MAP_DIM + bx + 1] as usize) < top_z;
             let south_lower = by + 1 < MAP_DIM && (heights[(by + 1) * MAP_DIM + bx] as usize) < top_z;
 
-            // Subtle height shading ramp: water/ground slightly darker, tall roofs slightly brighter.
             let shade = match top_z {
                 0 => 0.88_f32,
                 1 => 0.94,
@@ -1084,26 +1148,54 @@ pub fn generate_city_image(cmp: &Cmp, style: &Style) -> ColorImage {
                 _ => 1.13,
             };
 
-            let block = cmp.block(bx, by, top_z);
-            for sy in 0..BLOCK_SAMPLES {
-                for sx in 0..BLOCK_SAMPLES {
-                    let rgb = sample_column_rgb(
-                        cmp,
-                        style,
-                        &tables,
-                        bx,
-                        by,
-                        top_z,
-                        sx,
-                        sy,
-                        step,
-                    )
-                    .unwrap_or_else(|| fallback_ground_rgb(block.copied()));
+            let top_block = cmp.block(bx, by, top_z).copied();
+            let fallback = fallback_ground_rgb(top_block);
 
-                    // Apply subtle 1px building drop-edge on south/east border.
-                    let edge_dark = if (east_lower && sx == BLOCK_SAMPLES - 1)
-                        || (south_lower && sy == BLOCK_SAMPLES - 1)
-                    {
+            // Fast path: non-flat top block with a valid lid tile (99% of blocks).
+            let mut block_rgb = [[fallback; BLOCK_SAMPLES]; BLOCK_SAMPLES];
+            let mut resolved = [[false; BLOCK_SAMPLES]; BLOCK_SAMPLES];
+            let mut remaining = BLOCK_SAMPLES * BLOCK_SAMPLES;
+
+            for z in (0..=top_z).rev() {
+                if remaining == 0 {
+                    break;
+                }
+                let Some(b) = cmp.block(bx, by, z) else {
+                    continue;
+                };
+                let lid = b.face(Face::Lid) as usize;
+                if lid == 0 {
+                    continue;
+                }
+                let remap = (b.remap() as usize).min(3);
+                let rot = b.lid_rotation() & 3;
+                let flat = b.is_flat();
+                let Some(stamp) = get_stamp(lid, remap, flat) else {
+                    continue;
+                };
+                for sy in 0..BLOCK_SAMPLES {
+                    for sx in 0..BLOCK_SAMPLES {
+                        if resolved[sy][sx] {
+                            continue;
+                        }
+                        let (u, v) = rotate_stamp_uv(sx, sy, rot);
+                        let px = stamp[v][u];
+                        if px[3] != 0 {
+                            block_rgb[sy][sx] = [px[0], px[1], px[2]];
+                            resolved[sy][sx] = true;
+                            remaining -= 1;
+                        }
+                    }
+                }
+            }
+
+            let base_px = bx * BLOCK_SAMPLES;
+            let base_py = by * BLOCK_SAMPLES;
+            for (sy, row) in block_rgb.iter().enumerate() {
+                let py_off = (base_py + sy) * MAP_TEX_DIM + base_px;
+                let south_edge = south_lower && sy == BLOCK_SAMPLES - 1;
+                for (sx, rgb) in row.iter().enumerate() {
+                    let edge_dark = if south_edge || (east_lower && sx == BLOCK_SAMPLES - 1) {
                         0.62
                     } else {
                         1.0
@@ -1112,10 +1204,7 @@ pub fn generate_city_image(cmp: &Cmp, style: &Style) -> ColorImage {
                     let r = (f32::from(rgb[0]) * m).clamp(0.0, 255.0) as u8;
                     let g = (f32::from(rgb[1]) * m).clamp(0.0, 255.0) as u8;
                     let b = (f32::from(rgb[2]) * m).clamp(0.0, 255.0) as u8;
-
-                    let px = bx * BLOCK_SAMPLES + sx;
-                    let py = by * BLOCK_SAMPLES + sy;
-                    pixels[py * MAP_TEX_DIM + px] = Color32::from_rgb(r, g, b);
+                    pixels[py_off + sx] = Color32::from_rgb(r, g, b);
                 }
             }
         }
@@ -1124,69 +1213,8 @@ pub fn generate_city_image(cmp: &Cmp, style: &Style) -> ColorImage {
     ColorImage::new([MAP_TEX_DIM, MAP_TEX_DIM], pixels)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn sample_column_rgb(
-    cmp: &Cmp,
-    style: &Style,
-    tables: &StyleTables,
-    bx: usize,
-    by: usize,
-    top_z: usize,
-    sx: usize,
-    sy: usize,
-    step: usize,
-) -> Option<[u8; 3]> {
-    // Walk down if a flat block (e.g. elevated railway/catwalk) has transparent colour 0.
-    for z in (0..=top_z).rev() {
-        let Some(b) = cmp.block(bx, by, z) else {
-            continue;
-        };
-        let lid = b.face(Face::Lid) as usize;
-        if lid == 0 {
-            continue;
-        }
-        let Some(tile) = style.tile_linear(TileKind::Lid, lid) else {
-            continue;
-        };
-        let remap = (b.remap() as usize).min(3);
-        let rot = b.lid_rotation() & 3;
-        let flat = b.is_flat();
-
-        // Average a 2×2 tap inside this 16×16 quadrant for clean anti-aliased downsampling.
-        let mut sum = [0u32; 3];
-        let mut count = 0u32;
-        for oy in [step / 4, (step * 3) / 4] {
-            for ox in [step / 4, (step * 3) / 4] {
-                let tx = sx * step + ox;
-                let ty = sy * step + oy;
-                let (u, v) = rotate_tile_uv(tx, ty, rot);
-                if flat {
-                    let (ax, ay) = gfa_render::style_tables::atlas_origin(tile);
-                    let idx = tables.atlas[(ay + v) * gfa_render::style_tables::ATLAS_WIDTH + ax + u];
-                    if idx == 0 {
-                        continue;
-                    }
-                }
-                let rgba = tables.tile_rgb(tile, remap, u, v);
-                sum[0] += u32::from(rgba[0]);
-                sum[1] += u32::from(rgba[1]);
-                sum[2] += u32::from(rgba[2]);
-                count += 1;
-            }
-        }
-        if let Some(n) = std::num::NonZeroU32::new(count) {
-            return Some([
-                (sum[0] / n) as u8,
-                (sum[1] / n) as u8,
-                (sum[2] / n) as u8,
-            ]);
-        }
-    }
-    None
-}
-
-fn rotate_tile_uv(x: usize, y: usize, rot: u8) -> (usize, usize) {
-    let max = TILE_DIM - 1;
+fn rotate_stamp_uv(x: usize, y: usize, rot: u8) -> (usize, usize) {
+    let max = BLOCK_SAMPLES - 1;
     match rot & 3 {
         0 => (x, y),
         1 => (y, max - x),

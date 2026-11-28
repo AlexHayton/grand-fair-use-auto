@@ -82,6 +82,7 @@
       #touch [data-key="left"] { grid-area: 2 / 1; }
       #touch [data-key="right"] { grid-area: 2 / 3; }
       #touch [data-key="down"] { grid-area: 3 / 2; }
+      #pause-game { position: fixed; right: 12px; top: 64px; pointer-events: auto; }
       #touch .gun { font-size: 12px; }
     </style>
   </head>
@@ -120,6 +121,7 @@
     </div>
 
     <div id="touch" hidden aria-label="Touch controls">
+      <button id="pause-game" type="button" aria-label="Pause game">Pause</button>
       <div class="pad">
         <button type="button" data-key="up" aria-label="Forward">▲</button>
         <button type="button" data-key="left" aria-label="Turn left">◀</button>
@@ -152,6 +154,7 @@
       const forget = $("forget"), dataButton = $("data-button"), touchPad = $("touch");
 
       let wasm = null;
+      $("pause-game").onclick = () => wasm?.gfa_pause();
       const wasmReady = new Promise((resolve) => {
         if (window.wasmBindings) return resolve(window.wasmBindings);
         addEventListener("TrunkApplicationStarted", () => resolve(window.wasmBindings), { once: true });
@@ -197,7 +200,9 @@
       const careers = () => openDb("gfa-careers", "saves");
       const careerError = $("career-error");
       let diskCareer, desiredCareer, careerReadError;
-      let writes = Promise.resolve();
+      let writes = Promise.resolve(), submitted = 0, committed = 0, failed = 0;
+      window.gfaCareerTicket = () => submitted;
+      window.gfaCareerStatus = ticket => committed >= ticket ? 1 : failed >= ticket ? -1 : 0;
 
       async function readCareer() {
         await writes;
@@ -245,12 +250,15 @@
         if (careerReadError) throw careerReadError;
         // Copy before returning to Rust, which owns the incoming memory.
         const bytes = desiredCareer = view.slice();
-        writes = writes.then(() => replaceCareer(bytes)).catch(error => {
+        const ticket = ++submitted;
+        writes = writes.then(() => replaceCareer(bytes)).then(() => { committed = ticket; }).catch(error => {
+          failed = ticket;
           careerError.querySelector("span").textContent = "Career save failed. " + error.message;
           careerError.hidden = false;
         });
       };
-      careerError.querySelector("button").onclick = () => window.gfaWriteCareer(desiredCareer);
+      window.gfaRetryCareer = () => window.gfaWriteCareer(desiredCareer);
+      careerError.querySelector("button").onclick = window.gfaRetryCareer;
 
       function busy(on) {
         for (const b of panel.querySelectorAll("button")) b.disabled = on;

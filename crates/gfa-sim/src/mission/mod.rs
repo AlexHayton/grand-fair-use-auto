@@ -36,6 +36,7 @@ macro_rules! name_table {
         $(#[$meta])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
         #[repr(u8)]
+        #[derive(serde::Serialize,serde::Deserialize)]
         pub enum $ty {
             $($variant,)*
         }
@@ -316,6 +317,8 @@ pub enum Status {
 /// path. `PARKED_ON`'s car does not clear its place of the people and cars
 /// in the way first, as the original's does.
 pub const IMPLEMENTED_OPS: &[Op] = &[
+    Op::End,
+    Op::MissionEnd,
     Op::Donowt,
     Op::Driveon,
     Op::Unused122,

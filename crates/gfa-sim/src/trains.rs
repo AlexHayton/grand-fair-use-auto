@@ -68,6 +68,7 @@ pub mod state {
 
 /// A block of track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct TrackNode {
     pub x: u8,
     pub y: u8,
@@ -77,6 +78,7 @@ pub struct TrackNode {
 
 /// A straight run or a quarter circle of a loop's path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Piece {
     /// Line: its start. Arc: the corner block's centre.
     x0: i64,
@@ -97,6 +99,7 @@ struct Piece {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Loop {
     first: usize,
     len: usize,
@@ -106,6 +109,7 @@ struct Loop {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Station {
     node: usize,
     loop_: usize,
@@ -114,6 +118,7 @@ struct Station {
 
 /// One train.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Train {
     pub tram: bool,
     loop_: usize,
@@ -179,6 +184,7 @@ pub enum TrainEvent {
 
 /// Every train on the map.
 #[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Trains {
     nodes: Vec<TrackNode>,
     loops: Vec<Loop>,

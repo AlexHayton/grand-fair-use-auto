@@ -28,6 +28,8 @@ pub struct Scene {
     hud_fonts: HudFonts,
     pub hud_renderer: HudRenderer,
     hud_batch: HudBatch,
+    /// Pre-built top-down satellite image of this city, staged during load.
+    pub map_image: Option<egui::ColorImage>,
 }
 
 impl Scene {
@@ -81,6 +83,11 @@ impl Scene {
             &hud_fonts,
             hud_filter,
         );
+        let map_image = Some(crate::map_view::generate_city_image(
+            &level.map,
+            &level.style,
+            &tables,
+        ));
         Scene {
             level,
             city,
@@ -92,6 +99,7 @@ impl Scene {
             hud_fonts,
             hud_renderer,
             hud_batch: HudBatch::default(),
+            map_image,
         }
     }
 

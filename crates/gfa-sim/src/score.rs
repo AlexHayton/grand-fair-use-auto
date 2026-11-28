@@ -129,6 +129,7 @@ fn reason_base(r: u8) -> i64 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Score {
     pub score: i64,
     pub multiplier: i32,

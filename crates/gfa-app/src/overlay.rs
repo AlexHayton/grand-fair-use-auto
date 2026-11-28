@@ -26,6 +26,7 @@ pub struct SimInfo {
 /// What the overlay shows this frame.
 pub struct OverlayInfo<'a> {
     pub needs_setup: bool,
+    pub show_notice: bool,
     pub fps: f32,
     /// Frames presented since the start.
     pub frames: u64,
@@ -132,7 +133,7 @@ impl Overlay {
     ) -> OverlayActions {
         let mut actions = OverlayActions::default();
         let pause_open = pause.as_ref().is_some_and(|p| p.pause.open);
-        if !self.visible && menu.is_none() && !info.needs_setup && !pause_open {
+        if !self.visible && menu.is_none() && !info.needs_setup && !pause_open && !info.show_notice {
             return actions;
         }
         let (device, queue) = (&gpu.device, &gpu.queue);
@@ -141,6 +142,11 @@ impl Overlay {
         let mut hud_filter = self.hud_filter;
         let show_debug = self.visible;
         let output = self.ctx.run_ui(input, |ui| {
+            if info.show_notice{
+                egui::Area::new(egui::Id::unique("checkpoint-status")).order(egui::Order::Tooltip)
+                    .anchor(egui::Align2::CENTER_TOP,[0.,12.]).interactable(false)
+                    .show(ui.ctx(),|ui|{egui::Frame::popup(ui.style()).show(ui,|ui|ui.label(info.status));});
+            }
             if info.needs_setup {
                 egui::Window::new("Choose your game data")
                     .anchor(egui::Align2::CENTER_CENTER, [0., 0.])

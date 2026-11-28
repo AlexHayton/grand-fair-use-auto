@@ -17,6 +17,7 @@ use crate::score::crime;
 /// AmiGTA1 (`gta_main.c:651`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum BriefKind {
     Phone = 0,
     Talk = 1,
@@ -45,6 +46,7 @@ impl BriefKind {
 
 /// Text payload for a HUD message: either an FXT table key or a literal string.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum HudText {
     Key(String),
     Literal(String),
@@ -62,6 +64,7 @@ impl HudText {
 
 /// A one-shot HUD display event emitted by the simulation during a tick.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum HudEvent {
     /// Scroll a message across the top-left pager window.
     Pager { text: HudText, secs: Option<i32> },

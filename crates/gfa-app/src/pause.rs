@@ -8,6 +8,7 @@ use gfa_formats::style::Style;
 use gfa_sim::world::World;
 use winit::keyboard::KeyCode;
 
+use crate::checkpoint::{Kind,Summary};
 use crate::controls::{self, Action, ActionGroup, Bindings, ControlPreset};
 use crate::map_view::{
     GTA_GOLD, MapScreen, PANEL_BG, PANEL_BORDER, PANEL_CARD, TEXT_MAIN, TEXT_MUTED, gta_button,
@@ -19,6 +20,9 @@ pub enum PausePage {
     Root,
     Map,
     Controls,
+    Loads,
+    Confirm(PauseAction),
+    Result,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -26,13 +30,21 @@ pub enum PauseAction {
     #[default]
     None,
     Resume,
+    Save,
+    Load(Kind),
+    Options,
+    Restart,
+    NextChapter,
+    Retry,
     ReturnToTitle,
+    #[cfg(not(target_arch = "wasm32"))]
     Quit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RootItem {
     Resume,
+    Save, Loads, Options, Restart, Retry,
     Map,
     Controls,
     Title,
@@ -44,6 +56,8 @@ impl RootItem {
     const fn label(self) -> &'static str {
         match self {
             Self::Resume => "Resume",
+            Self::Save => "Quicksave", Self::Loads => "Load checkpoint", Self::Options => "Options",
+            Self::Restart => "Restart chapter", Self::Retry => "Retry save",
             Self::Map => "City Map",
             Self::Controls => "Controls",
             Self::Title => "Main Menu",
@@ -55,6 +69,8 @@ impl RootItem {
 
 pub struct PauseMenu {
     pub open: bool,
+    pub slots: Vec<Summary>,
+    pub retry: bool,
     pub page: PausePage,
     /// True when opened directly via the Map hotkey (`M`), so closing returns straight to play.
     opened_directly_to_map: bool,
@@ -75,7 +91,7 @@ impl Default for PauseMenu {
 impl PauseMenu {
     pub fn new() -> Self {
         Self {
-            open: false,
+            open: false, slots:vec![], retry:false,
             page: PausePage::Root,
             opened_directly_to_map: false,
             row: 0,
@@ -195,7 +211,52 @@ impl PauseMenu {
         let esc = ui.input(|i| i.key_pressed(Key::Escape));
 
         match self.page {
-            PausePage::Root => self.draw_root(ui, art, src, world, can_return_to_title, esc),
+            PausePage::Result => {
+                let passed=world.chapter_result==Some(1);
+                let mut c=Canvas::new_overlay(ui,art,src);
+                c.text("MHEAD",if passed{"Chapter complete"}else{"Chapter ended"},320.,135.,Align::Center);
+                c.text("MTEXT",&format!("Final score: {}",world.score.score),320.,195.,Align::Center);
+                if c.action("MTEXT",if passed{"Continue"}else{"Restart chapter"},320.,272.,Align::Center).clicked() || ui.input(|i|i.key_pressed(Key::Enter)){
+                    return if passed{PauseAction::NextChapter}else{PauseAction::Restart};
+                }
+                if c.action("MTEXT","Main menu",320.,322.,Align::Center).clicked()||esc{return PauseAction::ReturnToTitle;}
+                if self.retry && c.action("MTEXT","Retry save",320.,372.,Align::Center).clicked(){return PauseAction::Retry;}
+                PauseAction::None
+            }
+            PausePage::Loads | PausePage::Confirm(_) => {
+                let confirm = if let PausePage::Confirm(action)= self.page {Some(action)}else{None};
+                let mut c=Canvas::new_overlay(ui,art,src);
+                let title=match confirm {
+                    Some(PauseAction::Restart)=>"Restart this chapter?",
+                    Some(PauseAction::ReturnToTitle)=>"Return to title?",
+                    Some(_)=>"Quit to desktop?", None=>"Load checkpoint"
+                };
+                c.text("MHEAD",title,320.,108.,Align::Center);
+                let (dy,enter)=ui.input(|i|(i32::from(i.key_pressed(Key::ArrowDown))-i32::from(i.key_pressed(Key::ArrowUp)),i.key_pressed(Key::Enter)));
+                let count=if confirm.is_some(){2}else{3};
+                self.row=(self.row as i32+dy).rem_euclid(count) as usize;
+                for i in 0..count as usize {
+                    let kind=if i==0{Kind::Quick}else{Kind::Auto};
+                    let meta=self.slots.iter().find(|m|m.kind==kind);
+                    let (label,enabled)=if confirm.is_some(){(if i==0{"Cancel"}else{"Confirm"},true)}
+                        else if i==2{("Back",true)}else{(kind.label(),meta.is_some_and(|m|m.incompatibility.is_none()))};
+                    let y=190.+70.*i as f32;
+                    let clicked=c.action("MTEXT",label,180.,y,Align::Min).clicked();
+                    if confirm.is_none() && i<2 {
+                        let desc=meta.map_or_else(||"Empty".into(),|m|m.incompatibility.map_or_else(||m.description(),String::from));
+                        c.text("MMISS",&desc,180.,y+24.,Align::Min);
+                    }
+                    if self.row==i {c.icon("KEY",0,103.,y-18.);}
+                    if enabled && (clicked || (enter && self.row==i)) {
+                        self.page=PausePage::Root;self.row=0;
+                        return match confirm {Some(a) if i==1=>a,None if i<2=>PauseAction::Load(kind),_=>PauseAction::None};
+                    }
+                }
+                if confirm.is_some(){c.text("MMISS","Progress since your last save will be lost.",320.,355.,Align::Center);}
+                if esc {self.page=PausePage::Root;self.row=0;}
+                PauseAction::None
+            }
+            PausePage::Root => self.draw_root(ui, art, src, world, bindings, can_return_to_title, esc),
             PausePage::Map => {
                 let back = self
                     .map
@@ -223,17 +284,20 @@ impl PauseMenu {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_root(
         &mut self,
         ui: &mut Ui,
         art: &mut Art,
         src: &dyn AssetSource,
         world: &World,
+        bindings: &Bindings,
         can_return_to_title: bool,
         esc: bool,
     ) -> PauseAction {
         use Align::{Center, Min};
-        let mut items = vec![RootItem::Resume, RootItem::Map, RootItem::Controls];
+        let mut items = vec![RootItem::Resume,RootItem::Save,RootItem::Loads,RootItem::Map,RootItem::Options,RootItem::Controls,RootItem::Restart];
+        if self.retry {items.push(RootItem::Retry);}
         if can_return_to_title {
             items.push(RootItem::Title);
         }
@@ -255,14 +319,16 @@ impl PauseMenu {
         self.row = (self.row as i32 + dy).rem_euclid(items.len() as i32) as usize;
 
         let mut c = Canvas::new_overlay(ui, art, src);
-        c.text("MHEAD", "Paused", 320., 104., Center);
+        c.text("MHEAD", "Paused", 320., 58., Center);
 
         let mut choose = enter;
-        let start_y = 178.;
-        let step_y = 42.;
+        let start_y = 108.;
+        let step_y = 32.;
         for (i, item) in items.iter().enumerate() {
             let y = start_y + step_y * i as f32;
-            let resp = c.action("MHEAD", item.label(), 196., y, Min);
+            let hotkey = format!("Quicksave ({})",Action::Quicksave.label_for(bindings));
+            let label=match item { RootItem::Save=>crate::checkpoint::unavailable(world).unwrap_or(&hotkey),_=>item.label() };
+            let resp = c.action("MTEXT", label, 196., y, Min);
             if resp.hovered() && ui.input(|inp| inp.pointer.delta().length_sq() > 0.0) {
                 self.row = i;
             }
@@ -289,6 +355,12 @@ impl PauseMenu {
                     self.close();
                     return PauseAction::Resume;
                 }
+                RootItem::Save if crate::checkpoint::unavailable(world).is_none()=>return PauseAction::Save,
+                RootItem::Save=>{},
+                RootItem::Retry=>return PauseAction::Retry,
+                RootItem::Options=>return PauseAction::Options,
+                RootItem::Loads=>{self.page=PausePage::Loads;self.row=0;},
+                RootItem::Restart=>{self.page=PausePage::Confirm(PauseAction::Restart);self.row=0;},
                 RootItem::Map => {
                     self.open_map(world, false);
                 }
@@ -300,14 +372,12 @@ impl PauseMenu {
                 }
                 RootItem::Title => {
                     self.sounds.push(MenuSfx::Confirm);
-                    self.close();
-                    return PauseAction::ReturnToTitle;
+                    self.page=PausePage::Confirm(PauseAction::ReturnToTitle);self.row=0;
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 RootItem::Quit => {
                     self.sounds.push(MenuSfx::Cancel);
-                    self.close();
-                    return PauseAction::Quit;
+                    self.page=PausePage::Confirm(PauseAction::Quit);self.row=0;
                 }
             }
         }

@@ -166,9 +166,10 @@ number. In the gfa-sim column, `yes` marks a command the VM carries out or
 a declaration kind the world reads.
 
 <!-- BEGIN gfa-tool mission coverage --markdown -->
+
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 16 of them, 8288 of the 20130 lines (41.1%), and 13 more in part (4896 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 18 of them, 8386 of the 20130 lines (41.6%), and 13 more in part (4896 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 15 of them, 2793 of the 4568 lines (61.1%).
 
@@ -215,7 +216,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 141 | `KF_PROCESS`               |   102 |   7 |   7 |    12 |    12 |    30 |    34 |         |
 |  70 | `DOOR_ON`                  |   101 |  14 |  38 |    24 |    25 |     0 |     0 | part    |
 |  39 | `WAIT_FOR_PED`             |   100 |   9 |  24 |     1 |     6 |    13 |    47 |         |
-|  45 | `MISSION_END`              |    91 |  11 |  14 |    18 |    16 |    16 |    16 |         |
+|  45 | `MISSION_END`              |    91 |  11 |  14 |    18 |    16 |    16 |    16 | yes     |
 | 132 | `DEAD_ARRESTED`            |    90 |   8 |   8 |    24 |    17 |    14 |    19 |         |
 |  15 | `BRIEF`                    |    78 |   5 |   7 |    16 |    13 |    17 |    20 | yes     |
 | 104 | `FRENZY_CHECK`             |    70 |   7 |   7 |    12 |    12 |    15 |    17 |         |
@@ -276,7 +277,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  97 | `NEXT_KICK`                |     8 |   0 |   0 |     7 |     0 |     1 |     0 |         |
 | 144 | `RED_ARROW`                |     8 |   2 |   2 |     1 |     1 |     1 |     1 |         |
 | 102 | `SCORE_CHECK`              |     8 |   1 |   1 |     2 |     2 |     1 |     1 |         |
-|  10 | `END`                      |     7 |   2 |   1 |     1 |     1 |     1 |     1 |         |
+|  10 | `END`                      |     7 |   2 |   1 |     1 |     1 |     1 |     1 | yes     |
 |  93 | `FREEZE_ENTER`             |     7 |   2 |   1 |     0 |     4 |     0 |     0 |         |
 |  92 | `FREEZE_TIMED`             |     7 |   1 |   0 |     0 |     3 |     2 |     1 |         |
 |  58 | `MODEL_HUNT`               |     7 |   0 |   0 |     0 |     0 |     4 |     3 |         |
@@ -360,4 +361,5 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |   2 | `OBJECT`                 |     1 |   1 |   0 |     0 |     0 |     0 |     0 |         |
 
 In the original's table but used by none of these sections: `CAR`, `DRIVER`, `MODEL`, `CLOCK`, `ESCORT`, `CARBOMB`, `ESCORTED`, `STOPPED`, `INIT`, `FUTUREDROP`, `DRIVER_PARK`, `ONETRIGGER`, `MODEL_DOOR`, `MY_MODEL`, `CLOCK_START`, `CLOCK_STOP`, `MIDPOINT_MULTI`, `MID_MULTI_SETUP`, `FINAL_MULTI`, `SPECIFIC_DOOR_BOMB`, `SETUP_SPEED`, `CANNON_START`.
+
 <!-- END gfa-tool mission coverage --markdown -->

@@ -81,6 +81,10 @@ it: `.G24` if present, otherwise `.GRY`.
 
 The title menu remembers the selected player, names, scores and options. Open **Options → Key bindings** to remap gameplay keys, then use **Back to options → Save**. The in-game HUD filter is saved when you change it. A game over in a chapter launched from the menu records the player's score.
 
+Press **F2** to quicksave and **F3** to quickload. Each player has two slots per dataset. Completing a mission updates the autosave slot. Quickload uses the manual slot first and falls back to the mission autosave when the manual slot is empty. Loading keeps your current options and bindings.
+
+Press **Escape** during play to pause, save, choose a checkpoint, open the map, change options or controls, restart the chapter, return to the title, or quit on desktop. The browser also has a touch pause button. After selecting a player at the title, **Continue** opens the newest compatible checkpoint. **Load checkpoint** lets you pick either slot.
+
 The first run imports the base game's career if available. On macOS the port stores its own database at `~/Library/Application Support/GrandFairUseAuto/career.sqlite3`. Windows uses `%APPDATA%/GrandFairUseAuto`, and Linux uses `$XDG_CONFIG_HOME/GrandFairUseAuto` (default `~/.config/GrandFairUseAuto`). The browser keeps the database in IndexedDB for the current origin, independently of the cached game files.
 
 ### Playing Vice City

@@ -175,6 +175,7 @@ const PUNCH_LANDS: i32 = 10;
 
 /// What a punch did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Punch {
     /// Met nobody.
     Nobody,
@@ -213,6 +214,7 @@ pub mod frame {
 
 /// One person.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Ped {
     /// 16.16 world px.
     pub x: i64,
@@ -317,6 +319,7 @@ pub struct Ped {
     pub on_player: bool,
     /// His trail, px: a point every [`CRUMB_PX`] he walks, the oldest at
     /// `crumb_at`.
+    #[serde(with = "serde_big_array::BigArray")]
     crumbs: [(i32, i32); CRUMBS],
     crumb_at: u8,
 }
@@ -402,6 +405,7 @@ impl Ped {
 
 /// Counts for the log and the tests; nothing reads them back.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct PedStats {
     pub spawned: u64,
     pub runover: u64,
@@ -416,6 +420,7 @@ pub struct PedStats {
 
 /// The pool, and what every ped shares.
 #[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Peds {
     pub p: Vec<Ped>,
     next_serial: u64,

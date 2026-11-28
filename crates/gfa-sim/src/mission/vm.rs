@@ -89,6 +89,7 @@ const STARTUP_SOUND_FRAMES: u32 = 10;
 /// A trigger record's state (record +0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum TriggerState {
     /// Firing: the scan's state between armed and started.
     Firing = 0,
@@ -101,6 +102,7 @@ pub enum TriggerState {
 
 /// A trigger record (GTA8.EXE's 29 bytes at 0x3db2e8, made by 0xe8340).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Trigger {
     pub state: TriggerState,
     /// GTA8.EXE's trigger type, 0 to 33 (record +4). `TRIGGER` makes 4.
@@ -126,6 +128,7 @@ pub struct Trigger {
 /// A door's state (its record +4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum DoorState {
     Open = 0,
     Shut = 1,
@@ -140,6 +143,7 @@ pub enum DoorState {
 /// it in the map ([`ScriptWorld::door_build`]) and the renderer draws its
 /// frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Door {
     pub state: DoorState,
     /// Turned on by `DOOR_ON`, so it can open (the record's +8, 0 when on).
@@ -164,6 +168,7 @@ pub struct Door {
 /// step every [`DOOR_FRAME_DELAY`] game frames; on reaching the last of
 /// [`DOOR_FRAMES`], the door is open or shut (0xe8860, 0xe88a0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DoorAnim {
     pub opening: bool,
     /// Which frame of the run it shows, from 0.
@@ -183,6 +188,7 @@ const DOOR_RADIUS: i32 = 2;
 
 /// A phone (GTA8.EXE's object 0x28, made by 0x76da0 for each `TELEPHONE`).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Phone {
     /// The declaration's block: the phone stands at its centre.
     pub block: [i32; 3],
@@ -198,6 +204,7 @@ pub struct Phone {
 /// the ones due once a frame, before the script). Only the two the ported
 /// commands schedule are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 enum Event {
     /// Kind 0 with 20, from `STARTUP`: sound 0 (0x16870). Sound is M8's.
     StartupSound,
@@ -208,6 +215,7 @@ enum Event {
 
 /// A declaration as the interpreter keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Decl {
     pub label: i32,
     /// `None` for a name GTA8.EXE does not know.
@@ -226,6 +234,7 @@ pub struct Decl {
 /// A command. Its numbers can change as it runs: `SURVIVE` counts in its
 /// `p3`, and `KICKSTART` writes its record into `p4` and its slot into `p5`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Cmd {
     pub label: i32,
     /// `None` for a name GTA8.EXE does not know.
@@ -237,6 +246,7 @@ pub struct Cmd {
 
 /// A process slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Proc {
     pub in_use: bool,
     /// The command it is on, by index.
@@ -266,6 +276,7 @@ impl Proc {
 /// original also follows a ped (3) and a player (4), whose setters' commands
 /// are not ported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Follows {
     /// 1: a fixed point (`ARROW`, 0xfee50).
     Point,
@@ -276,6 +287,7 @@ pub enum Follows {
 /// The arrow `ARROW` and `ARROWCAR` put up (GTA8.EXE's first arrow,
 /// 0x3e73e0), in the original's pixels: 16.16, 64 to a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Arrow {
     pub follows: Follows,
     /// What it points at (0x3e73e6): x, y and z. A car's x and y are read
@@ -304,6 +316,7 @@ const ARROW_EASE_STEP: i32 = 8;
 /// GTA8.EXE's 0x1023d0 looks the key up in the text file and hands it to
 /// 0x101f00 with the icon; the world passes it on to the HUD.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Brief {
     /// `BRIEF` shows the phone (0x101f00's kind 0), `MOBILE_BRIEF` the
     /// mobile (kind 2).
@@ -317,12 +330,14 @@ const FIRST_BRIEF_KEY: i32 = 1000;
 
 /// One section's script, running.
 #[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Vm {
     pub section: u32,
     pub decls: Vec<Decl>,
     decl_labels: BTreeMap<i32, usize>,
     pub cmds: Vec<Cmd>,
     cmd_labels: BTreeMap<i32, usize>,
+    #[serde(with = "serde_big_array::BigArray")]
     pub procs: [Proc; SLOTS],
     pub triggers: Vec<Trigger>,
     /// `KICKSTART` records: the slots of its children, -1 for none.
@@ -1218,6 +1233,11 @@ impl Vm {
         match op {
             // The empty case: the process stays on it.
             Op::Donowt | Op::Driveon | Op::Unused122 | Op::Unused123 => Step::Stay,
+            Op::End => {self.kill(slot); w.end_chapter(p1,self.cmds[ci].label);Step::Moved}
+            Op::MissionEnd => {
+                w.mission_done(self.cmds[ci].label);
+                self.paid(slot, w)
+            }
             // 0xa16d9: the count lives in the command's own p3. The first frame
             // loads it from p4; each later one counts it down, and the one that
             // reaches 0 pays and moves on: p4 + 1 frames in all.

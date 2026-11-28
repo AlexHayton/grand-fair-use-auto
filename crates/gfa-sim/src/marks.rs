@@ -58,6 +58,7 @@ pub const SPARK_LIFE: i32 = 5;
 const ORIG_UNIT: i64 = 0x4000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Mark {
     pub x: i64,
     pub y: i64,
@@ -69,6 +70,7 @@ pub struct Mark {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum StainKind {
     #[default]
     Pool = 0,
@@ -77,6 +79,7 @@ pub enum StainKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Stain {
     pub x: i64,
     pub y: i64,
@@ -87,6 +90,7 @@ pub struct Stain {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Cloud {
     pub x: i64,
     pub y: i64,
@@ -96,6 +100,7 @@ pub struct Cloud {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Debris {
     pub x: i64,
     pub y: i64,
@@ -106,6 +111,7 @@ pub struct Debris {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Spark {
     pub x: i64,
     pub y: i64,
@@ -127,15 +133,25 @@ pub struct MarkSprite {
 }
 
 #[derive(Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Marks {
+    #[serde(with = "serde_big_array::BigArray")]
     pub marks: [Mark; MAX_MARKS],
+    #[serde(with = "serde_big_array::BigArray")]
     pub smokes: [Mark; MAX_SMOKES],
+    #[serde(with = "serde_big_array::BigArray")]
     pub mark_cell: [u8; MARK_CELLS],
+    #[serde(with = "serde_big_array::BigArray")]
     pub smoke_cell: [u8; MARK_CELLS],
+    #[serde(with = "serde_big_array::BigArray")]
     pub stains: [Stain; MAX_STAINS],
+    #[serde(with = "serde_big_array::BigArray")]
     pub clouds: [Cloud; MAX_CLOUDS],
+    #[serde(with = "serde_big_array::BigArray")]
     pub cloud_seen: [bool; MAX_BLASTS],
+    #[serde(with = "serde_big_array::BigArray")]
     pub debris: [Debris; MAX_DEBRIS],
+    #[serde(with = "serde_big_array::BigArray")]
     pub sparks: [Spark; MAX_SPARKS],
     pub n_debris: usize,
     pub head_mark: usize,

@@ -82,6 +82,7 @@ const PUNCH_LANDS_AT: i32 = PUNCH_TICKS * (PUNCH_STATES - 2);
 
 /// The player's weapons: which he holds, his ammunition, and the fire key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Arms {
     pub weapon: usize,
     /// Units of ammunition per weapon; the fist needs none.
@@ -124,6 +125,7 @@ impl Default for Arms {
 
 /// What the fire key did this tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Trigger {
     /// A punch thrown: it lands a few ticks later.
     Swing,
@@ -308,6 +310,7 @@ pub const SHELL_COOL: i32 = 24;
 /// `GTA8.EXE` no key fires it otherwise); the frenzy loads it with
 /// [`SHELLS`], and each shell leaves along the turret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Cannon {
     pub shells: i32,
     /// Game frames until it fires again.
@@ -429,6 +432,7 @@ const FIRE_FRAME_TICKS: i32 = 6;
 
 /// What a projectile is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     #[default]
     Bullet,
@@ -456,6 +460,7 @@ impl Kind {
 
 /// A projectile in flight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Shot {
     pub x: i64,
     pub y: i64,
@@ -479,6 +484,7 @@ pub struct Shot {
 
 /// Where a bullet stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Splat {
     pub x: i64,
     pub y: i64,
@@ -488,6 +494,7 @@ pub struct Splat {
 
 /// An explosion, drawn as four quarter sprites; `frame` 0 is free.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Blast {
     pub x: i64,
     pub y: i64,
@@ -498,6 +505,7 @@ pub struct Blast {
 
 /// A fire burning on the ground; `ticks` 0 is out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Fire {
     pub x: i64,
     pub y: i64,
@@ -510,6 +518,7 @@ pub struct Fire {
 /// The player as the weapons see him: on foot a six-pixel body, in a car
 /// its box squared off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Target {
     pub x: i64,
     pub y: i64,
@@ -520,6 +529,7 @@ pub struct Target {
 
 /// What reached the player since the world last looked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Hurt {
     /// Bullets that hit him on foot.
     pub bullets: i32,
@@ -533,6 +543,7 @@ pub struct Hurt {
 
 /// Counts for the log and the tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Stats {
     pub fired: u64,
     pub ped: u64,
@@ -574,11 +585,15 @@ impl Street<'_> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Weapons {
     pub shots: Vec<Shot>,
+    #[serde(with = "serde_big_array::BigArray")]
     pub splats: [Splat; MAX_SPLATS],
     splat_next: usize,
+    #[serde(with = "serde_big_array::BigArray")]
     pub blasts: [Blast; MAX_BLASTS],
+    #[serde(with = "serde_big_array::BigArray")]
     pub fires: [Fire; MAX_FIRES],
     /// Where the player was when the world last said.
     pub target: Option<Target>,

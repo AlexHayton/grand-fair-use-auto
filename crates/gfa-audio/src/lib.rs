@@ -63,6 +63,7 @@ struct LoopingVoice {
 struct Backend {
     _manager: AudioManager<DefaultBackend>,
     sfx: TrackHandle,
+    menu_sfx: TrackHandle,
     music: TrackHandle,
     music_handle: Option<MusicHandle>,
     #[cfg(target_arch = "wasm32")]
@@ -92,6 +93,7 @@ impl Backend {
                 return None;
             }
         };
+        let menu_sfx=manager.add_sub_track(TrackBuilder::new().volume(volume_db(sound_volume))).ok()?;
         let music = match manager.add_sub_track(TrackBuilder::new().volume(volume_db(music_volume)))
         {
             Ok(t) => t,
@@ -102,7 +104,7 @@ impl Backend {
         };
         Some(Self {
             _manager: manager,
-            sfx,
+            sfx,menu_sfx,
             music,
             music_handle: None,
             #[cfg(target_arch = "wasm32")]
@@ -281,6 +283,7 @@ impl Audio {
         self.sound_volume = vol;
         if let Some(b) = self.backend.as_mut() {
             b.sfx.set_volume(volume_db(vol), VOLUME_TWEEN);
+            b.menu_sfx.set_volume(volume_db(vol), VOLUME_TWEEN);
         }
     }
 
@@ -362,7 +365,7 @@ impl Audio {
         let Some(data) = self.frontend_bank.as_ref().and_then(|b| b.get(sfx.index())) else {
             return;
         };
-        if let Err(e) = backend.sfx.play(data.clone()) {
+        if let Err(e) = backend.menu_sfx.play(data.clone()) {
             log::debug!("could not play menu sfx {:?}: {e}", sfx);
         }
     }
@@ -560,6 +563,15 @@ impl Audio {
         match src.read(path) {
             Ok(bytes) => self.play_music_ogg(bytes, true, start_secs),
             Err(e) => log::debug!("radio track unavailable ({path}): {e}"),
+        }
+    }
+
+    /// Freeze the gameplay mixer. Menu feedback has its own track.
+    pub fn pause_game(&mut self, paused:bool) {
+        if let Some(b)=&mut self.backend {
+            if paused {b.sfx.pause(STOP_TWEEN);b.music.pause(STOP_TWEEN);}else{b.sfx.resume(STOP_TWEEN);b.music.resume(STOP_TWEEN);}
+            #[cfg(target_arch="wasm32")]
+            if let Some(m)=&mut b.web_music {m.set_paused(paused);}
         }
     }
 

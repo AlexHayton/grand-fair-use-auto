@@ -166,6 +166,7 @@ fn raw_ground(b: &Block) -> u8 {
 /// The map plus the grids derived from it.
 #[derive(Debug, Clone)]
 pub struct SimMap {
+    edits: std::collections::BTreeMap<(i32,i32,i32), Block>,
     cmp: Cmp,
     walls_from: WallTiles,
     /// Ground type per cell, including inferred pavement.
@@ -180,10 +181,20 @@ pub struct SimMap {
     door_walls: Vec<(i32, i32, i32, u8)>,
 }
 
+type MapEdits = (std::collections::BTreeMap<(i32,i32,i32), Block>, Vec<(i32,i32,i32,u8)>);
+
 impl SimMap {
+    pub(crate) fn edits(&self) -> MapEdits { (self.edits.clone(), self.door_walls.clone()) }
+    pub(crate) fn apply_edits(&mut self, (blocks,walls): MapEdits) {
+        for ((x,y,z),block) in blocks { self.set_block(x,y,z,block); }
+        for (x,y,z,bit) in self.door_walls.clone() { self.set_door_wall(x,y,z,bit==WALL_N,false); }
+        for (x,y,z,bit) in walls { self.set_door_wall(x,y,z,bit==WALL_N,true); }
+    }
+
     pub fn new(cmp: Cmp, walls_from: WallTiles) -> Self {
         let n = MAP_DIM * MAP_DIM * MAP_LAYERS;
         let mut map = SimMap {
+            edits: Default::default(),
             cmp,
             walls_from,
             ground: vec![0; n],
@@ -234,6 +245,7 @@ impl SimMap {
         if !in_map(x, y, z) {
             return;
         }
+        self.edits.insert((x,y,z), block);
         self.cmp
             .set_block(x as usize, y as usize, z as usize, block);
         self.refresh(x, y, z);

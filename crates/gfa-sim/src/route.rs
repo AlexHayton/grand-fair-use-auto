@@ -26,6 +26,7 @@ pub const BUDGET: usize = 700;
 
 /// One block of a route.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Node {
     pub x: u8,
     pub y: u8,

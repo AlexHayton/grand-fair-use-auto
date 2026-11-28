@@ -1,4 +1,5 @@
 //! One SQLite schema and migration path for native and web careers.
+use crate::checkpoint::{Checkpoint,Kind,Summary};
 use crate::career::{Career, Entry};
 use gfa_assets::AssetSource;
 use rusqlite::{Connection, TransactionBehavior, params};
@@ -7,6 +8,7 @@ use std::fmt::Display;
 const MIGRATIONS: &[&str] = &[
     include_str!("save/001_career.sql"),
     include_str!("save/002_controls.sql"),
+    include_str!("save/003_checkpoints.sql"),
 ];
 const APP_ID: i32 = 0x47464143; // GFAC
 type Result<T, E = String> = std::result::Result<T, E>;
@@ -81,7 +83,9 @@ impl SaveStore {
         Ok(career)
     }
 
-    fn commit(&mut self, career: &Career) -> Result<()> {
+    fn commit(&mut self, career: &Career) -> Result<()> { self.edit(career, |_| Ok(())) }
+
+    fn edit(&mut self, career: &Career, edit:impl FnOnce(&Connection)->Result<()>) -> Result<()> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -96,6 +100,7 @@ impl SaveStore {
             return Err("another session changed the career. Reopen the game.".into());
         }
         write_rows(&tx, career, revision + 1)?;
+        edit(&tx)?;
         tx.commit().map_err(message)?;
         self.revision += 1;
         self.flush()
@@ -257,6 +262,61 @@ impl CareerSave {
             },
         }
     }
+    fn db(&self)->Result<&Connection> {
+        self.store.as_ref().map(|s|&s.db).ok_or_else(||self.error.clone())
+    }
+
+    pub fn checkpoints(&self,slot:usize,dataset:gfa_assets::Dataset)->Result<Vec<Summary>> {
+        let mut stmt=self.db()?.prepare("SELECT kind,section,chapter,job,tick,score,saved_at,version,fingerprint FROM checkpoints WHERE slot=?1 AND dataset=?2 ORDER BY saved_at DESC, kind DESC").map_err(message)?;
+        stmt.query_map(params![slot as i64,dataset.to_string()],|r|Ok(Summary {
+            kind: if r.get::<_,String>(0)?=="quick"{Kind::Quick}else{Kind::Auto},section:r.get(1)?,chapter:r.get(2)?,
+            job:r.get(3)?,tick:r.get(4)?,score:r.get(5)?,saved_at:r.get(6)?,version:r.get(7)?,fingerprint:r.get(8)?,incompatibility:None
+        })).map_err(message)?.collect::<rusqlite::Result<_>>().map_err(message)
+    }
+
+    pub fn read_checkpoint(&self,dataset:gfa_assets::Dataset,kind:Kind)->Result<Checkpoint>{
+        let slot=self.career.current_slot;
+        let meta=self.checkpoints(slot,dataset)?.into_iter().find(|s|s.kind==kind).ok_or("Checkpoint slot is empty")?;
+        let (fingerprint,checksum,bytes):(Vec<u8>,Vec<u8>,Vec<u8>)=self.db()?.query_row(
+            "SELECT fingerprint,checksum,snapshot FROM checkpoints WHERE slot=?1 AND dataset=?2 AND kind=?3 AND length(snapshot)<=33554432",
+            params![slot as i64,dataset.to_string(),kind.key()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(message)?;
+        if blake2s_simd::blake2s(&bytes).as_bytes()!=checksum.as_slice(){return Err("Damaged checkpoint".into());}
+        if fingerprint != meta.fingerprint {return Err("Checkpoint changed while loading".into());}
+        Ok(Checkpoint{passed:false,meta,bytes})
+    }
+
+    pub fn write_checkpoint(&mut self,dataset:gfa_assets::Dataset,cp:&Checkpoint)->Result<()> {
+        let s=self.store.as_mut().ok_or_else(|| self.error.clone())?;
+        let mut career=self.career.clone();
+        let slot=career.current_slot;
+        let m=&cp.meta;
+        if cp.passed && dataset==gfa_assets::Dataset::Gta && let Some(i)=crate::menu::SECTIONS.iter().position(|id|*id==m.section){career.record_result(i,m.score,true);}
+        else if m.kind==Kind::Auto && dataset==gfa_assets::Dataset::Gta {
+            let best=career.players[slot].best.entry(m.section).or_insert(m.score);
+            *best=(*best).max(m.score);
+        }
+        s.edit(&career,|db|{
+            db.execute("INSERT OR REPLACE INTO checkpoints(slot,dataset,kind,section,chapter,job,tick,score,saved_at,version,fingerprint,checksum,snapshot)
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+                params![slot as i64,dataset.to_string(),m.kind.key(),m.section,m.chapter,m.job,m.tick,m.score,m.saved_at,m.version,
+                    m.fingerprint,blake2s_simd::blake2s(&cp.bytes).as_bytes(),cp.bytes]).map_err(message)?;
+            Ok(())
+        })?;
+        self.career=career;
+        Ok(())
+    }
+
+    pub fn reset_player(&mut self,slot:usize)->Result<()>{
+        let mut career=self.career.clone();
+        career.players[slot]=crate::career::Player::new(slot);
+        self.store.as_mut().ok_or_else(||self.error.clone())?.edit(&career,|db|{
+            db.execute("DELETE FROM checkpoints WHERE slot=?1",[slot as i64]).map_err(message)?;
+            Ok(())
+        })?;
+        self.career=career;
+        Ok(())
+    }
+
     pub fn commit(&mut self) {
         if let Some(store) = &mut self.store {
             self.error = match store.commit(&self.career) {
@@ -279,10 +339,15 @@ pub(crate) fn platform_store() -> Result<SaveStore> {
 }
 
 #[cfg(target_arch = "wasm32")]
-mod browser {
+pub(crate) mod browser {
     use wasm_bindgen::prelude::*;
     #[wasm_bindgen]
     extern "C" {
+        #[wasm_bindgen(js_namespace = window,js_name = gfaCareerTicket)]
+        pub fn ticket()->u32;
+        #[wasm_bindgen(js_namespace = window,js_name = gfaCareerStatus)]
+        pub fn status(ticket:u32)->i32;
+        #[wasm_bindgen(js_namespace=window,js_name=gfaRetryCareer)] pub fn retry();
         #[wasm_bindgen(catch, js_namespace = window, js_name = gfaReadCareer)]
         pub fn read() -> Result<Option<Vec<u8>>, JsValue>;
         #[wasm_bindgen(catch, js_namespace = window, js_name = gfaWriteCareer)]

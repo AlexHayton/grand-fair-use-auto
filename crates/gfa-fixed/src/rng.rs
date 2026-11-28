@@ -19,6 +19,7 @@ pub const TRAIN_SEED: u32 = 0x5eed;
 
 /// `seed = seed * 1664525 + 1013904223` (Numerical Recipes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct NrLcg {
     pub seed: u32,
 }

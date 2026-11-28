@@ -68,6 +68,8 @@ pub enum Action {
     PreviousWeapon,
     NextWeapon,
     Map,
+    Quicksave,
+    Quickload,
     RadioNext,
     Pause,
     RepeatPager,
@@ -170,7 +172,7 @@ impl Action {
     ];
 
     /// Every rebindable action.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 24] = [
         Self::Forward,
         Self::Back,
         Self::Left,
@@ -183,6 +185,8 @@ impl Action {
         Self::PreviousWeapon,
         Self::NextWeapon,
         Self::Map,
+        Self::Quicksave,
+        Self::Quickload,
         Self::RadioNext,
         Self::Pause,
         Self::RepeatPager,
@@ -207,7 +211,7 @@ impl Action {
             | Self::PreviousWeapon
             | Self::NextWeapon => ActionGroup::Combat,
             Self::Map
-            | Self::RadioNext
+            | Self::Quicksave | Self::Quickload | Self::RadioNext
             | Self::Pause
             | Self::RepeatPager
             | Self::ShowArea
@@ -233,6 +237,8 @@ impl Action {
             Self::PreviousWeapon => ("Previous weapon", Buttons::WEAPON_PREV, &[KeyZ]),
             Self::NextWeapon => ("Next weapon", Buttons::WEAPON_NEXT, &[KeyX]),
             Self::Map => ("City map", Buttons::NONE, &[KeyM]),
+            Self::Quicksave => ("Quicksave", Buttons::NONE, &[F2]),
+            Self::Quickload => ("Quickload", Buttons::NONE, &[F3]),
             Self::RadioNext => ("Next radio station", Buttons::NONE, &[F5]),
             Self::Pause => ("Quick pause", Buttons::NONE, &[F6]),
             Self::RepeatPager => ("Repeat pager", Buttons::NONE, &[F7]),
@@ -426,6 +432,10 @@ impl Controls {
     /// Release any held keys and active mouse drag (e.g. when opening the pause menu).
     pub fn clear_held(&mut self) {
         self.held.clear();
+        self.queued = Buttons::NONE;
+        self.map_toggle = false;
+        self.radio_next = false;
+        let _ = self.take_hud_keys();
         self.touched = Buttons::NONE;
         self.dragging = false;
         self.last_cursor = None;

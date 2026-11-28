@@ -21,6 +21,7 @@ use gfa_fixed::trig::{ONE_Q14, cos16, sin16};
 
 /// Half-extents of the view, in blocks, around its centre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct SimView {
     pub half_w: i32,
     pub half_h: i32,
@@ -89,6 +90,7 @@ const fn ground_zoom(lens: i32, plane: i32) -> i32 {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct ZoomSetting {
     value: i32,
     speed: i32,
@@ -121,6 +123,7 @@ impl ZoomSetting {
 /// The view widens with the car's speed and leads toward its bonnet.
 /// AmiGTA1's oracle view stays centred at a fixed scale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct SimCamera {
     /// Offset of the view's centre from the player, 16.16 px.
     pub lead: (i64, i64),

@@ -39,6 +39,7 @@ pub const BUST_TICKS: i32 = 150;
 
 /// Full-screen card state after arrest or death.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Card {
     #[default]
     None,
@@ -48,6 +49,7 @@ pub enum Card {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct SprayShop {
     pub line: i32,
     pub bx: i32,
@@ -57,6 +59,7 @@ pub struct SprayShop {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct BombShop {
     pub line: i32,
     pub bx: i32,
@@ -88,6 +91,7 @@ pub const KNOCKED_TICKS: i32 = 100;
 pub const BOMB4_DAMAGE: i32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct CarBomb {
     pub serial: u64,
     pub kind: i32,
@@ -96,6 +100,7 @@ pub struct CarBomb {
 
 /// Where the player starts: a block, and optionally a heading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Start {
     pub bx: i32,
     pub by: i32,
@@ -134,6 +139,7 @@ pub struct LogLine {
 
 /// Walking to a car's door and getting in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Entering {
     pub car: Parked,
     /// Where he walks to, and where he walked from (with his heading).
@@ -159,6 +165,7 @@ pub struct Entering {
 
 /// Sliding under a tall vehicle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Slide {
     pub steps: i32,
     /// True once his body has overlapped the vehicle beneath which he slides.
@@ -177,6 +184,7 @@ impl SimHash for Slide {
 /// still car, and he stays up (the frame advances to the fourth and holds);
 /// clear, and he lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Vault {
     pub head: i32,
     pub step: i32,
@@ -207,6 +215,7 @@ impl SimHash for Vault {
 /// Getting in from the far side: he runs at the near flank (that is
 /// `Entering::door` meanwhile), goes over the roof, then walks to the door.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Over {
     /// The real door.
     pub door: (i64, i64),
@@ -218,6 +227,7 @@ pub struct Over {
 
 /// Getting out; the car keeps rolling, with nobody at the controls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Exiting {
     /// The car's heading when he opened the door.
     pub face: i32,
@@ -243,6 +253,7 @@ pub struct ShownCar {
 
 /// What the player is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Doing {
     OnFoot,
     Entering(Entering),
@@ -314,6 +325,10 @@ pub struct World {
     pub card: Card,
     pub foot_arrest: i32,
     pub game_over: bool,
+    /// Notification consumed by the app after this successful mission tick.
+    pub completed_job: Option<i32>,
+    /// The terminal END result in this chapter (1 passed).
+    pub chapter_result: Option<i32>,
     pub live_city: bool,
     pub sprays: Vec<SprayShop>,
     pub bombshops: Vec<BombShop>,
@@ -338,6 +353,39 @@ pub struct World {
     /// Transient one-shot HUD events for the HUD layer (not in `World::hash`).
     hud: Vec<crate::hud::HudEvent>,
 }
+
+// The order here is the v1 simulation wire format. Decode only into a fresh
+// level so its static assets, spawn tables and transient audio stay local.
+macro_rules! checkpoint_fields {
+    ($($field:ident),+ $(,)?) => {
+        impl World {
+            pub fn checkpoint(&self) -> bincode::Result<Vec<u8>> {
+                use bincode::Options;
+                let mut bytes = Vec::new();
+                bincode::options().serialize_into(&mut bytes, &self.map.edits())?;
+                $(bincode::options().serialize_into(&mut bytes, &self.$field)?;)+
+                Ok(bytes)
+            }
+            pub fn restore_checkpoint(&mut self, mut input: &[u8]) -> bincode::Result<()> {
+                use bincode::Options;
+                let codec = bincode::options().with_limit(32 << 20);
+                let edits = codec.deserialize_from(&mut input)?;
+                self.map.apply_edits(edits);
+                $(self.$field = codec.deserialize_from(&mut input)?;)+
+                if !input.is_empty() || self.traffic.n > self.traffic.cars.len()
+                    || self.arms.weapon >= self.arms.ammo.len() {
+                    return Err(bincode::ErrorKind::Custom("invalid checkpoint".into()).into());
+                }
+                self.log.clear();
+                self.audio.clear();
+                Ok(())
+            }
+        }
+    }
+}
+checkpoint_fields!(
+    chapter_result, tick, view, camera, player, doing, driven, trains, traffic, peds, health, armour, burning, arms, weapons, cannon, frenzy, weapons_clock, pickups, marks, service, score, lives, jail_free, player_speed, knocked, bust_timer, card, foot_arrest, game_over, live_city, sprays, bombshops, bomb_cost, bombs, shop_half, cops_killed_seen, explode_proc, mission, start, prev, prev_fire, hud
+);
 
 impl World {
     pub fn new(map: SimMap, cars: Vec<CarInfo>, view: SimView, start: Start) -> Self {
@@ -406,6 +454,7 @@ impl World {
             card: Card::None,
             foot_arrest: 0,
             game_over: false,
+            completed_job: None,chapter_result:None,
             live_city: map_cars,
             sprays: Vec::new(),
             bombshops: Vec::new(),

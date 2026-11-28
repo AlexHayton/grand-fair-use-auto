@@ -66,6 +66,7 @@ pub fn kind_name(kind: i32) -> &'static str {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum PickupState {
     #[default]
     Gone = 0,
@@ -85,6 +86,7 @@ impl PickupState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Pickup {
     pub x: i64,
     pub y: i64,
@@ -95,6 +97,7 @@ pub struct Pickup {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct CrateSmash {
     pub x: i64,
     pub y: i64,
@@ -116,8 +119,10 @@ impl CrateSmash {
 }
 
 #[derive(Debug, Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Pickups {
     pub p: Vec<Pickup>,
+    #[serde(with = "serde_big_array::BigArray")]
     pub smashes: [CrateSmash; MAX_SMASHES],
     pub stat_opened: u64,
     pub stat_taken: u64,

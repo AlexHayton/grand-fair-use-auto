@@ -42,7 +42,7 @@ impl Pacer {
 
     /// How far into the next tick wall time is, 0..1: for interpolation.
     pub fn alpha(&self) -> f32 {
-        self.owed as f32 / TICK_US as f32
+        (self.owed as f32 / TICK_US as f32).min(1.0)
     }
 }
 
@@ -306,7 +306,7 @@ impl Game {
     }
 
     /// A running level from a world already made.
-    fn of(world: World) -> Self {
+    pub(crate) fn of(world: World) -> Self {
         let mut car_clock = CarClock::default();
         car_clock.track(&world);
         Game {
@@ -349,7 +349,7 @@ impl Game {
     /// Returns how many ran.
     pub fn advance(&mut self, elapsed_us: u64, input: TickInput) -> u32 {
         let n = self.pacer.ticks(elapsed_us);
-        for _ in 0..n {
+        for i in 0..n {
             self.prev = Snapshot::of(&self.world);
             self.prev_traffic = traffic_poses(&self.world);
             self.prev_peds = ped_poses(&self.world);
@@ -359,6 +359,7 @@ impl Game {
             for line in self.world.drain_log() {
                 log::debug!("[{}] {}", line.tick, line.text);
             }
+            if self.world.completed_job.is_some() || self.world.chapter_result.is_some() { self.pacer.owed += u64::from(n-i-1)*u64::from(TICK_US); return i + 1; }
         }
         n
     }
@@ -586,6 +587,49 @@ mod tests {
         );
         world.put_in_car(0, 12, 8, 128);
         world
+    }
+
+    #[test]
+    fn mission_completion_checkpoint_keeps_the_reward_once() {
+        let section = gfa_formats::mission::parse(b"[1]\nTest, 22, nyc.cmp, 0,\n1 1\n1 1 (12,8,4) TRIGGER 100 4\n-1\n0 DONOWT 0 0 0 0 0\n100 MISSION_END 0 101 101 0 250\n101 DONOWT 0 0 0 0 0\n-1\n").unwrap();
+        let mut world = south_road(saloon());
+        world.load_section(&section[0]);
+        world.start_mission();
+        let idle = TickInput::new(Buttons::NONE);
+        for _ in 0..100 {
+            world.step(idle);
+            if world.completed_job.is_some() {break;}
+        }
+        assert_eq!(world.completed_job.take(),Some(100));
+        assert_eq!(world.score.score,500);
+        let saved = world.checkpoint().unwrap();
+        let mut restored = south_road(saloon());
+        restored.load_section(&section[0]);
+        restored.restore_checkpoint(&saved).unwrap();
+        for _ in 0..150 {
+            world.step(idle);
+            restored.step(idle);
+            assert_eq!(world.hash(),restored.hash());
+            assert!(restored.completed_job.is_none());
+        }
+        assert_eq!(restored.score.score,500);
+    }
+
+    #[test]
+    fn driving_checkpoint_replays_the_same_future_ticks() {
+        let mut live = south_road(saloon());
+        let up = TickInput::new(Buttons::UP);
+        for _ in 0..113 { live.step(up); }
+        let bytes = live.checkpoint().unwrap();
+        let mut loaded = south_road(saloon());
+        loaded.restore_checkpoint(&bytes).unwrap();
+        assert_eq!(live.hash(), loaded.hash());
+        for n in 0..240 {
+            let input = if n % 13 < 5 { TickInput::new(Buttons::LEFT) } else { up };
+            live.step(input);
+            loaded.step(input);
+            assert_eq!(live.hash(), loaded.hash(), "tick {n}");
+        }
     }
 
     /// The driven car's drawn y on every frame of a 60 Hz display, the old

@@ -28,6 +28,7 @@ thread_local! {
     static CANVAS_ID: RefCell<String> = RefCell::new(String::from("gfa-canvas"));
     static FILES: RefCell<Option<MemSource>> = const { RefCell::new(None) };
     static SINK: RefCell<Option<Sink>> = RefCell::new(None);
+    static PAUSE: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
     static TOUCH: RefCell<Option<TouchSink>> = RefCell::new(None);
 }
 
@@ -245,3 +246,8 @@ pub fn show_data_picker() {
         button.click();
     }
 }
+
+
+pub fn set_pause_sink(f:impl Fn()+'static){ PAUSE.with(|s|*s.borrow_mut()=Some(Box::new(f))); }
+#[wasm_bindgen]
+pub fn gfa_pause(){PAUSE.with(|s|{if let Some(f)=s.borrow().as_ref(){f();}});}
