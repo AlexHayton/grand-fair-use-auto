@@ -146,6 +146,27 @@ impl SimCamera {
         lead_rate: (0, 0),
     };
 
+    /// Briefly frame a point one block in the given direction, then let the
+    /// normal on-foot follow ease the view back to the player.
+    pub fn look_towards(&mut self, view: SimView, heading: i32) {
+        if !view.follows {
+            return;
+        }
+        let distance = 32_i64 << FP;
+        let heading = heading << FP;
+        self.lead = (
+            distance * i64::from(sin16(heading)) / i64::from(ONE_Q14),
+            -distance * i64::from(cos16(heading)) / i64::from(ONE_Q14),
+        );
+        self.lead_rate = (0, 0);
+    }
+
+    /// Hold the view on a fixed point while following a moving car.
+    pub fn lock_centre(&mut self, car: (i64, i64), target: (i64, i64)) {
+        self.lead = (target.0 - car.0, target.1 - car.1);
+        self.lead_rate = (0, 0);
+    }
+
     /// One DOS frame (7/15 of the 50 Hz ticks). The car supplies its speed
     /// in 16.16 px per physics step and heading in 16.16 of 256 steps.
     pub fn follow(&mut self, view: SimView, car: Option<(i64, i32)>) {

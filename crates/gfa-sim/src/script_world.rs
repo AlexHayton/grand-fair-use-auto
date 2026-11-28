@@ -463,8 +463,11 @@ impl ScriptWorld for World {
         p.x = x << 15;
         p.y = y << 15;
         p.layer = layer;
-        // Its turns run counter-clockwise; gfa-sim's angle clockwise.
-        p.angle = (-turn >> 2) & 255;
+        // Its turns run counter-clockwise; gfa-sim's angle clockwise. The
+        // script points at the door, so turn around to face away on exit.
+        let door_heading = (-turn >> 2) & 255;
+        p.angle = (door_heading + 128) & 255;
+        self.camera.look_towards(self.view, door_heading);
         self.player = p;
         self.doing = crate::world::Doing::OnFoot;
         self.say(format!(
