@@ -129,6 +129,12 @@ pub fn gfa_touch(button: &str, down: bool) {
     });
 }
 
+/// Version of the cached file set expected by [`is_play_file`].
+#[wasm_bindgen]
+pub fn gfa_cache_version() -> u32 {
+    gfa_assets::PLAY_FILES_VERSION
+}
+
 /// For a file in a chosen folder, its game path if the menu or a level needs
 /// it: `"Games/GTA/GTADATA/NYC.CMP"` is `"GTADATA/NYC.CMP"`.
 #[wasm_bindgen]

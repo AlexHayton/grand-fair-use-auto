@@ -109,6 +109,7 @@
         <div class="row">
           <button id="folder-button" class="link" type="button">Unpacked it already? Select the folder instead</button>
           <input id="folder" type="file" webkitdirectory multiple hidden />
+          <button id="continue-stale" class="link" type="button" hidden>Continue with saved files anyway</button>
           <button id="forget" class="link" type="button" hidden>Forget saved files</button>
         </div>
         <progress id="progress" hidden></progress>
@@ -148,10 +149,11 @@
       // - an IndexedDB cache of those files, so the next visit starts at once;
       // - on touch screens, buttons along the bottom for the keys (gfa_touch).
 
-      const DB = "gfa", STORE = "files";
+      const DB = "gfa", STORE = "files", CACHE_VERSION_KEY = "gfa-cache-version";
       const $ = (id) => document.getElementById(id);
       const panel = $("data-panel"), status = $("status"), bar = $("progress");
-      const forget = $("forget"), dataButton = $("data-button"), touchPad = $("touch");
+      const forget = $("forget"), continueStale = $("continue-stale");
+      const dataButton = $("data-button"), touchPad = $("touch");
 
       let wasm = null;
       $("pause-game").onclick = () => wasm?.gfa_pause();
@@ -189,10 +191,19 @@
               s.clear();
               for (const e of entries) s.put(e);
             });
-          } catch (e) { console.warn("could not save the game files", e); }
+            return true;
+          } catch (e) { console.warn("could not save the game files", e); return false; }
         },
         async clear() {
           try { await tx(await openDb(), "readwrite", (s) => s.clear()); } catch (e) {}
+          try { localStorage.removeItem(CACHE_VERSION_KEY); } catch (e) {}
+        },
+        version() {
+          try { return Number(localStorage.getItem(CACHE_VERSION_KEY)) || 0; }
+          catch (e) { return 0; }
+        },
+        setVersion(v) {
+          try { localStorage.setItem(CACHE_VERSION_KEY, String(v)); } catch (e) {}
         },
       };
 
@@ -289,8 +300,10 @@
         if (!entries.some(({ path }) => /^GTADATA\/(UK\/)?MISS(ION|UKE?)\.INI$/i.test(path))) {
           throw new Error("No game mission file found in the selected files.");
         }
+        continueStale.hidden = true;
         status.textContent = "Saving them in this browser…";
-        await cache.replace(entries);
+        const saved = await cache.replace(entries);
+        if (saved) cache.setVersion((await wasmReady).gfa_cache_version());
         status.textContent = "";
         await loadEntries(entries);
       }
@@ -366,6 +379,7 @@
       forget.addEventListener("click", async () => {
         await cache.clear();
         forget.hidden = true;
+        continueStale.hidden = true;
         status.textContent = "Saved files forgotten.";
       });
 
@@ -446,12 +460,25 @@
 
       (async () => {
         const saved = await cache.all();
-        if (saved.length) {
-          status.textContent = "Loading your saved game files…";
-          forget.hidden = false;
-          await loadEntries(saved);
-          status.textContent = "";
+        if (!saved.length) return;
+        forget.hidden = false;
+        const w = await wasmReady;
+        if (cache.version() !== w.gfa_cache_version()) {
+          status.textContent =
+            "This update needs additional files (menu art and audio) from your game archive. " +
+            "Select your archive or folder again to refresh the cache — your career saves are kept.";
+          continueStale.hidden = false;
+          continueStale.onclick = async () => {
+            continueStale.hidden = true;
+            status.textContent = "Loading your saved game files…";
+            await loadEntries(saved);
+            status.textContent = "";
+          };
+          return;
         }
+        status.textContent = "Loading your saved game files…";
+        await loadEntries(saved);
+        status.textContent = "";
       })();
 
       // For tests and tools: load files without the picker.

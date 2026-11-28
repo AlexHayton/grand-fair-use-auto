@@ -58,6 +58,13 @@ pub(crate) fn components(path: &str) -> impl Iterator<Item = &str> {
 /// The extensions of the files a level is built from.
 const PLAY_EXTENSIONS: [&str; 6] = ["cmp", "g24", "gry", "ini", "fxt", "fon"];
 
+/// Version of the file set accepted by [`is_play_file`].
+///
+/// Bump this whenever [`is_play_file`] expands to include new files so the web
+/// build knows an older IndexedDB cache is incomplete and asks the player to
+/// re-select their archive or folder.
+pub const PLAY_FILES_VERSION: u32 = 2;
+
 /// Whether the engine reads `game_path` to start the menu or a level: the
 /// maps, styles, mission scripts, texts, fonts and front-end art/audio under
 /// `GTADATA/`, plus the front-end music under `MUSIC/GTA/`. The browser copies
