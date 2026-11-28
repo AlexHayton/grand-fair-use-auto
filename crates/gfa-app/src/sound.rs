@@ -38,7 +38,6 @@ pub struct SoundState {
     yell_cool: i32,
     scream_turn: u8,
     scream_cool: i32,
-    brief_last: Option<usize>,
 }
 
 impl SoundState {
@@ -341,24 +340,23 @@ pub fn tick(
     state.was_driving = driving;
 }
 
-/// Drive `MISBRIEF` chatter clips while a spoken mission brief (`Phone`,
-/// `Talk`, or `Mobile`) is on screen.
-pub fn tick_brief(audio: &mut Audio, state: &mut SoundState, active: bool, paused: bool) {
+/// Drive GTA8.EXE's mission-brief chatter (`0xe4d20`) for spoken briefs
+/// (`Phone`, `Talk`, or `Mobile`).
+pub fn tick_brief(
+    audio: &mut Audio,
+    state: &mut SoundState,
+    chatter_len: Option<usize>,
+    active: bool,
+    paused: bool,
+) {
     if paused || !active {
-        if !active {
-            state.brief_last = None;
-        }
         audio.stop_brief();
         return;
     }
-    let count = audio.brief_sample_count();
-    if count > 0 && !audio.is_brief_playing() {
-        let mut idx = (state.voice_rand() as usize) % count;
-        if count > 1 && state.brief_last == Some(idx) {
-            idx = (idx + 1) % count;
-        }
-        state.brief_last = Some(idx);
-        audio.play_brief(idx, 0.9);
+    if let Some(len) = chatter_len {
+        let r1 = state.voice_rand() as usize;
+        let r2 = state.voice_rand() as usize;
+        audio.play_brief_chatter(len, r1, r2);
     }
 }
 

@@ -123,6 +123,8 @@ pub struct HudState {
     brief_kind: BriefKind,
     last_brief_kind: BriefKind,
     brief_ticks: i32,
+    #[serde(skip)]
+    pending_brief_chatter: Option<usize>,
     // Centred big card (transient messages like GOURANGA!, MISSION COMPLETE!)
     big_text: Vec<u8>,
     big_ticks: i32,
@@ -152,6 +154,7 @@ impl HudState {
             brief_kind: BriefKind::Info,
             last_brief_kind: BriefKind::Info,
             brief_ticks: 0,
+            pending_brief_chatter: None,
             big_text: Vec::new(),
             big_ticks: 0,
             // Slightly staggered initial phases so the cop heads shimmer naturally.
@@ -201,8 +204,17 @@ impl HudState {
         self.brief_ticks = (bytes.len() as i32 + 24) * mult;
         self.brief_kind = kind;
         self.last_brief_kind = kind;
+        if kind.is_high_priority() {
+            self.pending_brief_chatter = Some(bytes.len());
+        }
         self.last_brief = bytes.clone();
         self.brief_text = bytes;
+    }
+
+    /// Consume the byte length of a newly-shown spoken mission brief (`Phone`,
+    /// `Talk`, or `Mobile`) so the audio layer can trigger `0xe4d20` chatter.
+    pub fn take_brief_chatter(&mut self) -> Option<usize> {
+        self.pending_brief_chatter.take()
     }
 
     /// Whether a spoken mission brief (`Phone`, `Talk`, or `Mobile`) is

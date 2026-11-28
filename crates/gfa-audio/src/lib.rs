@@ -13,15 +13,14 @@ pub mod sfx;
 mod web_music;
 
 use std::io::Cursor;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gfa_assets::{AssetSource, Dataset};
 #[cfg(not(target_arch = "wasm32"))]
 use kira::sound::FromFileError;
 use kira::sound::PlaybackState;
-#[cfg(target_arch = "wasm32")]
-use kira::sound::static_sound::StaticSoundData;
-use kira::sound::static_sound::StaticSoundHandle;
+use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle, StaticSoundSettings};
 #[cfg(not(target_arch = "wasm32"))]
 use kira::sound::streaming::{StreamingSoundData, StreamingSoundHandle};
 use kira::track::{TrackBuilder, TrackHandle};
@@ -211,7 +210,6 @@ pub struct Audio {
     frontend_bank: Option<SfxBank>,
     level_bank: Option<SfxBank>,
     voice_bank: Option<SfxBank>,
-    brief_bank: Option<SfxBank>,
     pub radio: Radio,
     /// Music queued before the web AudioContext was unlocked by a user gesture.
     pending_music: Option<(Vec<u8>, bool, f64)>,
@@ -237,7 +235,6 @@ impl Audio {
             frontend_bank: None,
             level_bank: None,
             voice_bank: None,
-            brief_bank: None,
             radio: Radio::new(),
             pending_music: None,
         };
@@ -257,7 +254,6 @@ impl Audio {
             frontend_bank: None,
             level_bank: None,
             voice_bank: None,
-            brief_bank: None,
             radio: Radio::new(),
             pending_music: None,
         }
@@ -361,11 +357,6 @@ impl Audio {
             .inspect(|b| log::info!("loaded {voice_path}: {} lines", b.len()))
             .inspect_err(|e| log::warn!("voice bank unavailable ({voice_path}): {e}"))
             .ok();
-        let brief_path = format!("{base}/AUDIO/MISBRIEF");
-        self.brief_bank = SfxBank::load(src, &brief_path)
-            .inspect(|b| log::info!("loaded {brief_path}: {} clips", b.len()))
-            .inspect_err(|e| log::warn!("brief bank unavailable ({brief_path}): {e}"))
-            .ok();
         self.radio.music_mode = music_mode.min(1);
         self.radio.load(src, dataset);
     }
@@ -452,23 +443,12 @@ impl Audio {
         }
     }
 
-    /// Number of clips loaded from `MISBRIEF`.
-    pub fn brief_sample_count(&self) -> usize {
-        self.brief_bank.as_ref().map_or(0, SfxBank::len)
-    }
-
-    /// Whether a `MISBRIEF` chatter clip is currently playing.
-    pub fn is_brief_playing(&self) -> bool {
-        self.backend.as_ref().is_some_and(|b| {
-            b.brief_handle
-                .as_ref()
-                .is_some_and(|h| h.state() == PlaybackState::Playing)
-        })
-    }
-
-    /// Play a `MISBRIEF` chatter clip (interrupting any previous brief clip).
-    pub fn play_brief(&mut self, index: usize, gain: f32) {
-        if self.silent || gain <= 0.01 {
+    /// Play GTA8.EXE's mission-brief chatter (`0xe4d20`): a contiguous slice of
+    /// `LEVEL00x` samples `(0x4f + r1 % 15)..(0x6d + r2 % 15)` played back at
+    /// 16000 Hz, trimmed to 1/3 (`text_len < 40`), 2/3 (`40..90`), or full
+    /// length (`>= 90`), at AIL volume `60 / 127`.
+    pub fn play_brief_chatter(&mut self, text_len: usize, r1: usize, r2: usize) {
+        if self.silent {
             return;
         }
         let Some(backend) = self.backend.as_mut() else {
@@ -477,17 +457,42 @@ impl Audio {
         if let Some(mut h) = backend.brief_handle.take() {
             h.stop(LOOP_STOP_TWEEN);
         }
-        let Some(base) = self.brief_bank.as_ref().and_then(|b| b.get(index)) else {
+        let Some(bank) = self.level_bank.as_ref() else {
             return;
         };
-        let data = base.volume(gain_db(gain));
+        let start = 0x4f + (r1 % 15);
+        let end = 0x6d + (r2 % 15);
+        let mut frames = Vec::new();
+        for idx in start..end {
+            if let Some(s) = bank.get(idx) {
+                frames.extend_from_slice(&s.frames);
+            }
+        }
+        if frames.is_empty() {
+            return;
+        }
+        let third = frames.len() / 3;
+        let len = if text_len < 40 {
+            third
+        } else if text_len < 90 {
+            third * 2
+        } else {
+            frames.len()
+        };
+        frames.truncate(len.max(1));
+        let data = StaticSoundData {
+            sample_rate: 16_000,
+            frames: Arc::from(frames),
+            settings: StaticSoundSettings::default().volume(gain_db(60.0 / 127.0)),
+            slice: None,
+        };
         match backend.sfx.play(data) {
             Ok(h) => backend.brief_handle = Some(h),
-            Err(e) => log::debug!("could not play brief clip {index}: {e}"),
+            Err(e) => log::debug!("could not play brief chatter: {e}"),
         }
     }
 
-    /// Stop any playing `MISBRIEF` chatter clip.
+    /// Stop any playing mission-brief chatter.
     pub fn stop_brief(&mut self) {
         if let Some(backend) = self.backend.as_mut()
             && let Some(mut h) = backend.brief_handle.take()

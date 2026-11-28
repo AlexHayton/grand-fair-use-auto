@@ -670,7 +670,7 @@ impl App {
                     self.status.clone_from(&save.error);
                 }
             }
-            let brief_speaking =
+            let (brief_chatter, brief_speaking) =
                 if let (Some(hud), Some(scene)) = (self.hud.as_mut(), self.scene.as_ref()) {
                     if rep_pager {
                         hud.repeat_pager();
@@ -682,9 +682,9 @@ impl App {
                         hud.repeat_brief();
                     }
                     hud.tick(&mut g.world, &scene.hud_renderer, ticks);
-                    hud.is_voice_brief_active()
+                    (hud.take_brief_chatter(), hud.is_voice_brief_active())
                 } else {
-                    false
+                    (None, false)
                 };
             sound::tick(
                 &mut self.audio,
@@ -698,6 +698,7 @@ impl App {
             sound::tick_brief(
                 &mut self.audio,
                 &mut self.sound_state,
+                brief_chatter,
                 brief_speaking,
                 effective_paused,
             );

@@ -362,10 +362,11 @@ impl Menu {
                     }
                 }
                 c.icon("KEY", frame, 114., 198. + 40. * self.reset_row as f32);
-                if confirm && self.reset_row == 1 {
-                    if let Err(e) = self.save.reset_player(self.player) {
-                        self.error = e;
-                    }
+                if confirm
+                    && self.reset_row == 1
+                    && let Err(e) = self.save.reset_player(self.player)
+                {
+                    self.error = e;
                 }
                 if confirm {
                     self.sounds.push(MenuSfx::Confirm);
