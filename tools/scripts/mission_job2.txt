@@ -1,0 +1,45 @@
+# Liberty City's second job's call, picked up (docs/MISSION_VM.md: ANSWER,
+# and the pager, as AmiGTA1 shows it).
+#
+# He plays the first job as mission_job1.txt does, and the arrow points at
+# phone 72. 200 frames on, 205 P_BRIEF_TIMED puts 1500 ("Time left...") on
+# the pager with 18 seconds, and 210 ANSWER rings phone 72 for him: a ring
+# every 51 frames, ten in all. He walks there while it rings and picks it
+# up:
+# - 211 CANCEL_BRIEFING takes the pager down, 212 POWERUP_ON puts out crate
+#   531 (a kill frenzy), and 230 SPEECH_BRIEF shows 1005.
+# - The job then waits at 274 PED_ON, which is not ported yet.
+#
+# section: 1
+# mission: on
+# expect: mission: brief 1004 (speech)
+# expect: mission: arrow at 72
+# expect: mission: pager 1500, 18 seconds
+# expect: mission: phone 72 rings for him
+# expect: player: goto (109,121)
+# expect: mission: phone 72 answered
+# expect: mission: the pager is taken down
+# expect: pickups: loose 91 at (79,209) - kind 14 (kill frenzy), 20
+# expect: mission: brief 1005 (speech)
+# expect: 274 PED_ON waits
+# reject: rang out
+# reject: P_BRIEF_TIMED waits
+# reject: 210 ANSWER waits
+# reject: CANCEL_BRIEFING waits
+# reject: POWERUP_ON waits
+# reject: SPEECH_BRIEF waits
+# reject: no free slot
+wait 400
+goto 122 136
+wait 240
+goto 167 96
+enter
+wait 400
+goto 117 104 192
+run 30 1 0 0 0
+wait 300
+run 40 1 0 0 0
+wait 400
+wait 100
+goto 109 121
+wait 400

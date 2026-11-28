@@ -7,9 +7,8 @@ wasm-check = "check --target wasm32-unknown-unknown --workspace --exclude gfa-na
 # Tests against your own game data (GFA_DATA or gfa.local.toml, see README):
 # formats, every level walkable, every script in tools/scripts/, the
 # holecheck, the player and cars drawn.
-data-test = "test --workspace -- --ignored --nocapture --skip oracle_ --skip wasm_"
-# The game data plus the AmiGTA1 oracle (a ../AmiGTA1 checkout and clang)
-# and the native-vs-wasm check (Node and wasm-bindgen).
-oracle-test = "test --workspace -- --ignored --nocapture oracle_ wasm_"
+data-test = "test --workspace -- --ignored --nocapture --skip wasm_"
+# Native-vs-wasm determinism check (Node and wasm-bindgen).
+wasm-test = "test --workspace -- --ignored --nocapture wasm_"
 # Everything.
 test-all = "test --workspace -- --include-ignored --nocapture"

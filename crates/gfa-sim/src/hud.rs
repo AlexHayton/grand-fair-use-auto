@@ -64,8 +64,11 @@ impl HudText {
 /// A one-shot HUD display event emitted by the simulation during a tick.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HudEvent {
-    /// Scroll a message across the top-left pager window.
+    /// Scroll a message across the top-left pager window, with a countdown
+    /// in seconds beside it while `secs` has some left.
     Pager { text: HudText, secs: Option<i32> },
+    /// Take the pager down (`CANCEL_BRIEFING`).
+    PagerOff,
     /// Show a wrapped brief along the bottom edge with its icon.
     Brief { kind: BriefKind, text: HudText },
     /// Show a centred big multi-line card (e.g. GOURANGA!, MISSION COMPLETE!).

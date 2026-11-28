@@ -8,7 +8,6 @@
 # holding UP, he runs in a second time and drowns again. Then he backs away
 # north, from the water.
 #
-# oracle: walk
 # section: 1
 # expect: player: in the water at (161,16)
 # expect: player: wasted - drowned

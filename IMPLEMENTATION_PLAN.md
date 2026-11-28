@@ -933,6 +933,14 @@ Each entry: date, decision, why.
 
 ## Progress log
 
+- **2026-11-28. M7: the second job's call; the pager and the big card from AmiGTA1.**
+  - **The way of working:** commands that only show text are now ported from AmiGTA1 without reading GTA8.EXE first, marked so in `docs/MISSION_VM.md`, to be checked against the original by a DOS run once a probe can reach them. The code is still read where play depends on exact timing or state.
+  - **Read in GTA8.EXE** (`docs/MISSION_VM.md`, "Phones" and "Processes"): `ANSWER` (0x7b810), and the process's second counter it rings by, which carries over from command to command and from one process to the next in the slot.
+  - **Ported:** `ANSWER`, with `Proc::x2`; and from AmiGTA1, `P_BRIEF`, `P_BRIEF_TIMED`, `MESSAGE_BRIEF` and `CANCEL_BRIEFING`, which reach gfa-app's pager and big card through the world's HUD events (a new `HudEvent::PagerOff`). Commands run: 24 of 129, 48.1% of the lines (from 43.2%).
+  - **Checked:** `tools/scripts/mission_job2.txt` (17 checks) picks up phone 72 after the first job: the pager goes, crate 531 comes out and brief 1005 shows. `mission_job2_missed.txt` (16 checks) lets it ring out after ten rings: "MISSION FAILED!", brief 1008, and `RESET` puts the phones back.
+  - **Ours:** gfa-app keeps the pager up while a countdown has seconds left; AmiGTA1's goes once its text has scrolled past.
+  - **Next:** the second job's people (`PED_ON`, `ARROWPED`, `PED_BACK`), its bank (`BANK_ALARM_ON`, `BANK_ROBBERY`, `BANK_ALARM_OFF`), `IS_PED_ARRESTED`, and the section's `PARKED` cars.
+
 - **2026-11-28. M7: the garage doors and `PARK`; Liberty City's first job plays through.**
   - **Read in GTA8.EXE** (`docs/MISSION_VM.md`, "Doors" and "Cars"): the `DOOR` loader and record, what a door does to the map in each facing, the block animation (8 frames of 15 game frames, stepped before the script), the scan's door pass and doorway test, `DOOR_ON`, `DOOR_OFF`, `CLOSE_DOOR`, `RESET`'s door clean-up, `PARK`'s three states and the event that takes the parked car away, and `SPEECH_BRIEF`.
   - **Ported:**

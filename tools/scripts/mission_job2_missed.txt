@@ -1,0 +1,41 @@
+# Liberty City's second job's call, missed (docs/MISSION_VM.md: ANSWER,
+# and the big card, as AmiGTA1 shows it).
+#
+# He plays the first job as mission_job1.txt does, then stays by the garage
+# while 210 ANSWER rings phone 72 for him. Its tenth ring, 459 frames after
+# the first, is the last: it takes p3, 420.
+# - 420 ARROW_OFF, 422 MESSAGE_BRIEF puts 2501 ("MISSION FAILED!") on the big
+#   card, and 427 MOBILE_BRIEF shows 1008.
+# - 475 RESET and the ENABLEs at 11000 put the phones back, and 482
+#   MOBILE_BRIEF 1440 and 483 ARROW send him back to the start.
+#
+# section: 1
+# mission: on
+# expect: mission: brief 1004 (speech)
+# expect: mission: pager 1500, 18 seconds
+# expect: mission: phone 72 rings for him
+# expect: mission: phone 72 rang out
+# expect: mission: message 2501
+# expect: mission: brief 1008 (mobile)
+# expect: mission: RESET
+# expect: mission: brief 1440 (mobile)
+# expect: mission: arrow at 137
+# reject: phone 72 answered
+# reject: the pager is taken down
+# reject: brief 1005
+# reject: 210 ANSWER waits
+# reject: MESSAGE_BRIEF waits
+# reject: MOBILE_BRIEF waits
+# reject: no free slot
+wait 400
+goto 122 136
+wait 240
+goto 167 96
+enter
+wait 400
+goto 117 104 192
+run 30 1 0 0 0
+wait 300
+run 40 1 0 0 0
+wait 400
+wait 1100

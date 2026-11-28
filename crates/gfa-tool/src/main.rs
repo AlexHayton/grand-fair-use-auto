@@ -150,28 +150,24 @@ enum Command {
         /// Mission section to load; overrides the script's `# section:`.
         #[arg(long)]
         section: Option<u32>,
-        /// Ticks to run (50 a second); defaults to the script's length.
+        /// Ticks to run (46.667 a second, 140/3 Hz); defaults to the script's length.
         #[arg(long)]
         ticks: Option<u32>,
         /// Print the state hash every K ticks.
         #[arg(long)]
         hash_every: Option<u32>,
-        /// Print the player's state every tick (the oracle's trace format).
+        /// Print the player's state every tick.
         #[arg(long)]
         trace: bool,
-        /// Print every train's state every tick (traintrace's format).
+        /// Print every train's state every tick.
         #[arg(long)]
         trace_trains: bool,
-        /// Print every car in the fleet every tick (traffictrace's format).
+        /// Print every car in the fleet every tick.
         #[arg(long)]
         trace_traffic: bool,
-        /// Print every living ped every tick (the oracle harnesses' `p` lines).
+        /// Print every living ped every tick.
         #[arg(long)]
         trace_peds: bool,
-        /// Run as AmiGTA1's harnesses do, to compare with the oracle: its
-        /// view size, and no parked cars from the map.
-        #[arg(long)]
-        oracle: bool,
         /// Write a PNG for each `dump`/`film` tick: PREFIX000.png, …
         #[arg(long)]
         out: Option<PathBuf>,
@@ -336,7 +332,6 @@ fn main() -> Result<()> {
             trace_trains,
             trace_traffic,
             trace_peds,
-            oracle,
             out,
             record,
         } => run::run(
@@ -351,7 +346,6 @@ fn main() -> Result<()> {
                 trace_trains,
                 trace_traffic,
                 trace_peds,
-                oracle,
                 out,
                 record,
             },

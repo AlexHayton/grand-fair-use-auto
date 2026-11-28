@@ -15,9 +15,9 @@
 start 62 60
 park 0 -20 0 128
 enter
-wait 100
-run 150 1 0 0 0
-run 120 0 1 0 0
-wait 60
+wait 93
+run 140 1 0 0 0
+run 112 0 1 0 0
+wait 56
 enter
-wait 60
+wait 56

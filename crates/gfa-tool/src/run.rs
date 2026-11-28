@@ -28,7 +28,6 @@ pub struct RunArgs {
     pub trace_trains: bool,
     pub trace_traffic: bool,
     pub trace_peds: bool,
-    pub oracle: bool,
     pub out: Option<PathBuf>,
     pub record: Option<PathBuf>,
 }
@@ -55,11 +54,6 @@ pub fn run(src: &dyn AssetSource, args: RunArgs) -> Result<()> {
         )?),
         None => None,
     };
-    let view = if args.oracle {
-        SimView::AMIGTA1
-    } else {
-        SimView::GAME
-    };
     let gta = files.dataset == Dataset::Gta;
     let cars = level.style.cars.clone();
     let mut world = replay::level_world(
@@ -67,9 +61,9 @@ pub fn run(src: &dyn AssetSource, args: RunArgs) -> Result<()> {
         cars,
         &files.mission,
         gta,
-        view,
+        SimView::GAME,
         script.start,
-        !args.oracle,
+        true,
     )
     .map_err(anyhow::Error::msg)?;
     if args.trace {
@@ -168,7 +162,7 @@ pub fn render_world(scene: &mut render::Scene, world: &World) -> Vec<u8> {
     scene.render_with(
         &player_view(world),
         DebugView::Normal,
-        f64::from(world.tick) / 50.0,
+        f64::from(world.tick) / gfa_sim::clock::SIM_HZ_F64,
         &extra,
     )
 }

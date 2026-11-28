@@ -2,7 +2,7 @@
 # on native and wasm32 targets on pushes to main and PRs.
 #
 # Tests that require a copy of the original game data (`cargo data-test`,
-# `cargo oracle-test`) are #[ignore]d by default and are not run in CI.
+# `cargo wasm-test`) are #[ignore]d by default and are not run in CI.
 name: CI
 
 on:

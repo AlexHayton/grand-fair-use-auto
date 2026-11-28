@@ -4,7 +4,7 @@ use bincode::Options as _;
 use gfa_assets::{AssetSource, level::Level};
 use gfa_sim::world::{Card, Doing, World};
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 const MAX_BYTES: usize = 32 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -2,16 +2,16 @@
 //! keyboard, and drawn between ticks.
 //!
 //! The simulation itself never sees the clock (Principle 4): the [`Pacer`]
-//! turns elapsed wall time into a whole number of ticks, and the renderer
-//! interpolates the player between the last two ticks by the leftover
-//! fraction. The player's car is drawn on its own physics clock instead
-//! ([`CarClock`]): it moves on 7 ticks in 15, and drawn between ticks it
-//! would move on one and stand still on the next.
+//! turns elapsed wall time into a whole number of `140/3 Hz` (`46.667 Hz`)
+//! ticks, and the renderer interpolates `46.667 Hz` entities between the last
+//! two ticks by the leftover fraction. Subsystems that step on the `23.333 Hz`
+//! DOS game-frame beat (the player's car and the DOS camera) interpolate
+//! linearly across their exact 2-tick window.
 
 use gfa_assets::Dataset;
 use gfa_assets::level::Level;
 use gfa_render::glam::Vec3;
-use gfa_sim::clock::TICK_US;
+use gfa_sim::clock::{SIM_HZ_F32, TICK_DEN, TICK_NUM_US, is_dos_frame};
 use gfa_sim::input::{InputLog, TickInput};
 use gfa_sim::map::{SimMap, WallTiles};
 use gfa_sim::traffic::roads::{Lamp, Light};
@@ -20,29 +20,36 @@ use gfa_sim::world::{Doing, Start, World};
 
 /// Most ticks run for one frame. A frame that took longer (a stall, a
 /// debugger stop) drops the rest rather than paying it back, which would
-/// make the next frame slower still. AmiGTA1 uses 6.
+/// make the next frame slower still.
 pub const MAX_CATCHUP: u32 = 6;
 
-/// Turns wall time into ticks.
+/// Turns wall time into exact `140/3 Hz` (`46.667 Hz`) ticks with zero drift.
 #[derive(Debug, Default)]
 pub struct Pacer {
-    /// Microseconds owed to the simulation.
+    /// Time owed to the simulation in `1 / TICK_DEN` microsecond units.
+    /// One tick costs `TICK_NUM_US` (`3_000_000`) units (`3_000_000 / 140 µs`).
     owed: u64,
 }
 
 impl Pacer {
     /// Ticks to run after `elapsed_us` more microseconds of wall time.
     pub fn ticks(&mut self, elapsed_us: u64) -> u32 {
-        let tick = u64::from(TICK_US);
-        self.owed = (self.owed + elapsed_us).min(tick * u64::from(MAX_CATCHUP));
-        let n = self.owed / tick;
-        self.owed -= n * tick;
+        let max_owed = TICK_NUM_US * u64::from(MAX_CATCHUP);
+        let add = elapsed_us.saturating_mul(TICK_DEN);
+        self.owed = self.owed.saturating_add(add).min(max_owed);
+        let n = self.owed / TICK_NUM_US;
+        self.owed -= n * TICK_NUM_US;
         n as u32
     }
 
-    /// How far into the next tick wall time is, 0..1: for interpolation.
+    /// Return unused ticks to the accumulator (e.g. on an early break).
+    pub fn refund(&mut self, ticks: u32) {
+        self.owed = self.owed.saturating_add(u64::from(ticks) * TICK_NUM_US);
+    }
+
+    /// How far into the next tick wall time is, `0..1`: for interpolation.
     pub fn alpha(&self) -> f32 {
-        (self.owed as f32 / TICK_US as f32).min(1.0)
+        (self.owed as f32 / TICK_NUM_US as f32).min(1.0)
     }
 }
 
@@ -74,85 +81,29 @@ pub struct Frame {
     pub view: (i32, i32),
 }
 
-/// Ticks between the driven car's physics steps (it steps at 23.3 Hz).
-const STEP_TICKS: f64 = 15.0 / 7.0;
-
-/// The driven car at its last two physics steps, and when the last one
-/// happened, for drawing it on the physics clock: between steps it carries
-/// on at the last step's velocity and turn, so it moves on every frame.
-/// Render only; the simulation never reads it.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-struct CarClock {
-    /// The car's 7/15 accumulator after the last tick; `None` on foot.
-    accum: Option<i32>,
-    /// When the last step happened, in ticks (fractional).
-    at: f64,
-    /// `(x, y, ang16)` at the last step and at the step before it.
-    last: (i64, i64, i64),
-    before: (i64, i64, i64),
-}
-
 /// The short way round from `a` to `b`, in `ang16` units (16.16 of 256).
 fn ang16_turn(a: i64, b: i64) -> i64 {
     let d = (b - a) & 0xFF_FFFF;
     if d > 0x80_0000 { d - 0x100_0000 } else { d }
 }
 
-impl CarClock {
-    /// Call after every tick.
-    fn track(&mut self, world: &World) {
-        let Some(d) = &world.driven else {
-            *self = CarClock::default();
-            return;
-        };
-        let v = &d.veh;
-        let pose = (v.ox, v.oy, v.ang16);
-        let acc = v.phase();
-        let now = f64::from(world.tick);
-        match self.accum {
-            None => {
-                self.at = now;
-                self.last = pose;
-                self.before = pose;
-            }
-            // The accumulator wrapped: a step, `acc / 7` ticks ago.
-            Some(a) if acc != a + 7 => {
-                self.before = self.last;
-                self.last = pose;
-                self.at = now - f64::from(acc) / 7.0;
-            }
-            // Moved between steps (pushed by a car, eased off a wall):
-            // the same velocity from where it is now.
-            Some(_) => {
-                let (dx, dy) = (pose.0 - self.last.0, pose.1 - self.last.1);
-                let da = ang16_turn(self.last.2, pose.2);
-                self.last = pose;
-                self.before = (self.before.0 + dx, self.before.1 + dy, self.before.2 + da);
-            }
-        }
-        self.accum = Some(acc);
-    }
+/// The `23.333 Hz` DOS-frame state (driven car `(ox, oy, ang16)` and camera)
+/// at a DOS frame, for exact 2-tick linear interpolation.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct DosSnapshot {
+    car: Option<(i64, i64, i64)>,
+    camera: SimCamera,
+}
 
-    /// The car at `t` ticks: x and y (16.16), heading (256ths) and the
-    /// velocity per tick (16.16). `None` when there is no car, or the last
-    /// step was a jump no car makes (a teleport).
-    fn at_time(&self, t: f64) -> Option<(f64, f64, f64, f64, f64)> {
-        self.accum?;
-        let (vx, vy) = (self.last.0 - self.before.0, self.last.1 - self.before.1);
-        if vx.abs().max(vy.abs()) > 64 << 16 {
-            return None;
+impl DosSnapshot {
+    fn of(world: &World) -> Self {
+        DosSnapshot {
+            car: world
+                .driven
+                .as_ref()
+                .map(|d| (d.veh.ox, d.veh.oy, d.veh.ang16)),
+            camera: world.camera,
         }
-        let turn = ang16_turn(self.before.2, self.last.2) as f64;
-        // Up to a step either side of the last one: behind it is between
-        // the two steps, ahead of it is where the next one will be.
-        let k = ((t - self.at) / STEP_TICKS).clamp(-1.0, 1.0);
-        Some((
-            self.last.0 as f64 + vx as f64 * k,
-            self.last.1 as f64 + vy as f64 * k,
-            (self.last.2 as f64 + turn * k) / 65536.0,
-            vx as f64 / STEP_TICKS,
-            vy as f64 / STEP_TICKS,
-        ))
     }
 }
 
@@ -190,7 +141,7 @@ fn between(before: ([i32; 3], i32), now: ([i32; 3], i32), alpha: f32) -> Pose {
         pos: b.lerp(n, alpha),
         // The art faces south: draw half a turn round from the heading.
         draw_angle: (angle + 128.0) * std::f32::consts::TAU / 256.0,
-        velocity: (n - b) * gfa_sim::clock::SIM_HZ as f32,
+        velocity: (n - b) * SIM_HZ_F32,
     }
 }
 
@@ -264,8 +215,10 @@ pub struct Game {
     prev_traffic: Vec<(u64, ([i32; 3], i32))>,
     /// The crowd before the last tick, by slot.
     prev_peds: Vec<Option<([i32; 3], i32)>>,
-    /// The player's car on its physics clock.
-    car_clock: CarClock,
+    /// The `23.333 Hz` DOS-frame state before and at the last DOS frame, for
+    /// exact 2-tick interpolation of the driven car and camera.
+    prev_dos: DosSnapshot,
+    now_dos: DosSnapshot,
     /// Every tick's input since the level started.
     pub recording: InputLog,
     /// The city's traffic lights, found once.
@@ -307,8 +260,7 @@ impl Game {
 
     /// A running level from a world already made.
     pub(crate) fn of(world: World) -> Self {
-        let mut car_clock = CarClock::default();
-        car_clock.track(&world);
+        let dos = DosSnapshot::of(&world);
         Game {
             prev: Snapshot::of(&world),
             prev_traffic: traffic_poses(&world),
@@ -316,7 +268,8 @@ impl Game {
             lamps: world.traffic.lamps(&world.map),
             world,
             pacer: Pacer::default(),
-            car_clock,
+            prev_dos: dos,
+            now_dos: dos,
             recording: InputLog::default(),
         }
     }
@@ -355,12 +308,28 @@ impl Game {
             self.prev_peds = ped_poses(&self.world);
             self.recording.record(self.world.tick, input);
             self.world.step(input);
-            self.car_clock.track(&self.world);
+            let cur_dos = DosSnapshot::of(&self.world);
+            if is_dos_frame(self.world.tick) {
+                self.prev_dos = self.now_dos;
+                self.now_dos = cur_dos;
+            } else if let (Some(prev), Some(last), Some(cur)) =
+                (self.prev_dos.car, self.now_dos.car, cur_dos.car)
+            {
+                // Pushed by traffic or eased off a wall on an off-beat tick:
+                // shift both endpoints by the delta so interpolation stays smooth.
+                let (dx, dy) = (cur.0 - last.0, cur.1 - last.1);
+                let da = ang16_turn(last.2, cur.2);
+                self.now_dos.car = Some(cur);
+                self.prev_dos.car = Some((prev.0 + dx, prev.1 + dy, prev.2 + da));
+            } else if cur_dos.car != self.now_dos.car {
+                self.prev_dos.car = cur_dos.car;
+                self.now_dos.car = cur_dos.car;
+            }
             for line in self.world.drain_log() {
                 log::debug!("[{}] {}", line.tick, line.text);
             }
             if self.world.completed_job.is_some() || self.world.chapter_result.is_some() {
-                self.pacer.owed += u64::from(n - i - 1) * u64::from(TICK_US);
+                self.pacer.refund(n - i - 1);
                 return i + 1;
             }
         }
@@ -441,6 +410,9 @@ impl Game {
     /// The player and his car between the last two ticks.
     pub fn frame(&self) -> Frame {
         let alpha = self.pacer.alpha();
+        // Progress through the 2-tick `23.333 Hz` DOS-frame window (`0..1`).
+        let sub_tick = u32::from(!is_dos_frame(self.world.tick));
+        let alpha_dos = (sub_tick as f32 + alpha) * 0.5;
         let now = Snapshot::of(&self.world);
         let player = between(self.prev.player, now.player, alpha);
         let car = now.car.map(|c| {
@@ -452,17 +424,23 @@ impl Game {
                 .as_ref()
                 .map(|d| (d.veh.model, d.veh.remap.unwrap_or(0)));
             let (model, remap) = d.unwrap_or_default();
-            // Height between ticks; place, heading and velocity on the
-            // physics clock, at the time everything else is drawn at.
+            // Height between ticks; place, heading and velocity linearly across
+            // the 2-tick `23.333 Hz` DOS-frame window.
             let mut pose = between(before, c, alpha);
-            let t = f64::from(self.world.tick) - 1.0 + f64::from(alpha);
-            if let Some((x, y, angle, vx, vy)) = self.car_clock.at_time(t) {
-                let at = |v: f64| (v / 65536.0) as f32 * gfa_render::sprites::SIM_SCALE;
-                pose.pos.x = at(x);
-                pose.pos.y = at(y);
-                pose.draw_angle = (angle as f32 + 128.0) * std::f32::consts::TAU / 256.0;
-                let hz = gfa_sim::clock::SIM_HZ as f32;
-                pose.velocity = Vec3::new(at(vx) * hz, at(vy) * hz, 0.0);
+            if let Some(cur) = self.now_dos.car {
+                let prev = self.prev_dos.car.unwrap_or(cur);
+                let (vx, vy) = (cur.0 - prev.0, cur.1 - prev.1);
+                if vx.abs().max(vy.abs()) <= 64 << 16 {
+                    let turn = ang16_turn(prev.2, cur.2) as f64;
+                    let k = f64::from(alpha_dos);
+                    let at = |v: f64| (v / 65536.0) as f32 * gfa_render::sprites::SIM_SCALE;
+                    pose.pos.x = at(prev.0 as f64 + vx as f64 * k);
+                    pose.pos.y = at(prev.1 as f64 + vy as f64 * k);
+                    let angle = (prev.2 as f64 + turn * k) / 65536.0;
+                    pose.draw_angle = (angle as f32 + 128.0) * std::f32::consts::TAU / 256.0;
+                    let dos_hz = SIM_HZ_F32 * 0.5;
+                    pose.velocity = Vec3::new(at(vx as f64) * dos_hz, at(vy as f64) * dos_hz, 0.0);
+                }
             }
             (pose, model, remap)
         });
@@ -474,9 +452,9 @@ impl Game {
             (Doing::Driving, Some((pose, _, _))) => pose,
             _ => player,
         };
-        // The view's lead and zoom between ticks, like everything else.
-        let (was, cam) = (self.prev.camera, now.camera);
-        let lerp = |a: i64, b: i64| a as f32 + (b - a) as f32 * alpha;
+        // The view's lead and zoom step on the DOS frame: interpolate across 2 ticks.
+        let (was, cam) = (self.prev_dos.camera, self.now_dos.camera);
+        let lerp = |a: i64, b: i64| a as f32 + (b - a) as f32 * alpha_dos;
         let lead = Vec3::new(
             lerp(was.lead.0, cam.lead.0) / 65536.0 * gfa_render::sprites::SIM_SCALE,
             lerp(was.lead.1, cam.lead.1) / 65536.0 * gfa_render::sprites::SIM_SCALE,
@@ -644,33 +622,26 @@ mod tests {
     }
 
     /// The driven car's drawn y on every frame of a 60 Hz display, the old
-    /// way (between ticks) and on the physics clock, while it drives south
-    /// down a long straight road at speed.
+    /// way (between ticks) and with 2-tick DOS-frame interpolation, while it
+    /// drives south down a long straight road at speed.
     fn drawn_ys() -> (Vec<f32>, Vec<f32>) {
-        let mut world = south_road(saloon());
-        let mut clock = CarClock::default();
+        let mut game = Game::of(south_road(saloon()));
         let up = TickInput::new(Buttons::UP);
         // Up to speed first.
         for _ in 0..150 {
-            world.step(up);
-            clock.track(&world);
+            game.advance(21_429, up);
         }
         let (mut old, mut new) = (Vec::new(), Vec::new());
-        let mut prev = Snapshot::of(&world);
-        let mut owed = 0u64;
         for _ in 0..120 {
-            owed += 16_667;
-            while owed >= u64::from(TICK_US) {
-                owed -= u64::from(TICK_US);
-                prev = Snapshot::of(&world);
-                world.step(up);
-                clock.track(&world);
-            }
-            let alpha = owed as f32 / TICK_US as f32;
-            let now = Snapshot::of(&world);
-            old.push(between(prev.car.unwrap(), now.car.unwrap(), alpha).pos.y);
-            let t = f64::from(world.tick) - 1.0 + f64::from(alpha);
-            new.push((clock.at_time(t).unwrap().1 / 65536.0) as f32);
+            game.advance(16_667, up);
+            let alpha = game.pacer.alpha();
+            let now = Snapshot::of(&game.world);
+            old.push(
+                between(game.prev.car.unwrap(), now.car.unwrap(), alpha)
+                    .pos
+                    .y,
+            );
+            new.push(game.frame().car.unwrap().0.pos.y);
         }
         (old, new)
     }
@@ -752,10 +723,15 @@ mod tests {
     #[test]
     fn pacer() {
         let mut p = Pacer::default();
-        assert_eq!(p.ticks(10_000), 0);
-        assert!((p.alpha() - 0.5).abs() < 1e-6);
-        assert_eq!(p.ticks(10_000), 1);
+        assert_eq!(p.ticks(10_714), 0);
+        assert!((p.alpha() - 0.5).abs() < 1e-3);
+        assert_eq!(p.ticks(10_715), 1);
         assert_eq!(p.ticks(45_000), 2);
+        // 3 seconds is exactly 140 ticks with zero drift.
+        let mut exact = Pacer::default();
+        let total: u32 = (0..300).map(|_| exact.ticks(10_000)).sum();
+        assert_eq!(total, 140);
+        assert_eq!(exact.alpha(), 0.0);
         // A long stall pays at most MAX_CATCHUP ticks.
         assert_eq!(p.ticks(10_000_000), MAX_CATCHUP);
         assert_eq!(p.ticks(0), 0);

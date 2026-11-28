@@ -522,12 +522,11 @@ fn traffic_gate() {
             let stuck = stood_worst >= GATE_STUCK;
             let ok = off == 0 && ov == 0 && gone == 0 && moved > 0 && !stuck;
             println!(
-                "gate ({bx},{by}) seed {seed}: {} | {} cars, {flow}% moving, {} blocks; longest stood {}.{} s at {stood_at:?} (car {}, hold {}) | ticks off the road {off}, with cars inside each other {ov}, with a car vanished in view {gone}",
+                "gate ({bx},{by}) seed {seed}: {} | {} cars, {flow}% moving, {} blocks; longest stood {:.1} s at {stood_at:?} (car {}, hold {}) | ticks off the road {off}, with cars inside each other {ov}, with a car vanished in view {gone}",
                 if ok { "PASSED" } else { "FAILED" },
                 t.n,
                 moved / 32,
-                stood_worst / 50,
-                (stood_worst % 50) / 5,
+                f64::from(stood_worst) / gfa_sim::clock::SIM_HZ_F64,
                 stood_by.0,
                 stood_by.1
             );
@@ -973,7 +972,7 @@ fn the_one_way_loop_keeps_moving() {
         let flow = moving * 100 / present.max(1);
         println!(
             "seed {seed}: {flow}% moving, longest stood {:.1} s",
-            f64::from(worst) / 50.0
+            f64::from(worst) / gfa_sim::clock::SIM_HZ_F64
         );
         assert!(flow >= 40, "seed {seed}: only {flow}% of the fleet moving");
         assert!(worst < 1500, "seed {seed}: a car stood {} ticks", worst);

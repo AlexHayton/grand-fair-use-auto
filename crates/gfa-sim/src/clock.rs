@@ -1,44 +1,48 @@
-//! The fixed tick and the slower clocks that run off it.
+//! The fixed simulation tick (`140/3 Hz` ≈ `46.667 Hz`) and the DOS game-frame
+//! beat (`70/3 Hz` ≈ `23.333 Hz`, exact half-rate).
 //!
-//! The simulation steps at [`SIM_HZ`] (AmiGTA1's PAL-derived 50 Hz).
-//! Subsystems that ran slower in the original keep their own divider, as
-//! they do in AmiGTA1:
+//! The original `GTA8.EXE` runs at `23.333 Hz` (`3` frames of a `70.081 Hz`
+//! VGA refresh = `42.857 ms`/frame). Running our base simulation at exact `2×`
+//! that rate (`140/3 Hz`, `21.429 ms`/tick) keeps on-foot movement and input
+//! latency snappy while putting every `23.333 Hz` subsystem on an exact,
+//! jitter-free every-other-tick beat:
 //!
-//! | Subsystem                      | Rate      | Divider                 |
-//! |--------------------------------|-----------|-------------------------|
-//! | mission script                 | 23.333 Hz | [`game_frame`] 7/15     |
-//! | marks (blood, fires), trains   | 25 Hz     | [`Half`], first tick    |
-//! | vehicle physics                | 23.333 Hz | [`Ratio`] 7/15          |
-//! | weapons (gun cooldown, shots, splats) | 23.333 Hz | [`Ratio`] 7/15   |
-//! | traffic lights                 | 23.333 Hz | [`dos_frames`]         |
-//! | ped timers                     | 50 Hz     | [`ped_frames`] scales   |
-//!
-//! Vehicle physics runs at the original's own 23.333 Hz (three ticks of a
-//! 70 Hz timer) rather than being rescaled, because its yaw damping is a
-//! property of the discrete step (see AmiGTA1 `gta_vehphys.c`).
+//! | Subsystem                               | Rate      | Clock                         |
+//! |-----------------------------------------|-----------|-------------------------------|
+//! | vehicle physics, mission script, shops  | 23.333 Hz | [`is_dos_frame`] (every 2nd)  |
+//! | weapons (cooldowns, shots, splats)      | 23.333 Hz | [`is_dos_frame`] (every 2nd)  |
+//! | DOS camera, score streak                | 23.333 Hz | [`is_dos_frame`] (every 2nd)  |
+//! | traffic lights                          | 23.333 Hz | [`dos_frames`] (`ticks / 2`)  |
+//! | trains, marks (blood, smoke)            | 23.333 Hz | [`Half`] / every 2nd tick     |
+//! | player walk, traffic, peds, fires       | 46.667 Hz | every tick                    |
 //!
 //! How many ticks to run per rendered frame is decided outside the
 //! simulation, by the app's pacer: wall-clock time never reaches here.
 
-/// Simulation ticks per second.
-pub const SIM_HZ: u32 = 50;
-/// Microseconds per tick.
-pub const TICK_US: u32 = 1_000_000 / SIM_HZ;
+/// Exact rational simulation frequency: `SIM_HZ_NUM / SIM_HZ_DEN` (`140/3 Hz` ≈ `46.667 Hz`).
+pub const SIM_HZ_NUM: u32 = 140;
+pub const SIM_HZ_DEN: u32 = 3;
+/// Simulation ticks per second as `f32` (`46.6667 Hz`).
+pub const SIM_HZ_F32: f32 = SIM_HZ_NUM as f32 / SIM_HZ_DEN as f32;
+/// Simulation ticks per second as `f64` (`46.6667 Hz`).
+pub const SIM_HZ_F64: f64 = SIM_HZ_NUM as f64 / SIM_HZ_DEN as f64;
 
-const DOS_FRAME_NUM: u32 = 7;
-const DOS_FRAME_DEN: u32 = 15;
+/// Exact rational tick period: `TICK_NUM_US / TICK_DEN` microseconds (`3_000_000 / 140` µs).
+pub const TICK_NUM_US: u64 = 1_000_000 * SIM_HZ_DEN as u64;
+pub const TICK_DEN: u64 = SIM_HZ_NUM as u64;
 
-/// DOS game frames elapsed since the start of the level.
-pub(crate) fn dos_frames(ticks: u64) -> u64 {
-    let num = u64::from(DOS_FRAME_NUM);
-    let den = u64::from(DOS_FRAME_DEN);
-    ticks / den * num + (ticks % den) * num / den
+/// DOS game frames (`23.333 Hz`) elapsed after `ticks` simulation ticks (`46.667 Hz`).
+pub const fn dos_frames(ticks: u64) -> u64 {
+    ticks / 2
 }
 
-/// A subsystem that runs every other tick.
-///
-/// AmiGTA1 writes these as `half ^= 1; if (half) return;` (runs on the
-/// second tick) or `if (!half) return;` (runs on the first).
+/// True on the ticks that step the `23.333 Hz` DOS game-frame subsystems
+/// (ticks 2, 4, 6, … — exact uniform `42.857 ms` spacing).
+pub const fn is_dos_frame(tick: u32) -> bool {
+    tick > 0 && (tick & 1) == 0
+}
+
+/// A subsystem that runs every other tick (`23.333 Hz`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Half {
     flag: bool,
@@ -66,60 +70,6 @@ impl Half {
     }
 }
 
-/// A subsystem that runs `num` times every `den` ticks, spread evenly by an
-/// accumulator: `acc += num; if acc >= den { acc -= den; run }`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct Ratio {
-    num: u32,
-    den: u32,
-    acc: u32,
-}
-
-impl Ratio {
-    pub const fn new(num: u32, den: u32) -> Self {
-        Ratio { num, den, acc: 0 }
-    }
-
-    /// Accumulator phase, for state hashes.
-    pub fn phase(&self) -> u32 {
-        self.acc
-    }
-
-    /// Advance one tick; true if the subsystem steps on it. Needs
-    /// `num <= den`.
-    pub fn step(&mut self) -> bool {
-        self.acc += self.num;
-        if self.acc < self.den {
-            return false;
-        }
-        self.acc -= self.den;
-        true
-    }
-}
-
-/// The vehicle physics clock: the original's 23.333 Hz against our 50.
-pub const fn vehicle_physics() -> Ratio {
-    Ratio::new(DOS_FRAME_NUM, DOS_FRAME_DEN)
-}
-
-/// The DOS game frame, 23.333 Hz against our 50: GTA8.EXE's main loop
-/// runs the mission script once a frame (0xa1490, called from 0x57165).
-pub const fn game_frame() -> Ratio {
-    Ratio::new(DOS_FRAME_NUM, DOS_FRAME_DEN)
-}
-
-/// The weapons clock (gun cooldowns, projectile flight, splats): the
-/// original's 23.333 Hz against our 50.
-pub const fn weapons() -> Ratio {
-    Ratio::new(DOS_FRAME_NUM, DOS_FRAME_DEN)
-}
-
-/// A ped timer of `n` original frames (25 Hz) in our ticks:
-/// AmiGTA1's `FRAMES(n) = n * 3 / 2`.
-pub const fn ped_frames(n: i32) -> i32 {
-    n * 3 / 2
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,16 +85,11 @@ mod tests {
     }
 
     #[test]
-    fn vehicle_physics_is_seven_in_fifteen() {
-        let mut r = vehicle_physics();
-        assert_eq!(r.phase(), 0);
-        let steps: Vec<bool> = (0..15).map(|_| r.step()).collect();
-        assert_eq!(steps.iter().filter(|&&s| s).count(), 7);
-        assert_eq!(r.phase(), 0);
-        // AmiGTA1's accumulator first fires on the third tick.
-        assert_eq!(&steps[..5], &[false, false, true, false, true]);
-        let mut r = vehicle_physics();
-        assert_eq!((0..1500).filter(|_| r.step()).count(), 700);
-        assert_eq!(weapons(), vehicle_physics());
+    fn dos_frame_is_exact_half_rate() {
+        assert!(!is_dos_frame(0));
+        let steps: Vec<bool> = (1..=6).map(is_dos_frame).collect();
+        assert_eq!(steps, [false, true, false, true, false, true]);
+        assert_eq!((1..=140).filter(|&t| is_dos_frame(t)).count(), 70);
+        assert_eq!(dos_frames(140), 70);
     }
 }

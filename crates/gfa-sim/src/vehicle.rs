@@ -18,8 +18,8 @@
 //!   seventh for bikes), which gives the long stopping distance.
 //! - **The road straightens the car**: hands off, going forward on a road
 //!   block, it is pulled onto the nearest compass point.
-//! - **It runs at the original's 23.333 Hz** on its own 7/15 accumulator,
-//!   because its yaw damping is a property of the discrete step.
+//! - **It runs at the original's 23.333 Hz** on every other 46.667 Hz tick
+//!   (`dos_frame`), because its yaw damping is a property of the discrete step.
 //! - **Lengths are halved** to the simulation's 32 px blocks (the moment of
 //!   inertia quarters); the style's 16.16 physics values are used raw.
 //!
@@ -38,9 +38,6 @@ use crate::map::{SimMap, nav};
 use gfa_fixed::trig::{cos, cos16, sin, sin16, step_dir};
 use gfa_formats::style::CarInfo;
 
-/// The original's 23.333 Hz over our 50.
-const TIME_NUM: i32 = 7;
-const TIME_DEN: i32 = 15;
 /// One of the car table's speed units: half a world pixel a step, 16.16.
 pub const SPEED_UNIT: i64 = 32768;
 /// The only model whose engine cuts out at its top speed.
@@ -158,7 +155,6 @@ pub struct Veh {
     pub omega: i64,
     /// The steered wheel's absolute heading, 16.16.
     pub steer16: i64,
-    accum: i32,
     wall_stuck: i32,
     /// The last transform with the whole outline clear.
     safe: Option<[i64; 5]>,
@@ -242,7 +238,6 @@ impl Veh {
             ang16,
             omega: 0,
             steer16: ang16,
-            accum: 0,
             wall_stuck: 0,
             safe: None,
             hit_vx: 0,
@@ -277,13 +272,6 @@ impl Veh {
         }
     }
 
-    /// The 7/15 accumulator after the last tick, 0..15: a physics step
-    /// happened on a tick that left it below 7, `accum / 7` ticks before
-    /// the tick's end. For drawing the car on the physics clock.
-    pub fn phase(&self) -> i32 {
-        self.accum
-    }
-
     /// The heading in whole steps.
     pub fn angle(&self) -> i32 {
         ((self.ang16 >> 16) & 255) as i32
@@ -301,14 +289,12 @@ impl Veh {
         if ax > ay { ax + ay / 2 } else { ay + ax / 2 }
     }
 
-    /// One 50 Hz tick: a physics step on 7 ticks in 15. `on_road` turns on
-    /// the road snap (AmiGTA1 `gta_veh_step`).
-    pub fn step(&mut self, p: Pedals, on_road: bool) {
-        self.accum += TIME_NUM;
-        if self.accum < TIME_DEN {
+    /// One simulation tick: physics steps on `dos_frame` (23.333 Hz).
+    /// `on_road` turns on the road snap.
+    pub fn step(&mut self, p: Pedals, on_road: bool, dos_frame: bool) {
+        if !dos_frame {
             return;
         }
-        self.accum -= TIME_DEN;
 
         let (sb, cb) = (s16(self.ang16), c16(self.ang16));
         // A damaged engine pulls less: from 25 points down to a quarter at 100.
@@ -617,7 +603,6 @@ impl SimHash for Veh {
         ] {
             h.bytes(&v.to_le_bytes());
         }
-        h.i32(self.accum);
         h.i32(self.wall_stuck);
         h.i32(self.damage);
         h.u32(self.dmg_bits);

@@ -5,7 +5,7 @@
 //! `target/wasmcheck`, so it does not wait on the test's own build), binds
 //! it with the wasm-bindgen CLI that matches `Cargo.lock` (Trunk's cached
 //! copy if there is one), and runs `tools/wasmcheck/replay.mjs`. Needs the
-//! game data, Node and wasm-bindgen: run with `cargo oracle-test`.
+//! game data, Node and wasm-bindgen: run with `cargo wasm-test`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -128,7 +128,7 @@ fn scripts(dir: &Path) -> Vec<PathBuf> {
 }
 
 #[test]
-#[ignore = "needs game data, Node and wasm-bindgen (cargo oracle-test)"]
+#[ignore = "needs game data, Node and wasm-bindgen (cargo wasm-test)"]
 fn wasm_matches_native() {
     let data = DataPath::resolve(None).expect("the game data").root;
     let src = FsSource::new(&data);

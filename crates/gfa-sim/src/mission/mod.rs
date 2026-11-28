@@ -315,7 +315,9 @@ pub enum Status {
 /// The commands the VM carries out as GTA8.EXE's live cases do. Any other
 /// one is logged with its section and line and never takes its success
 /// path. `PARKED_ON`'s car does not clear its place of the people and cars
-/// in the way first, as the original's does.
+/// in the way first, as the original's does. `P_BRIEF`, `P_BRIEF_TIMED`,
+/// `MESSAGE_BRIEF` and `CANCEL_BRIEFING` are AmiGTA1's: their routines in
+/// GTA8.EXE are not read.
 pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::End,
     Op::MissionEnd,
@@ -335,6 +337,11 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::MobileBrief,
     Op::Brief,
     Op::SpeechBrief,
+    Op::PBrief,
+    Op::PBriefTimed,
+    Op::MessageBrief,
+    Op::CancelBriefing,
+    Op::Answer,
     Op::ParkedOn,
     Op::ArrowOff,
     Op::PowerupOff,

@@ -8,7 +8,6 @@
 # when the blow lands); the tenth knocks the player down
 # (no walking or punching until he gets up), then blows land again.
 #
-# oracle: walk
 # section: 1
 # expect: player: punch - ped
 # expect: punched back

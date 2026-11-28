@@ -298,8 +298,6 @@ pub struct World {
     /// A kill frenzy the script started (M7's `KF_PROCESS` to `RESET_KF`);
     /// the pickup's runs on its endless weapon ([`World::in_frenzy`]).
     pub frenzy: bool,
-    /// Weapon cooldown, projectile flight, and splat clock: 23.333 Hz against 50.
-    weapons_clock: crate::clock::Ratio,
     pub pickups: Pickups,
     pub marks: Marks,
     pub service: Service,
@@ -323,7 +321,6 @@ pub struct World {
     pub bombshops: Vec<BombShop>,
     pub bomb_cost: i32,
     pub bombs: [CarBomb; 4],
-    pub shop_half: bool,
     pub cops_killed_seen: u64,
     pub section: Option<Section>,
     pub explode_proc: Option<(usize, i32)>,
@@ -343,7 +340,7 @@ pub struct World {
     hud: Vec<crate::hud::HudEvent>,
 }
 
-// The order here is the v1 simulation wire format. Decode only into a fresh
+// The order here is the v2 simulation wire format. Decode only into a fresh
 // level so its static assets, spawn tables and transient audio stay local.
 macro_rules! checkpoint_fields {
     ($($field:ident),+ $(,)?) => {
@@ -390,7 +387,6 @@ checkpoint_fields!(
     weapons,
     cannon,
     frenzy,
-    weapons_clock,
     pickups,
     marks,
     service,
@@ -408,7 +404,6 @@ checkpoint_fields!(
     bombshops,
     bomb_cost,
     bombs,
-    shop_half,
     cops_killed_seen,
     explode_proc,
     mission,
@@ -472,7 +467,6 @@ impl World {
             weapons: Weapons::default(),
             cannon: Cannon::default(),
             frenzy: false,
-            weapons_clock: crate::clock::weapons(),
             pickups: Pickups::new(),
             marks: Marks::new(),
             service: Service::new(),
@@ -492,7 +486,6 @@ impl World {
             bombshops: Vec::new(),
             bomb_cost: 5000,
             bombs: [CarBomb::default(); 4],
-            shop_half: false,
             cops_killed_seen: 0,
             section: None,
             explode_proc: None,
@@ -625,12 +618,12 @@ impl World {
             input.buttons
         };
         let pressed = b.pressed_since(self.prev);
-        let gun_step = self.weapons_clock.step();
+        let dos_frame = crate::clock::is_dos_frame(self.tick + 1);
         // In a tank the special key held turns the turret with left and
         // right, on the game frames, and the hull does not steer.
         let aiming = self.aiming(b);
         if aiming
-            && gun_step
+            && dos_frame
             && let Some(d) = self.driven.as_mut()
         {
             let turn = i32::from(b.contains(Buttons::RIGHT)) - i32::from(b.contains(Buttons::LEFT));
@@ -710,7 +703,7 @@ impl World {
         match self.doing {
             Doing::OnFoot => self.walk(b),
             Doing::Entering(e) => self.entering(e),
-            Doing::Exiting(e) => self.exiting(e),
+            Doing::Exiting(e) => self.exiting(e, dos_frame),
             Doing::Riding(t) => self.ride(t, b, pressed.contains(Buttons::FIRE)),
             Doing::Vaulting(v) => self.vaulting(v),
             Doing::Sliding(s) => self.sliding(s),
@@ -744,12 +737,12 @@ impl World {
                     handbrake: b.contains(Buttons::HANDBRAKE),
                 }
             };
-            self.drive(pedals);
+            self.drive(pedals, dos_frame);
         }
-        self.trigger(gun_step);
-        self.cannon_tick(gun_step);
+        self.trigger(dos_frame);
+        self.cannon_tick(dos_frame);
         // The DOS camera and weapons share the 23.333 Hz game-frame cadence.
-        if gun_step {
+        if dos_frame {
             let car = self.in_car().map(|d| (d.veh.speed(), d.veh.ang16 as i32));
             self.camera.follow(self.view, car);
         }
@@ -769,19 +762,19 @@ impl World {
                 self.say(l);
             }
         }
-        self.shops_tick();
+        self.shops_tick(dos_frame);
         self.bombs_tick();
         self.explode_proc_tick();
-        self.mission_tick();
+        self.mission_tick(dos_frame);
         self.peds_view();
         self.burn();
-        self.score.tick(gun_step);
+        self.score.tick(dos_frame);
         self.run_peds(centre);
         // Advance smashed-crate animations before shots/cars can open new ones.
         self.pickups.tick();
         // The shots fly after the people have moved.
         let was_shot: Vec<bool> = self.peds.p.iter().map(|p| p.shot != 0).collect();
-        self.street(|w, st| w.tick(st, gun_step));
+        self.street(|w, st| w.tick(st, dos_frame));
         for (i, p) in self.peds.p.iter().enumerate() {
             if p.alive && p.shot != 0 && !was_shot.get(i).copied().unwrap_or(false) {
                 self.marks.splat(p.x, p.y, p.layer, p.shot_dir);
@@ -2460,7 +2453,7 @@ impl World {
         });
     }
 
-    fn exiting(&mut self, mut e: Exiting) {
+    fn exiting(&mut self, mut e: Exiting, dos_frame: bool) {
         let Some(d) = &self.driven else {
             self.doing = Doing::OnFoot;
             return;
@@ -2498,7 +2491,7 @@ impl World {
         if e.step < steps {
             self.doing = Doing::Exiting(e);
             // The car rolls on with nobody at the wheel.
-            self.drive(Pedals::default());
+            self.drive(Pedals::default(), dos_frame);
             return;
         }
         // Out: beside the door, turned away from the car.
@@ -2555,7 +2548,7 @@ impl World {
         }
     }
 
-    fn drive(&mut self, pedals: Pedals) {
+    fn drive(&mut self, pedals: Pedals, dos_frame: bool) {
         let Some(d) = self.driven.as_mut() else {
             return;
         };
@@ -2572,7 +2565,7 @@ impl World {
         let prev_damage = d.veh.damage;
         let was_air = d.air.is_some();
         let ci = &self.cars[d.veh.model];
-        let water = d.tick(&self.map, ci, pedals, &mut |s| lines.push(s));
+        let water = d.tick(&self.map, ci, pedals, dos_frame, &mut |s| lines.push(s));
         if water.is_none() {
             if d.veh.damage > prev_damage {
                 sfx.push((
@@ -3298,9 +3291,8 @@ impl World {
         }
     }
 
-    fn shops_tick(&mut self) {
-        self.shop_half = !self.shop_half;
-        if self.shop_half {
+    fn shops_tick(&mut self, dos_frame: bool) {
+        if !dos_frame {
             return;
         }
         if self.doing != Doing::Driving {
@@ -3746,18 +3738,26 @@ impl World {
         true
     }
 
-    /// The mission script's tick: a game frame of it when its clock says.
+    /// The mission script's tick: a game frame of it on every DOS frame.
     /// The texts it shows go to the HUD's brief box.
-    fn mission_tick(&mut self) {
+    fn mission_tick(&mut self, dos_frame: bool) {
         let Some(mut vm) = self.mission.take() else {
             return;
         };
-        vm.tick(self);
+        vm.tick(self, dos_frame);
         for line in vm.drain_log() {
             self.say(line);
         }
         for b in vm.drain_briefs() {
-            self.hud_brief(b.icon, crate::hud::HudText::key(b.key.to_string()));
+            use crate::hud::{HudEvent, HudText};
+            use crate::mission::vm::Brief;
+            let text = |key: i32| HudText::key(key.to_string());
+            match b {
+                Brief::Box { icon, key } => self.hud_brief(icon, text(key)),
+                Brief::Pager { key, secs } => self.hud_pager(text(key), secs),
+                Brief::Big { key } => self.hud_big(text(key)),
+                Brief::PagerOff => self.emit_hud(HudEvent::PagerOff),
+            }
         }
         self.mission = Some(vm);
     }
@@ -3861,7 +3861,6 @@ impl World {
         self.arms.sim_hash(&mut h);
         self.cannon.sim_hash(&mut h);
         h.bool(self.frenzy);
-        h.u32(self.weapons_clock.phase());
         self.weapons.sim_hash(&mut h);
         self.pickups.sim_hash(&mut h);
         self.marks.sim_hash(&mut h);

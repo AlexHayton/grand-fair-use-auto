@@ -138,10 +138,9 @@ pub fn table_rows(entries: usize) -> usize {
     entries.div_ceil(TABLE_WIDTH).max(1)
 }
 
-/// Rate of the original's game frames, which tile animations count in.
-/// AmiGTA1 reads the original's frame as 25 Hz (`gta_main.c`, doors: "15 of
-/// the original's 25 Hz"); Carnage3D uses 24. Render-side only.
-pub const ORIGINAL_FRAME_HZ: f64 = 25.0;
+/// Rate of the original's game frames (`70/3 Hz` ≈ `23.333 Hz`), which tile
+/// animations count in. Render-side only.
+pub const ORIGINAL_FRAME_HZ: f64 = 70.0 / 3.0;
 
 /// Animated tiles: which tile each tile shows at a given moment.
 ///

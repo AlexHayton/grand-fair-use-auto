@@ -616,15 +616,15 @@ mod tests {
     #[test]
     fn dos_signals_hold_the_measured_phases() {
         use Light::{Amber, Green, Red};
-        // 50 Hz ticks at the first step of DOS frames 96, 136, 176, 272, 312 and 352.
+        // 46.667 Hz ticks at the first step of DOS frames 96, 136, 176, 272, 312 and 352.
         for (ticks, (ew, ns)) in [
-            (0..206, (Red, Green)),
-            (206..292, (Red, Amber)),
-            (292..378, (Amber, Red)),
-            (378..583, (Green, Red)),
-            (583..669, (Amber, Red)),
-            (669..755, (Red, Amber)),
-            (755..756, (Red, Green)),
+            (0..192, (Red, Green)),
+            (192..272, (Red, Amber)),
+            (272..352, (Amber, Red)),
+            (352..544, (Green, Red)),
+            (544..624, (Amber, Red)),
+            (624..704, (Red, Amber)),
+            (704..705, (Red, Green)),
         ] {
             for tick in ticks {
                 assert_eq!(light(tick, true), ew);

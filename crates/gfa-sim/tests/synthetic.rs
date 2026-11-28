@@ -1544,13 +1544,13 @@ fn the_tank_fires_only_in_a_frenzy_a_shell_every_24_frames() {
     w.start_frenzy();
     assert_eq!(w.cannon.shells, gfa_sim::weapons::SHELLS);
     run(&mut w, Buttons::NONE, 2);
-    // Held for 150 ticks, 70 game frames: shells on frames 0, 24 and 48.
-    run(&mut w, Buttons::FIRE, 150);
+    // Held for 140 ticks, 70 game frames (3.0 s): shells on frames 0, 24 and 48.
+    run(&mut w, Buttons::FIRE, 140);
     assert_eq!(w.weapons.stats.fired, 3);
     assert_eq!(w.cannon.shells, gfa_sim::weapons::SHELLS - 3);
     // The last shell, then nothing.
     w.cannon.shells = 1;
-    run(&mut w, Buttons::FIRE, 150);
+    run(&mut w, Buttons::FIRE, 140);
     assert_eq!(w.weapons.stats.fired, 4);
     assert_eq!(w.cannon.shells, 0);
 }
@@ -1584,13 +1584,13 @@ fn a_shell_leaves_the_muzzle_and_speeds_up_by_three_to_seventeen() {
 fn tab_with_left_or_right_turns_the_turret_eight_a_frame_and_not_the_hull() {
     let mut w = in_tank();
     let hull = w.driven.as_ref().unwrap().veh.angle();
-    // 15 ticks are 7 game frames: 56 clockwise, and the hull stays put.
-    run(&mut w, Buttons::SPECIAL.with(Buttons::RIGHT, true), 15);
+    // 14 ticks are 7 game frames: 56 clockwise, and the hull stays put.
+    run(&mut w, Buttons::SPECIAL.with(Buttons::RIGHT, true), 14);
     let d = w.driven.as_ref().unwrap();
     assert_eq!(d.turret, 56);
     assert_eq!(d.veh.angle(), hull);
-    // Back the other way, past ahead.
-    run(&mut w, Buttons::SPECIAL.with(Buttons::LEFT, true), 30);
+    // Back the other way, past ahead: 28 ticks are 14 game frames.
+    run(&mut w, Buttons::SPECIAL.with(Buttons::LEFT, true), 28);
     let d = w.driven.as_ref().unwrap();
     assert_eq!(d.turret, (56 - 14 * 8) & 255);
     assert_eq!(d.veh.angle(), hull);
@@ -1628,9 +1628,9 @@ fn a_shot_car_blows_up_a_frame_later_and_one_in_its_blast_ten_frames_after() {
         }
     }
     let (burst, up_a, up_b) = (burst.unwrap(), up_a.unwrap(), up_b.unwrap());
-    // One game frame is 2 or 3 ticks; ten are 21 or 22.
-    assert!((1..=3).contains(&(up_a - burst)), "{burst} -> {up_a}");
-    assert!((21..=22).contains(&(up_b - up_a)), "{up_a} -> {up_b}");
+    // One game frame is exactly 2 ticks; ten are 20.
+    assert_eq!(up_a - burst, 2, "{burst} -> {up_a}");
+    assert_eq!(up_b - up_a, 20, "{up_a} -> {up_b}");
     // The hit pays nothing of its own; the two wrecks 100, then 200.
     assert_eq!(w.score.score - before, 300);
 }
@@ -2033,14 +2033,14 @@ fn weapon_fire_rates_projectile_speed_and_splat_lifetime_match_original() {
         w
     };
 
-    // Pistol: 7 shots over 150 ticks (3.0 s = 70 weapon steps at 23.333 Hz);
-    // bullet travels 7.5 wpx per weapon step and expires after 20 weapon steps (~43 ticks).
+    // Pistol: 7 shots over 140 ticks (3.0 s = 70 weapon steps at 23.333 Hz);
+    // bullet travels 7.5 wpx per weapon step and expires after 20 weapon steps (38..40 ticks).
     let mut w = open();
     w.give_weapon(weapon::PISTOL as i32, 20);
     let mut positions = Vec::new();
     let mut bullet_alive_ticks = 0u32;
     let mut bullet_done = false;
-    for t in 0..150 {
+    for t in 0..140 {
         w.step(press(Buttons::FIRE));
         if w.weapons.stats.fired >= 1 && !bullet_done {
             if w.weapons.shots[0].alive {
@@ -2054,8 +2054,8 @@ fn weapon_fire_rates_projectile_speed_and_splat_lifetime_match_original() {
     assert_eq!(w.arms.ammo[weapon::PISTOL], 13);
     assert_eq!(w.weapons.stats.fired, 7);
     assert!(
-        (40..=45).contains(&bullet_alive_ticks),
-        "pistol bullet lived {bullet_alive_ticks} sim ticks (expected 40 = visible across 20 @ 23.333 Hz steps)"
+        (38..=40).contains(&bullet_alive_ticks),
+        "pistol bullet lived {bullet_alive_ticks} sim ticks (expected 38..=40 = visible across 20 @ 23.333 Hz steps)"
     );
     let weapon_moves: Vec<i64> = positions
         .windows(2)
@@ -2065,12 +2065,12 @@ fn weapon_fire_rates_projectile_speed_and_splat_lifetime_match_original() {
     assert_eq!(weapon_moves.len(), 18);
     assert!(weapon_moves.iter().all(|&d| d == 15), "{weapon_moves:?}");
 
-    // Machine gun: 70 rounds in 150 ticks (23.333/s, 5 rounds per ammo unit),
+    // Machine gun: 70 rounds in 140 ticks (23.333/s, 5 rounds per ammo unit),
     // never spawning two bullets on the same tick.
     let mut w = open();
     w.give_weapon(weapon::MACHINE_GUN as i32, 20);
     let mut prev_fired = 0;
-    for _ in 0..150 {
+    for _ in 0..140 {
         w.step(press(Buttons::FIRE));
         let delta = w.weapons.stats.fired - prev_fired;
         assert!(delta <= 1, "at most 1 MG bullet spawned per tick ({delta})");
@@ -2079,10 +2079,10 @@ fn weapon_fire_rates_projectile_speed_and_splat_lifetime_match_original() {
     assert_eq!(w.weapons.stats.fired, 70);
     assert_eq!(w.arms.ammo[weapon::MACHINE_GUN], 6);
 
-    // Rocket launcher: 4 rockets in 150 ticks (weapon steps 0, 20, 40, 60 = ~1.17/s).
+    // Rocket launcher: 4 rockets in 140 ticks (weapon steps 0, 20, 40, 60 = ~1.17/s).
     let mut w = open();
     w.give_weapon(weapon::ROCKET as i32, 20);
-    run(&mut w, Buttons::FIRE, 150);
+    run(&mut w, Buttons::FIRE, 140);
     assert_eq!(w.weapons.stats.fired, 4);
     assert_eq!(w.arms.ammo[weapon::ROCKET], 16);
 

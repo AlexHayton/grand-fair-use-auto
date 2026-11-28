@@ -271,6 +271,10 @@ impl HudState {
                     let bytes = self.resolve_text(&text);
                     self.show_pager(bytes, secs);
                 }
+                HudEvent::PagerOff => {
+                    self.pager_ticks = 0;
+                    self.pager_secs = None;
+                }
                 HudEvent::Brief { kind, text } => {
                     let bytes = self.resolve_text(&text);
                     self.show_brief(kind, bytes);
@@ -306,15 +310,26 @@ impl HudState {
                 self.pager_led = (self.pager_led + 1) % 16;
                 self.pager_ticks += 1;
                 if (self.pager_ticks & 1) != 0 {
-                    // 1, 2, or 3 virtual pixels per 25 Hz original tick.
+                    // 1, 2, or 3 virtual pixels per 23.333 Hz DOS frame.
                     self.pager_px += self.text_speed as f32;
                     if self.pager_px > win_w + pager_wide {
-                        self.pager_ticks = 0;
+                        // Ours: a countdown keeps the pager up, its text
+                        // going round again, until it runs out or
+                        // CANCEL_BRIEFING takes it down.
+                        if self.pager_secs.is_some_and(|s| s > 0) {
+                            self.pager_px = 0.0;
+                        } else {
+                            self.pager_ticks = 0;
+                        }
                     }
-                    if let Some(s) = self.pager_secs.as_mut()
-                        && *s > 0
-                        && self.pager_ticks % 50 == 0
-                    {
+                }
+                if let Some(s) = self.pager_secs.as_mut()
+                    && *s > 0
+                    && self.pager_ticks > 1
+                {
+                    let den = gfa_sim::clock::SIM_HZ_DEN as i32;
+                    let num = gfa_sim::clock::SIM_HZ_NUM as i32;
+                    if (self.pager_ticks * den) / num != ((self.pager_ticks - 1) * den) / num {
                         *s -= 1;
                     }
                 }
@@ -436,7 +451,8 @@ impl HudState {
 
         // Frenzy / endless weapon countdown (seconds remaining, right-aligned).
         if world.arms.inf_ticks > 0 {
-            let secs = (world.arms.inf_ticks / 50).max(0) as u64;
+            let secs = (world.arms.inf_ticks as u64 * u64::from(gfa_sim::clock::SIM_HZ_DEN))
+                / u64::from(gfa_sim::clock::SIM_HZ_NUM);
             let digits = digits_of(secs);
             let dw = renderer.measure_indices(HudFontKind::Score, &digits);
             renderer.push_indices(

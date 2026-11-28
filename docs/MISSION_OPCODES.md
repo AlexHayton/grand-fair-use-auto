@@ -172,7 +172,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 19 of them, 8699 of the 20130 lines (43.2%), and 15 more in part (4978 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 24 of them, 9685 of the 20130 lines (48.1%), and 15 more in part (4978 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 16 of them, 2936 of the 4568 lines (64.2%).
 
@@ -187,7 +187,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  69 | `CHANGE_PED_TYPE`          |   970 |  33 |  52 |    73 |   115 |   219 |   478 |         |
 | 105 | `IS_GOAL_DEAD`             |   925 |  83 |  84 |    61 |   120 |   163 |   414 | part    |
 |  19 | `ENABLE`                   |   793 |  95 | 115 |   121 |   143 |   156 |   163 | part    |
-| 116 | `MESSAGE_BRIEF`            |   669 |  75 |  94 |   138 |   104 |   117 |   141 |         |
+| 116 | `MESSAGE_BRIEF`            |   669 |  75 |  94 |   138 |   104 |   117 |   141 | yes     |
 | 129 | `RESET`                    |   497 |  43 |  61 |    85 |    50 |   164 |    94 | part    |
 |   1 | `DESTROY`                  |   452 |   4 |   6 |    67 |    58 |   130 |   187 |         |
 |  20 | `DECCOUNT`                 |   435 |  39 |  35 |    59 |    62 |    87 |   153 | yes     |
@@ -212,10 +212,10 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  88 | `PARKED_ON`                |   135 |   6 |  15 |    26 |    28 |    42 |    18 | yes     |
 |  38 | `PED_SENDTO`               |   131 |   9 |  24 |     1 |    26 |    21 |    50 |         |
 | 134 | `STOP_FRENZY`              |   122 |  21 |  21 |    18 |    18 |    20 |    24 |         |
-|  91 | `CANCEL_BRIEFING`          |   117 |   8 |   7 |    55 |    15 |     5 |    27 |         |
+|  91 | `CANCEL_BRIEFING`          |   117 |   8 |   7 |    55 |    15 |     5 |    27 | yes     |
 | 119 | `DROP_WANTED_LEVEL`        |   114 |  11 |  16 |    18 |    20 |    27 |    22 |         |
 | 130 | `KEEP_THIS_PROC`           |   113 |   6 |   6 |    36 |    22 |    21 |    22 | yes     |
-|  37 | `P_BRIEF`                  |   111 |  12 |  14 |    28 |    29 |     0 |    28 |         |
+|  37 | `P_BRIEF`                  |   111 |  12 |  14 |    28 |    29 |     0 |    28 | yes     |
 | 141 | `KF_PROCESS`               |   102 |   7 |   7 |    12 |    12 |    30 |    34 |         |
 |  70 | `DOOR_ON`                  |   101 |  14 |  38 |    24 |    25 |     0 |     0 | part    |
 |  39 | `WAIT_FOR_PED`             |   100 |   9 |  24 |     1 |     6 |    13 |    47 |         |
@@ -232,11 +232,11 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  79 | `KILL_PED`                 |    54 |  10 |  12 |     1 |     3 |    12 |    16 |         |
 |  23 | `PARK`                     |    51 |   7 |  18 |     6 |     6 |    12 |     2 | part    |
 |  17 | `DONOWT`                   |    48 |  16 |  27 |     2 |     1 |     1 |     1 | yes     |
-|   2 | `ANSWER`                   |    47 |   5 |   5 |    16 |     8 |     5 |     8 |         |
+|   2 | `ANSWER`                   |    47 |   5 |   5 |    16 |     8 |     5 |     8 | yes     |
 |   9 | `SENDTO`                   |    46 |   0 |  17 |     3 |    13 |    10 |     3 |         |
 |  12 | `EXPLODE`                  |    45 |  20 |  14 |     0 |    11 |     0 |     0 |         |
 |  33 | `CAR_ON`                   |    42 |   0 |   7 |     0 |    15 |     7 |    13 |         |
-|  68 | `P_BRIEF_TIMED`            |    42 |   6 |   7 |    13 |     7 |     2 |     7 |         |
+|  68 | `P_BRIEF_TIMED`            |    42 |   6 |   7 |    13 |     7 |     2 |     7 | yes     |
 |  27 | `LOCK_DOOR`                |    41 |   0 |   2 |    14 |    10 |     3 |    12 |         |
 |  78 | `GET_DRIVER_INFO`          |    40 |   0 |   3 |     6 |    11 |    10 |    10 |         |
 |  75 | `PED_OUT_OF_CAR`           |    40 |   0 |   3 |     6 |    11 |    10 |    10 |         |

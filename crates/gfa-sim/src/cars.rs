@@ -519,13 +519,14 @@ impl Driven {
         map: &SimMap,
         ci: &CarInfo,
         pedals: Pedals,
+        dos_frame: bool,
         say: &mut impl FnMut(String),
     ) -> Option<i32> {
         let mut water = None;
         let v = &mut self.veh;
         let on_road = map.nav_ground((v.ox >> 21) as i32, (v.oy >> 21) as i32, self.layer) == 2;
         let (x0, y0, ox0, oy0, ang0) = (v.x, v.y, v.ox, v.oy, v.ang16);
-        v.step(pedals, on_road);
+        v.step(pedals, on_road, dos_frame);
 
         if self.air.is_none() {
             self.take_off(map, say);

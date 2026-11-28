@@ -43,7 +43,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use gfa_formats::mission::Section;
 
 use super::{DeclKind, Op};
-use crate::clock::Ratio;
 use crate::hash::StateHasher;
 use crate::hud::BriefKind;
 use crate::script_world::{DoorPlace, ScriptWorld};
@@ -253,6 +252,11 @@ pub struct Proc {
     pub parent: i32,
     /// `RESET` spares 1 (`KEEP_THIS_PROC`) and 2.
     pub keep: i32,
+    /// A second counter (0x2923a8), which `ANSWER` counts its rings in. It
+    /// is kept from command to command and from one process to the next in
+    /// the slot; only ending another process clears it (0x7a7c0).
+    #[serde(default)]
+    pub x2: i16,
 }
 
 impl Proc {
@@ -263,6 +267,7 @@ impl Proc {
         trigger: -1,
         parent: -1,
         keep: 0,
+        x2: 0,
     };
 }
 
@@ -304,16 +309,24 @@ const ARROW_MARGIN: i32 = 32;
 /// Pixels a frame the arrow eases out or back (0xff0e0).
 const ARROW_EASE_STEP: i32 = 8;
 
-/// A text a command puts in the brief box at the bottom of the screen.
-/// GTA8.EXE's 0x1023d0 looks the key up in the text file and hands it to
-/// 0x101f00 with the icon; the world passes it on to the HUD.
+/// A text a command shows, by its key in the text file (the key's decimal
+/// digits name it, 0x10fd8d). The world passes it on to the HUD.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Brief {
-    /// `BRIEF` shows the phone (0x101f00's kind 0), `SPEECH_BRIEF` the talk
-    /// icon (kind 1), `MOBILE_BRIEF` the mobile (kind 2).
-    pub icon: BriefKind,
-    /// The text's key: the key's decimal digits name it (0x10fd8d).
-    pub key: i32,
+pub enum Brief {
+    /// The brief box at the bottom of the screen: GTA8.EXE's 0x1023d0 hands
+    /// the text to 0x101f00 with the icon. `BRIEF` shows the phone (kind 0),
+    /// `SPEECH_BRIEF` the talk icon (kind 1), `MOBILE_BRIEF` the mobile
+    /// (kind 2).
+    Box { icon: BriefKind, key: i32 },
+    /// The pager at the top left (`P_BRIEF`), and for `P_BRIEF_TIMED` the
+    /// seconds counting down beside it. As AmiGTA1 shows it: GTA8.EXE's
+    /// kinds 0 and 2 of 0x1023d0 (0x102ec0, 0x1031d0) are not read.
+    Pager { key: i32, secs: Option<i32> },
+    /// `MESSAGE_BRIEF`'s big card in the middle of the screen, as AmiGTA1
+    /// shows it.
+    Big { key: i32 },
+    /// `CANCEL_BRIEFING`: the pager is taken down, as AmiGTA1 does it.
+    PagerOff,
 }
 
 /// The lowest key a brief can have: below it GTA8.EXE stops (error -246).
@@ -360,8 +373,11 @@ pub struct Vm {
     events: Vec<(u32, Event)>,
     /// Texts shown since the last [`Vm::drain_briefs`].
     briefs: Vec<Brief>,
-    /// The game frame: 7 of every 15 ticks.
-    frame: Ratio,
+    /// The running process's second counter while its command runs
+    /// (0x32a508): read from its slot first and written back after, even
+    /// into a slot the command has just freed.
+    #[serde(skip)]
+    cur_x2: i16,
     /// Commands already logged as waiting, by index, so each is logged once.
     waiting: BTreeSet<usize>,
     log: Vec<String>,
@@ -400,7 +416,7 @@ impl Vm {
             clock: 0,
             events: Vec::new(),
             briefs: Vec::new(),
-            frame: crate::clock::game_frame(),
+            cur_x2: 0,
             waiting: BTreeSet::new(),
             log: Vec::new(),
         };
@@ -433,6 +449,7 @@ impl Vm {
             trigger: 0,
             parent: -1,
             keep: 0,
+            x2: 0,
         };
         vm
     }
@@ -750,9 +767,9 @@ impl Vm {
             .collect()
     }
 
-    /// One simulation tick: a game frame of the script when the clock says.
-    pub fn tick(&mut self, w: &mut dyn ScriptWorld) {
-        if self.frame.step() {
+    /// One simulation tick: a game frame of the script when `dos_frame` is true.
+    pub fn tick(&mut self, w: &mut dyn ScriptWorld, dos_frame: bool) {
+        if dos_frame {
             self.run_frame(w);
         }
     }
@@ -986,16 +1003,18 @@ impl Vm {
             self.trigger_set(trigger, TriggerState::Started);
         }
         let slot = (FIRST_SCRIPT_SLOT..SLOTS).find(|&s| !self.procs[s].in_use)?;
-        let keep = self.procs[slot].keep;
+        let Proc { keep, x2, .. } = self.procs[slot];
         self.procs[slot] = Proc {
             in_use: true,
             cmd: self.cmd_index(label),
             state: 1,
             trigger,
             parent,
-            // The keep class is not set here: a slot freed without clearing
-            // it hands the old one on (0x75e90 writes every field but it).
+            // The keep class and the second counter are not set here: a slot
+            // freed without clearing them hands the old ones on (0x75e90
+            // writes neither).
             keep,
+            x2,
         };
         Some(slot)
     }
@@ -1191,12 +1210,15 @@ impl Vm {
             return;
         };
         let (op, p) = (c.op, c.p);
+        self.cur_x2 = self.procs[slot].x2;
         let outcome = match op {
             None => {
                 Step::Wait("a name GTA8.EXE does not know: the original stops here (error -182)")
             }
             Some(op) => self.run(op, p, slot, ci, w),
         };
+        // 0xa1568: the counter goes back to the slot after every command.
+        self.procs[slot].x2 = self.cur_x2;
         if let Step::Wait(why) = outcome {
             self.wait_on(ci, why);
         }
@@ -1367,7 +1389,7 @@ impl Vm {
             }
             // 0xa5d0b: text p5 on the mobile; moves on by p2 without pay.
             Op::MobileBrief => {
-                self.briefs.push(Brief {
+                self.briefs.push(Brief::Box {
                     icon: BriefKind::Mobile,
                     key: p5,
                 });
@@ -1384,7 +1406,7 @@ impl Vm {
                 if key < FIRST_BRIEF_KEY {
                     return Step::Wait("BRIEF of a key below 1000: the original stops here");
                 }
-                self.briefs.push(Brief {
+                self.briefs.push(Brief::Box {
                     icon: BriefKind::Phone,
                     key,
                 });
@@ -1635,13 +1657,38 @@ impl Vm {
                 if key < FIRST_BRIEF_KEY {
                     return Step::Wait("SPEECH_BRIEF of a key below 1000: the original stops here");
                 }
-                self.briefs.push(Brief {
+                self.briefs.push(Brief::Box {
                     icon: BriefKind::Talk,
                     key,
                 });
                 self.log.push(format!("mission: brief {key} (speech)"));
                 self.success(slot)
             }
+            // AmiGTA1's: text p5 on the pager, then on by p2 without pay.
+            Op::PBrief => self.pager(p5, None, slot),
+            // AmiGTA1's: text p5 on the pager with p4 seconds counting down
+            // beside it, then on by p2 without pay.
+            Op::PBriefTimed => self.pager(p5, Some(p4), slot),
+            // AmiGTA1's: the pager is taken down, then pay and take p2. GTA's
+            // scripts name the `P_BRIEF_TIMED` in p1 and give no p5.
+            Op::CancelBriefing => {
+                self.briefs.push(Brief::PagerOff);
+                self.log.push("mission: the pager is taken down".into());
+                self.paid(slot, w)
+            }
+            // AmiGTA1's: text p5 on the big card in the middle of the screen
+            // (2500 MISSION COMPLETE!, 2501 MISSION FAILED!), then on by p2
+            // without pay. Every key GTA's scripts give it is 1000 or more.
+            Op::MessageBrief => {
+                if p5 < FIRST_BRIEF_KEY {
+                    return Step::Wait("MESSAGE_BRIEF of a key below 1000: not read");
+                }
+                self.briefs.push(Brief::Big { key: p5 });
+                self.log.push(format!("mission: message {p5}"));
+                self.success(slot)
+            }
+            // 0x7b810.
+            Op::Answer => self.answer_call(p, slot, ci, w),
             // 0x7d400.
             Op::Mphone => self.mphone(p, slot, ci, w),
             // 0xa7172: the loop and clean-ups above, then pay and move on.
@@ -1844,6 +1891,110 @@ impl Vm {
         }
     }
 
+    /// `P_BRIEF` and `P_BRIEF_TIMED`: text `key` on the pager, with `secs`
+    /// counting down beside it, then on by p2 without pay. A key below 1000
+    /// stops the original (0xf1c00 and 0xf1c90, error -246); what they show
+    /// (0x102ec0, 0x1031d0) is not read, so this is AmiGTA1's pager.
+    fn pager(&mut self, key: i32, secs: Option<i32>, slot: usize) -> Step {
+        if key < FIRST_BRIEF_KEY {
+            return Step::Wait("a pager text of a key below 1000: the original stops here");
+        }
+        self.briefs.push(Brief::Pager { key, secs });
+        self.log.push(match secs {
+            Some(s) => format!("mission: pager {key}, {s} seconds"),
+            None => format!("mission: pager {key}"),
+        });
+        self.success(slot)
+    }
+
+    /// `ANSWER` (0x7b810): p1's phone rings for him alone, and he has until
+    /// it has rung p4 times to pick it up. It never pays: arriving, it
+    /// writes 1 into its own p5.
+    /// - Arriving, the process's state becomes p4 + 10, its count of rings
+    ///   to go, and the phone shows frame 2 (0xf1b10).
+    /// - The process's second counter waits out the frames between rings.
+    ///   At 0 the phone rings (0xf1dd0: its frame rocks between 2 and 3 and
+    ///   the ring sounds), the counter is set to 50 and the count goes down
+    ///   by one: a ring every 51 frames. The ring that brings the count to
+    ///   10 is the last: the phone goes still (frame 1) and the process
+    ///   takes p3.
+    /// - He answers it on foot within 16 of the original's pixels of it on
+    ///   both axes (0xf17a0, and his ped's +0x66 not 6 or 7): it goes still
+    ///   and the process takes p2. Unlike `MPHONE`'s phones, it keeps its
+    ///   handle, and the phone lock is neither read nor set.
+    ///
+    /// Not read: 0xf1f80 on arriving and 0xf20a0 on stopping. For a phone
+    /// with a number (its +8 above 0) the original also asks 0xeedd0 about
+    /// him each frame, and may then take p3 for an answer; no `ANSWER` in
+    /// GTA's scripts names one, so that waits.
+    fn answer_call(
+        &mut self,
+        p: [i32; 5],
+        slot: usize,
+        ci: usize,
+        w: &mut dyn ScriptWorld,
+    ) -> Step {
+        const RING_FRAMES: i16 = 50;
+        const RUNG_OUT: u16 = 10;
+        let [p1, _, _, p4, _] = p;
+        let d = self.decl_index(p1);
+        if self.decls[d].kind != Some(DeclKind::Telephone) {
+            return Step::Wait(
+                "ANSWER of a declaration that is not a TELEPHONE: the original reads it as one",
+            );
+        }
+        if self.decls[d].second > 0 {
+            return Step::Wait(
+                "ANSWER of a phone with a number: the original's check of him (0xeedd0) is not read",
+            );
+        }
+        if self.decls[d].handle < 0 {
+            return Step::Wait(
+                "ANSWER of a phone with no handle: the original hands its routines -1",
+            );
+        }
+        if self.procs[slot].state == 1 {
+            // A word, as the original keeps it.
+            self.procs[slot].state = (p4 + 10) as u16;
+            self.phones_frame(&[d], 2);
+            self.cmds[ci].p[4] = 1;
+            self.log.push(format!("mission: phone {p1} rings for him"));
+        }
+        if self.cur_x2 != 0 {
+            self.cur_x2 -= 1;
+        } else {
+            if let Some(ph) = self.phone_mut(d) {
+                ph.frame = match ph.frame {
+                    2 => 3,
+                    3 => 2,
+                    f => f,
+                };
+                let block = ph.block;
+                w.phone_sound(block);
+            }
+            self.cur_x2 = RING_FRAMES;
+            let count = self.procs[slot].state.wrapping_sub(1);
+            self.procs[slot].state = count;
+            if count == RUNG_OUT {
+                self.phones_frame(&[d], 1);
+                self.log.push(format!("mission: phone {p1} rang out"));
+                return self.failure(slot);
+            }
+        }
+        let [x, y, _] = original_pixels(&self.decls[d]);
+        let (px, py, _) = w.player_pos();
+        let (hx, hy) = (px >> 15, py >> 15);
+        if (x - hx).abs() < ANSWER_REACH_PX
+            && (y - hy).abs() < ANSWER_REACH_PX
+            && w.player_on_foot()
+        {
+            self.phones_frame(&[d], 1);
+            self.log.push(format!("mission: phone {p1} answered"));
+            return self.success(slot);
+        }
+        Step::Stay
+    }
+
     /// 0x7d700: he answered the `i`th phone, `d`. Every other process ends
     /// and the clean-ups run, as for `RESET`. The process moves on by p2,
     /// then `i` commands further, so each phone has its own line. That phone
@@ -1866,7 +2017,6 @@ impl Vm {
 
     /// Everything that decides later frames.
     pub fn sim_hash(&self, h: &mut StateHasher) {
-        h.u32(self.frame.phase());
         h.bool(self.started);
         for p in &self.procs {
             h.bool(p.in_use);
@@ -1877,6 +2027,7 @@ impl Vm {
                 h.i32(p.parent);
             }
             h.i32(p.keep);
+            h.i32(i32::from(p.x2));
         }
         for t in &self.triggers {
             h.u8(t.state as u8);
@@ -2401,7 +2552,7 @@ mod tests {
         frames(&mut v, &mut w, 2);
         assert_eq!(
             v.drain_briefs(),
-            vec![Brief {
+            vec![Brief::Box {
                 icon: BriefKind::Mobile,
                 key: 1001
             }]
@@ -2721,7 +2872,7 @@ mod tests {
         frames(&mut v, &mut w, 3);
         assert_eq!(
             v.drain_briefs(),
-            vec![Brief {
+            vec![Brief::Box {
                 icon: BriefKind::Phone,
                 key: 1002
             }]
@@ -2729,6 +2880,137 @@ mod tests {
         assert!(w.paid.is_empty(), "p5 is the text, not pay");
         assert_eq!(on(&v), (1, "BRIEF"), "a key below 1000 stops the original");
         assert!(v.drain_log().iter().any(|l| l.contains("1 BRIEF waits")));
+    }
+
+    #[test]
+    fn the_pager_and_the_big_card_show_and_cancel_briefing_takes_the_pager_down() {
+        let mut v = vm(
+            "-1\n0 P_BRIEF_TIMED 0 0 0 18 1500\n1 P_BRIEF 0 0 0 0 1400\n\
+            2 MESSAGE_BRIEF 0 0 0 0 2501\n3 CANCEL_BRIEFING 0 0 0 0 40\n\
+            4 P_BRIEF_TIMED 0 0 0 18 999\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 5);
+        assert_eq!(
+            v.drain_briefs(),
+            vec![
+                Brief::Pager {
+                    key: 1500,
+                    secs: Some(18)
+                },
+                Brief::Pager {
+                    key: 1400,
+                    secs: None
+                },
+                Brief::Big { key: 2501 },
+                Brief::PagerOff,
+            ]
+        );
+        assert_eq!(w.paid, vec![40], "CANCEL_BRIEFING alone pays");
+        assert_eq!(
+            on(&v),
+            (4, "P_BRIEF_TIMED"),
+            "a key below 1000 stops the original"
+        );
+    }
+
+    /// Liberty City's second job's call: `72 TELEPHONE` and `210 ANSWER`.
+    const CALL: &str = "72 1 (109,121,4) TELEPHONE 0 0\n-1\n\
+        0 ANSWER 72 0 420 10 2500\n1 DONOWT 0 0 0 0 0\n420 DONOWT 0 0 0 0 0\n-1\n";
+
+    #[test]
+    fn answer_rings_every_51_frames_and_takes_p3_after_p4_rings() {
+        let mut v = vm(CALL);
+        let mut w = Fake {
+            block: Some((100, 121)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.phone_rings, vec![[109, 121, 4]], "it rings at once");
+        assert_eq!(v.phones[0].frame, 3, "frame 2 arriving, rocked by the ring");
+        assert_eq!(v.procs[0].state, 19, "p4 + 10, less a ring");
+        assert_eq!(v.cmds[0].p[4], 1, "its p5 is a flag now");
+        frames(&mut v, &mut w, 50);
+        assert_eq!(w.phone_rings.len(), 1);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.phone_rings.len(), 2, "a ring every 51 frames");
+        assert_eq!(v.phones[0].frame, 2);
+        // The tenth ring is the last.
+        frames(&mut v, &mut w, 8 * 51 - 1);
+        assert_eq!(on(&v), (0, "ANSWER"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.phone_rings.len(), 10);
+        assert_eq!(on(&v), (420, "DONOWT"), "rung out: p3");
+        assert_eq!(v.phones[0].frame, 1, "still");
+        assert!(w.paid.is_empty(), "ANSWER never pays");
+    }
+
+    #[test]
+    fn answer_takes_p2_once_he_picks_it_up_on_foot() {
+        let mut v = vm(CALL);
+        let (x, y) = (109 * 64 + 32, 121 * 64 + 32);
+        let mut w = Fake {
+            at: Some((x + 16, y)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (0, "ANSWER"), "16 pixels off is too far");
+        w.at = Some((x + 15, y - 15));
+        w.car = Some(10);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (0, "ANSWER"), "not from a car");
+        w.car = None;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "DONOWT"));
+        assert_eq!(v.phones[0].frame, 1, "still");
+        assert_eq!(v.decls[0].handle, 0, "unlike MPHONE's, it keeps its handle");
+        assert!(!v.phone_lock && !v.ringing);
+        assert!(w.paid.is_empty());
+        assert_eq!(v.procs[0].x2, 47, "the counter stays where it was");
+    }
+
+    #[test]
+    fn the_ring_counter_carries_on_to_the_next_answer_in_the_slot() {
+        let mut v = vm(
+            "72 1 (109,121,4) TELEPHONE 0 0\n73 1 (120,121,4) TELEPHONE 0 0\n-1\n\
+            0 ANSWER 72 0 420 10 0\n1 ANSWER 73 0 420 10 0\n420 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            at: Some((109 * 64 + 32, 121 * 64 + 32)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "ANSWER"), "answered as it first rang");
+        w.at = None;
+        w.block = Some((100, 100));
+        w.phone_rings.clear();
+        frames(&mut v, &mut w, 50);
+        assert!(
+            w.phone_rings.is_empty(),
+            "the first phone's 50 frames run out"
+        );
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.phone_rings, vec![[120, 121, 4]]);
+    }
+
+    #[test]
+    fn answer_waits_on_a_phone_with_a_number_or_anything_else() {
+        let mut v = vm(
+            "72 1 (109,121,4) TELEPHONE 3 0\n73 (1,1,4) TARGET 0 0\n-1\n\
+            0 ANSWER 72 0 420 10 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (0, "ANSWER"));
+        assert!(w.phone_rings.is_empty());
+        assert!(
+            v.drain_log()
+                .iter()
+                .any(|l| l.contains("a phone with a number"))
+        );
+        let mut v = vm("73 (1,1,4) TARGET 0 0\n-1\n0 ANSWER 73 0 420 10 0\n-1\n");
+        frames(&mut v, &mut w, 1);
+        assert!(v.drain_log().iter().any(|l| l.contains("not a TELEPHONE")));
     }
 
     /// Liberty City's first job's car: `189 FUTURECAR`, model 18, turned 256.
@@ -3014,7 +3296,7 @@ mod tests {
         frames(&mut v, &mut w, 1);
         assert_eq!(
             v.drain_briefs(),
-            vec![Brief {
+            vec![Brief::Box {
                 icon: BriefKind::Talk,
                 key: 1004
             }]

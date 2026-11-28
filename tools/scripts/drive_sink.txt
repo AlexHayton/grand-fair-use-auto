@@ -6,7 +6,6 @@
 # first surface under it is the water on layer 1, so the car is lost and
 # he drowns. Until M6 he then starts again where the script began.
 #
-# oracle: drive
 # section: 1
 # expect: car: jump from (91,105) layer 3
 # expect: car: jump fell short at (91,106)

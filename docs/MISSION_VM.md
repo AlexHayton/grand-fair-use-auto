@@ -57,6 +57,13 @@ There are 32 slots, kept in parallel arrays indexed by slot:
 | 0x292468 | its parent slot, or -1                                         |
 | 0x2d2580 | its keep class. `RESET` spares 1 and 2 (reads as `KEEP_THIS_PROC` and the frenzy's) |
 | 0x26cf70 | a value every child copies from its parent                     |
+| 0x2923a8 | a second counter (a word), used only by `ANSWER` and `GOTO_DROPOFF` |
+
+**The second counter.** The scheduler copies it to 0x32a508 before a
+command and back after it (0xa1568), even into a slot the command has just
+freed. Moving on does not clear it, and nor does `PROC_START`; only ending
+another process does (0x7a7c0). So it carries over from command to
+command, and from one process to the next in the slot.
 
 Slots 0 to 3 belong to the players, which reads as up to four in a network
 game. At the end of the loader (0x7a695), each player's slot is in use at
@@ -99,7 +106,9 @@ another section first, a stale index from that section is used.
   `DECCOUNT`, `POWERUP_OFF`, `IS_POWERUP_DONE`, `PARKED_ON`, `ARROWCAR`,
   `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`, `IS_GOAL_DEAD`, `PARK`.
 - **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`,
-  `POWERUP_ON`. In the brief commands, p5 is the text key.
+  `POWERUP_ON`, `ANSWER`. In the brief commands, p5 is the text key.
+- **From AmiGTA1, not read:** `CANCEL_BRIEFING` pays; `P_BRIEF`,
+  `P_BRIEF_TIMED` and `MESSAGE_BRIEF` do not.
 
 AmiGTA1 pays on 17 named commands only. GTA's scripts carry a non-zero p5 on
 `SURVIVE` 94 times and on `DISABLE` 27 times, so the difference is in the
@@ -217,6 +226,9 @@ data. Which commands pay is to be read case by case as each is ported.
 - **`MPHONE`** (0x7d400, see _Phones_): it rings p3 phones, labelled p1,
   p1 + 1 and on, until the player answers one or goes out of reach. It
   never pays. In one section the labels name no `TELEPHONE`.
+- **`ANSWER`** (0xa161e, then 0x7b810, see _Phones_): p1's phone rings p4
+  times, a ring every 51 frames. He picks it up to take p2; once it has
+  rung out it takes p3. It never pays.
 - **`MOBILE_BRIEF`**: it shows text p5 to the root player (0xf1cd0) and
   moves on by p2. A p2 of -1 ends the process through the routine that
   re-arms its trigger.
@@ -572,6 +584,37 @@ Liberty City's opening turns on the seven bomb shop doors (31500 to
    - The ringing flag clears.
    - The lock goes on, and an event clears it 250 frames later.
 
+**`ANSWER`** (0x7b810): one phone, p1, rings for him alone, and the job
+waits for him to pick it up. Liberty City's second job is called this way
+(`210 ANSWER 72 0 420 10 2500`).
+1. **Arriving** (state 1): the state becomes p4 + 10, the count of rings to
+   go. The phone shows frame 2 (0xf1b10), 0xf1f80 runs on it (not read),
+   and the command writes 1 into its own p5, which it uses as a flag from
+   then on. So p5 is never pay.
+2. **The rings:** the process's second counter (see _Processes_) waits out
+   the frames between them. At 0 the phone rings (0xf1dd0: its frame rocks
+   between 2 and 3, and the ring sounds), the counter is set to 50, and the
+   state goes down by one, so there is a ring every 51 frames. The ring that
+   brings the state to 10 is the last: the phone goes still (0xf1b10 with
+   1, then 0xf20a0, not read), and the process takes p3. So p4 is the
+   number of rings: 10 of them last 460 frames, about 20 seconds.
+3. **The answer**, each frame, ring or not: he stands within 16 pixels of
+   the phone on both axes (0xf17a0), and his ped's +0x66 is not 6 or 7.
+   The phone goes still as above, and the process takes p2.
+4. Unlike `MPHONE`, it keeps the phone's handle, and it neither reads nor
+   sets the phone lock or the ringing flag.
+
+For a phone with a number (its +8 above 0), while the flag in p5 is still
+1, 0xeedd0 is asked each frame about him and that number less one (not
+read). If it gives anything but 1, the flag clears for good, and he cannot
+pick up on that frame. From then on, an answer on a ring's frame takes p3
+instead of p2; one between rings still takes p2. All 47 `ANSWER`s in GTA's
+scripts name a `TELEPHONE` whose first number is 0, so none of this runs.
+
+In gfa-sim (`Vm::answer_call`), all of this but 0xf1f80 and 0xf20a0. For a
+phone with a number, the process waits, logged. The arrival counts in the
+second counter, which `Proc::x2` keeps as the original's does.
+
 ## Timed events
 
 0x10b50(frames, kind, value) puts an event on a queue at 0x142880, kept
@@ -628,6 +671,27 @@ The brief box is 0x101f00(icon, text). Its icons are Arrow sprites 11, 10,
 art's base. Icons 0 to 2 outrank 3 to 5. gfa-app's brief box
 (`gfa_app::hud`) came from AmiGTA1 and already uses these sprites in this
 order. The VM's briefs go to it through the world's HUD events.
+
+**The pager and the big card: from AmiGTA1.** What kinds 0 and 2 show
+(0x102ec0, 0x1031d0) is not read, and nor is `MESSAGE_BRIEF`'s routine or
+`CANCEL_BRIEFING`'s. gfa-sim does what AmiGTA1 does (`gta_script_run.c`),
+each moving on by p2:
+- `P_BRIEF` puts text p5 on the pager at the top left, and `P_BRIEF_TIMED`
+  adds p4 seconds counting down beside it. Neither pays. Its keys are
+  1500 ("Time left..."), or 2502 and 3502, rows of dots for a bare
+  countdown.
+- `MESSAGE_BRIEF` puts text p5 on the big card in the middle of the
+  screen: 2500 "MISSION COMPLETE!", 2501 "MISSION FAILED!". It does not
+  pay.
+- `CANCEL_BRIEFING` takes the pager down and pays. Its p1 names the
+  `P_BRIEF_TIMED` whose text it ends; AmiGTA1 takes down whatever is on the
+  pager, and so does gfa-sim.
+
+Ours, in gfa-app: AmiGTA1's pager goes once its text has scrolled past,
+which would take a countdown with it in a few seconds. gfa-app keeps the
+pager up while a countdown has seconds left, its text going round again,
+until it runs out or `CANCEL_BRIEFING` takes it down. A DOS run of the
+second job's call would show what the original does.
 
 ## Cars
 
@@ -809,7 +873,9 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
   - the view rectangle, from gfa-sim's model of the camera;
   - the arrow: placed each frame as 0xff0e0 does, on a fixed point or on
     a car, and drawn from the style;
-  - the briefs, shown in gfa-app's brief box;
+  - the briefs, shown in gfa-app's brief box, and the pager and big card,
+    as AmiGTA1 shows them (see _Briefs_);
+  - `ANSWER`'s call, with the second counter it rings by;
   - `PARKED_ON`'s cars, which stand in gfa-sim's fleet as the mission's.
     The clearing of their place and `RESET`'s clean-up are not ported;
   - `PARK`, but for the walk out of the garage (see _Cars_);
@@ -846,19 +912,28 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
     in, and `135 PARK` stands him outside, pays 20000 and shuts the door;
     the car is taken away. `170 CLOSE_DOOR` shuts it again, `175
     SPEECH_BRIEF` shows 1004, `178 DOOR_OFF` turns it off and `190 ARROW`
-    points at phone 72 for the next job, where the run waits on `205
-    P_BRIEF_TIMED`.
+    points at phone 72 for the next job.
+  - **The second job's call.** `205 P_BRIEF_TIMED` puts 1500 on the pager
+    with 18 seconds, and `210 ANSWER` rings phone 72 for him. If he picks
+    it up, `211 CANCEL_BRIEFING` takes the pager down, `212 POWERUP_ON`
+    puts out a kill frenzy crate, and `230 SPEECH_BRIEF` shows 1005. The
+    run then waits on `274 PED_ON`. If it rings out, `422 MESSAGE_BRIEF`
+    shows 2501 and `475 RESET` puts the phones back for another go.
   - **The checks.** `tools/scripts/mission_opening.txt`,
-    `mission_crates.txt`, `mission_phones.txt` and `mission_job1.txt`
-    check this.
-- **Next:** the second job's commands (`P_BRIEF_TIMED`, `ANSWER`,
-  `CANCEL_BRIEFING`, `MESSAGE_BRIEF`), and the section's own cars
-  (`PARKED`), which the later jobs' car commands name.
+    `mission_crates.txt`, `mission_phones.txt`, `mission_job1.txt`,
+    `mission_job2.txt` and `mission_job2_missed.txt` check this.
+- **Next:** the second job's people (`PED_ON`, `ARROWPED`, `PED_BACK`, from
+  the `FUTUREPED`s) and its bank (`BANK_ALARM_ON`, `BANK_ROBBERY`,
+  `BANK_ALARM_OFF`), its side processes (`IS_PED_ARRESTED`), and the
+  section's own cars (`PARKED`), which the later jobs' car commands name.
 - **Still to read:**
   - the other trigger types;
   - the per-kind `ENABLE` routine;
-  - the brief clean-ups (0x102260, 0x1029a0), and kinds 0 and 2 of the
-    brief routine (0x102ec0, 0x1031d0);
+  - the brief clean-ups (0x102260, 0x1029a0), kinds 0 and 2 of the brief
+    routine (0x102ec0, 0x1031d0), and `MESSAGE_BRIEF`'s and
+    `CANCEL_BRIEFING`'s cases, which gfa-sim takes from AmiGTA1;
+  - for `ANSWER`: 0xf1f80, 0xf20a0 and the check for a phone with a number
+    (0xeedd0);
   - `RESET`'s test for keeping a car (0x1e0f0);
   - for the doors: the other door kinds' loaders and which check type each
     gets, the original's collision with a door's face, and 0xe7d30;

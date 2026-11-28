@@ -7,7 +7,6 @@
 # counter-punch, which M6b measures). Held, the key punches again as each
 # punch ends. Then he runs with it held, punching on the run.
 #
-# oracle: walk
 # section: 1
 # expect: player: punch - ped
 # reject: no walkable layer
