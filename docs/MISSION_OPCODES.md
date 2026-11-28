@@ -122,7 +122,7 @@ them.
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
 - **Commands it carries out in part:**
   - `ENABLE`: it waits when the declaration is a door or a watch trigger.
-  - `ARROW`: it waits when the target is something that moves. The arrow
+  - `ARROW`: it handles script-created cars but waits on other moving targets. The arrow
     is placed each frame as the original places it, and drawn.
   - `GENERAL_ONSCREEN`: it waits when the target is something that moves.
     It tests the original's view rectangle, built from gfa-sim's model of

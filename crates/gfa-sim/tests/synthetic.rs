@@ -362,6 +362,57 @@ fn get_into_a_parked_car_and_out() {
 }
 
 #[test]
+fn garage_dropoff_faces_away_and_frames_the_door() {
+    use gfa_sim::script_world::ScriptWorld;
+
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    for (turn, heading, lead) in [
+        (0, 128, (0, -32)),
+        (256, 64, (-32, 0)),
+        (512, 0, (0, 32)),
+        (768, 192, (32, 0)),
+    ] {
+        let mut w = world(&b, south(15, 15));
+        w.view = SimView::GAME;
+        w.put_in_car(0, 15, 15, 128);
+        assert!(w.park_walk_out((15 * 64, 15 * 64), turn));
+        assert_eq!(w.doing, Doing::OnFoot);
+        assert_eq!(w.player.angle, heading);
+        assert_eq!(w.camera.lead, (lead.0 << 16, lead.1 << 16));
+        for _ in 0..40 {
+            w.camera.follow(w.view, None);
+        }
+        assert_eq!(w.camera.lead, (0, 0));
+    }
+}
+
+#[test]
+fn garage_camera_stays_at_the_entrance_while_the_car_moves() {
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    let mut w = world(&b, south(16, 15));
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n191 (15,15,3) DOOR 1 11 7\n-1\n0 DOOR_ON 191 0 0 0 0\n1 DONOWT 0 0 0 0 0\n-1\n";
+    let sections = gfa_formats::mission::parse(text.as_bytes()).unwrap();
+    w.load_section(&sections[0]);
+    assert!(w.start_mission());
+    w.put_in_car(0, 16, 15, 128);
+    run(&mut w, Buttons::NONE, 8);
+    let target = ((15_i64 * 32 + 37) << 16, (15_i64 * 32 + 16) << 16);
+    assert_eq!(w.view_centre(), target);
+    let car = &mut w.driven.as_mut().unwrap().veh;
+    car.y += 10 << 16;
+    car.oy += 10 << 16;
+    run(&mut w, Buttons::NONE, 2);
+    assert_eq!(w.view_centre(), target);
+    let car = &mut w.driven.as_mut().unwrap().veh;
+    car.x += 4_i64 * 32 << 16;
+    car.ox += 4_i64 * 32 << 16;
+    run(&mut w, Buttons::NONE, 2);
+    assert_ne!(w.view_centre(), target);
+}
+
+#[test]
 fn nobody_gets_out_at_speed() {
     let mut b = CmpBuilder::new(1);
     street(&mut b, 5..25, 5..60);

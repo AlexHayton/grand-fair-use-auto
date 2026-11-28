@@ -745,6 +745,14 @@ impl World {
         if dos_frame {
             let car = self.in_car().map(|d| (d.veh.speed(), d.veh.ang16 as i32));
             self.camera.follow(self.view, car);
+            if self.view.follows && self.doing == Doing::Driving {
+                if let (Some(d), Some(vm)) = (&self.driven, &self.mission) {
+                    let pos = (d.veh.ox, d.veh.oy);
+                    if let Some(target) = vm.garage_camera_target(pos.0, pos.1, d.layer) {
+                        self.camera.lock_centre(pos, target);
+                    }
+                }
+            }
         }
         let centre = self.run_traffic();
         self.run_trains();

@@ -13,6 +13,9 @@ use winit::keyboard::KeyCode;
 
 pub(crate) const SECTIONS: [u32; 6] = [1, 2, 102, 103, 202, 203];
 
+/// Short commit hash baked in by release builds (`GFA_COMMIT_HASH`).
+const BUILD_COMMIT: Option<&str> = option_env!("GFA_COMMIT_HASH");
+
 #[derive(PartialEq)]
 enum Page {
     Title,
@@ -210,6 +213,9 @@ impl Menu {
                 c.icon("KEY", frame, 114., 198. + 40. * self.title_row as f32);
                 c.picture("F_BMG", 27., 408.);
                 c.picture("F_DMA", 538., 360.);
+                if let Some(commit) = BUILD_COMMIT.filter(|s| !s.is_empty()) {
+                    c.text("MMISS", commit, 632., 464., Max);
+                }
                 if c.action("MTEXT", "Esc: Quit", 320., 450., Center).clicked() || esc {
                     self.sounds.push(MenuSfx::Cancel);
                     self.quit = true;

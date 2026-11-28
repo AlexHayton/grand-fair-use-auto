@@ -351,9 +351,9 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 /// The commands the VM carries out for some of their uses:
 /// - `ENABLE` waits on the doors and the watch triggers, whose own routine
 ///   is not ported.
-/// - `ARROW` and `GENERAL_ONSCREEN` wait on anything that moves (a car, a
-///   person). Both use the original's view rectangle, built from gfa-sim's
-///   model of the camera.
+/// - `ARROW` supports script-created cars but waits on other moving targets.
+///   `GENERAL_ONSCREEN` waits on moving targets. Both use the original's
+///   view rectangle, built from gfa-sim's model of the camera.
 /// - `POWERUP_ON` waits on the 56 uses whose label names no `POWERUP`
 ///   (sections 102 and 103), and `MPHONE` on its one whose labels name no
 ///   `TELEPHONE`.

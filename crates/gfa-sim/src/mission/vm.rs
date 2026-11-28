@@ -569,6 +569,33 @@ impl Vm {
         }
     }
 
+    /// The nearest active garage entrance within its car-opening radius.
+    /// Coordinates are in simulation pixels, with the target just outside
+    /// the door, matching where PARK leaves the player.
+    pub fn garage_camera_target(&self, x: i64, y: i64, layer: i32) -> Option<(i64, i64)> {
+        let (bx, by) = ((x >> 21) as i32, (y >> 21) as i32);
+        self.doors
+            .iter()
+            .filter(|d| {
+                d.on && d.place.block[2] == layer && near(d.place.block, DOOR_RADIUS, bx, by)
+            })
+            .map(|d| {
+                let [x, y, _] = d.place.block;
+                let (x, y) = (i64::from(x) * 32, i64::from(y) * 32);
+                let (x, y) = match d.place.facing {
+                    0 => (x - 5, y + 16),
+                    1 => (x + 37, y + 16),
+                    2 => (x + 16, y - 5),
+                    _ => (x + 16, y + 37),
+                };
+                (x << 16, y << 16)
+            })
+            .min_by_key(|&(tx, ty)| {
+                let (dx, dy) = ((tx - x) >> 16, (ty - y) >> 16);
+                dx * dx + dy * dy
+            })
+    }
+
     /// 0xe84e0: door `k` opens. Its block becomes field for good (0x69450
     /// with 0x40), and its animation runs forwards from the first frame.
     /// gfa-sim takes its wall away now, as AmiGTA1 does.
@@ -1538,10 +1565,19 @@ impl Vm {
                     self.arrow = None;
                 } else {
                     let d = &self.decls[self.decl_index(p1)];
-                    if d.kind.is_some_and(moves) {
+                    let [mut x, mut y, z] = if d.kind == Some(DeclKind::Car) {
+                        let Ok(Some(i)) = self.script_car(self.decl_index(p1)) else {
+                            return Step::Wait("ARROW at a car that is not available");
+                        };
+                        let Some((x, y)) = w.car_pos(self.cars[i]) else {
+                            return Step::Wait("ARROW at a car that is not available");
+                        };
+                        [x >> 16, y >> 16, original_pixels(d)[2]]
+                    } else if d.kind.is_some_and(moves) {
                         return Step::Wait("ARROW at something that moves: not ported");
-                    }
-                    let [mut x, mut y, z] = original_pixels(d);
+                    } else {
+                        original_pixels(d)
+                    };
                     if x % 64 == 0 && y % 64 == 0 {
                         x += 32;
                         y += 32;
@@ -1811,8 +1847,8 @@ impl Vm {
     ///    runs 0xcd7f0 when the car is in its trigger's area; not read.)
     /// 2. Once the car is inside the door's block by half its length,
     ///    coming in from p4's side, the game takes it over and he gets out
-    ///    and walks to a point just outside the door, facing it (gfa-sim
-    ///    stands him there at once: [`ScriptWorld::park_walk_out`]).
+    ///    and walks to a point just outside the door (gfa-sim stands him
+    ///    there at once, facing away: [`ScriptWorld::park_walk_out`]).
     /// 3. Once he is out of it, the door shuts (0xe8580), the car is no
     ///    longer the mission's and goes 10 frames later, and the command
     ///    pays p5 and takes p2. (The original pushes a car that rolled back
@@ -3060,6 +3096,31 @@ mod tests {
     }
 
     #[test]
+    fn arrow_at_mission_tanker_uses_its_position_and_continues() {
+        let mut v = vm("230 (159,133,4) FUTURECAR 44 512\n-1\n\
+            0 PARKED_ON 230 0 0 0 0\n1 ARROW 230 0 0 0 0\n\
+            2 STEAL 230 0 0 0 5000\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        let a = v.arrow.unwrap();
+        assert_eq!(a.follows, Follows::Point);
+        assert_eq!(
+            a.target,
+            [(159 * 64 + 32) << 16, (133 * 64 + 32) << 16, 256 << 16]
+        );
+        assert!(a.at.is_some());
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "STEAL"));
+        w.made[0].at = (0, 0);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            v.arrow.unwrap().target,
+            a.target,
+            "ARROW records a fixed position"
+        );
+    }
+
+    #[test]
     fn arrowcar_follows_the_car_and_is_not_drawn_while_he_drives_it() {
         // He stands at block (10, 10)'s centre, (672, 672); the car is two
         // blocks east.
@@ -3231,6 +3292,29 @@ mod tests {
             (115, 104, 2, false),
             "the next block's west edge"
         );
+    }
+
+    #[test]
+    fn garage_camera_selects_nearby_enabled_doors_on_the_same_layer() {
+        let mut v = vm(&format!("{DOOR_191}0 DONOWT 0 0 0 0 0\n-1\n"));
+        let pos = (116_i64 * 32 << 16, 104_i64 * 32 << 16);
+        assert_eq!(v.garage_camera_target(pos.0, pos.1, 2), None);
+        v.doors[0].on = true;
+        for (facing, target) in [
+            (0, (114 * 32 - 5, 104 * 32 + 16)),
+            (1, (114 * 32 + 37, 104 * 32 + 16)),
+            (2, (114 * 32 + 16, 104 * 32 - 5)),
+            (3, (114 * 32 + 16, 104 * 32 + 37)),
+        ] {
+            v.doors[0].place.facing = facing;
+            v.doors[0].state = DoorState::Opening;
+            assert_eq!(
+                v.garage_camera_target(pos.0, pos.1, 2),
+                Some((target.0 << 16, target.1 << 16))
+            );
+        }
+        assert_eq!(v.garage_camera_target(pos.0, pos.1, 1), None);
+        assert_eq!(v.garage_camera_target(117_i64 * 32 << 16, pos.1, 2), None);
     }
 
     #[test]
