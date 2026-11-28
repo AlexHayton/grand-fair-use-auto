@@ -50,8 +50,19 @@ pub struct Canvas<'a> {
 
 impl<'a> Canvas<'a> {
     pub fn new(ui: &'a Ui, art: &'a mut Art, src: &'a dyn AssetSource) -> Self {
+        Self::with_backdrop(ui, art, src, Color32::BLACK)
+    }
+    pub fn new_overlay(ui: &'a Ui, art: &'a mut Art, src: &'a dyn AssetSource) -> Self {
+        Self::with_backdrop(ui, art, src, Color32::from_black_alpha(188))
+    }
+    fn with_backdrop(
+        ui: &'a Ui,
+        art: &'a mut Art,
+        src: &'a dyn AssetSource,
+        backdrop: Color32,
+    ) -> Self {
         let area = ui.max_rect();
-        ui.painter().rect_filled(area, 0., Color32::BLACK);
+        ui.painter().rect_filled(area, 0., backdrop);
         let scale = (area.width() / 640.).min(area.height() / 480.);
         Self {
             ui,

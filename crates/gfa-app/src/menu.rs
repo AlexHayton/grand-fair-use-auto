@@ -1,5 +1,5 @@
 //! The base game's title, player slots and chapter picker.
-mod art;
+pub(crate) mod art;
 use art::{Art, Canvas};
 use egui::{Align, Key};
 use gfa_assets::{AssetSource, Dataset, level};
@@ -31,7 +31,7 @@ pub struct Menu {
     pub save: CareerSave,
     chapters: Vec<(u32, String)>,
     chapter: usize,
-    art: Art,
+    pub(crate) art: Art,
     title_row: usize,
     option_row: usize,
     settings: [u8; 4],
@@ -117,16 +117,15 @@ impl Menu {
         };
         if key == KeyCode::Escape {
             self.capture = None;
-        } else if crate::controls::reserved_key(key)
-            || Action::ALL
-                .into_iter()
-                .any(|a| a != action && a.keys(&self.bindings).contains(&key))
-        {
-            self.binding_error = "That key already has an action.".into();
-        } else {
-            self.bindings.insert(action, key);
-            self.capture = None;
             self.binding_error.clear();
+        } else {
+            match crate::controls::assign_binding(&mut self.bindings, action, key) {
+                Ok(()) => {
+                    self.capture = None;
+                    self.binding_error.clear();
+                }
+                Err(msg) => self.binding_error = msg,
+            }
         }
         true
     }
@@ -276,26 +275,25 @@ impl Menu {
                     .resizable(false)
                     .anchor(egui::Align2::CENTER_CENTER, [0., 0.])
                     .show(ui.ctx(), |ui| {
-                        egui::Grid::new("game-keys").show(ui, |ui| {
-                            for action in Action::ALL {
-                                ui.label(action.layout().0);
-                                let label = if self.capture == Some(action) {
-                                    "Press a key…".into()
-                                } else {
-                                    action
-                                        .keys(&self.bindings)
-                                        .iter()
-                                        .map(|key| format!("{key:?}"))
-                                        .collect::<Vec<_>>()
-                                        .join(" / ")
-                                };
-                                if ui.button(label).clicked() {
-                                    self.capture = Some(action);
-                                    self.binding_error.clear();
-                                }
-                                ui.end_row();
-                            }
-                        });
+                        egui::ScrollArea::vertical()
+                            .max_height(340.0)
+                            .show(ui, |ui| {
+                                egui::Grid::new("game-keys").show(ui, |ui| {
+                                    for action in Action::ALL {
+                                        ui.label(action.layout().0);
+                                        let label = if self.capture == Some(action) {
+                                            "Press a key…".into()
+                                        } else {
+                                            action.label_for(&self.bindings)
+                                        };
+                                        if ui.button(label).clicked() {
+                                            self.capture = Some(action);
+                                            self.binding_error.clear();
+                                        }
+                                        ui.end_row();
+                                    }
+                                });
+                            });
                         if !self.binding_error.is_empty() {
                             ui.label(&self.binding_error);
                         }

@@ -53,6 +53,19 @@ pub struct OverlayActions {
     pub top_up: bool,
     pub launch: Option<u32>,
     pub setup: Option<crate::SetupAction>,
+    pub pause: crate::pause::PauseAction,
+}
+
+/// Everything the in-game Esc pause menu needs to draw this frame.
+pub struct PauseDraw<'a> {
+    pub pause: &'a mut crate::pause::PauseMenu,
+    pub art: &'a mut crate::menu::art::Art,
+    pub source: &'a dyn gfa_assets::AssetSource,
+    pub world: &'a gfa_sim::world::World,
+    pub style: &'a gfa_formats::style::Style,
+    pub level_name: &'a str,
+    pub bindings: &'a mut crate::controls::Bindings,
+    pub can_return_to_title: bool,
 }
 
 pub struct Overlay {
@@ -115,15 +128,18 @@ impl Overlay {
         size: (u32, u32),
         info: &OverlayInfo<'_>,
         mut menu: Option<&mut crate::menu::Menu>,
+        mut pause: Option<PauseDraw<'_>>,
     ) -> OverlayActions {
         let mut actions = OverlayActions::default();
-        if !self.visible && menu.is_none() && !info.needs_setup {
+        let pause_open = pause.as_ref().is_some_and(|p| p.pause.open);
+        if !self.visible && menu.is_none() && !info.needs_setup && !pause_open {
             return actions;
         }
         let (device, queue) = (&gpu.device, &gpu.queue);
         let input = self.state.take_egui_input(window);
         let mut debug_view = self.debug_view;
         let mut hud_filter = self.hud_filter;
+        let show_debug = self.visible;
         let output = self.ctx.run_ui(input, |ui| {
             if info.needs_setup {
                 egui::Window::new("Choose your game data")
@@ -157,13 +173,29 @@ impl Overlay {
                 actions.launch = menu.draw(ui, info.status);
                 return;
             }
-            let ctx = ui.ctx().clone();
-            egui::Window::new("debug")
-                .default_pos([12.0, 12.0])
-                .resizable(false)
-                .show(&ctx, |ui| {
-                    panel(ui, info, &mut debug_view, &mut hud_filter, &mut actions)
-                });
+            if let Some(p) = pause.as_mut()
+                && p.pause.open
+            {
+                actions.pause = p.pause.draw(
+                    ui,
+                    p.art,
+                    p.source,
+                    p.world,
+                    p.style,
+                    p.level_name,
+                    p.bindings,
+                    p.can_return_to_title,
+                );
+            }
+            if show_debug {
+                let ctx = ui.ctx().clone();
+                egui::Window::new("debug")
+                    .default_pos([12.0, 12.0])
+                    .resizable(false)
+                    .show(&ctx, |ui| {
+                        panel(ui, info, &mut debug_view, &mut hud_filter, &mut actions)
+                    });
+            }
         });
         self.debug_view = debug_view;
         self.hud_filter = hud_filter;

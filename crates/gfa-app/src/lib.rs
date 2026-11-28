@@ -9,8 +9,10 @@ mod career;
 mod controls;
 mod game;
 mod hud;
+mod map_view;
 mod menu;
 mod overlay;
+mod pause;
 #[cfg(test)]
 mod popin;
 mod save;
@@ -111,6 +113,8 @@ struct App {
     pending: Option<Level>,
     pending_hud: Option<(gfa_render::hud::HudFonts, Option<gfa_formats::fxt::Fxt>)>,
     menu: Option<menu::Menu>,
+    pause: pause::PauseMenu,
+    pause_art: Option<menu::art::Art>,
     playing_career: Option<save::CareerSave>,
     /// Retained while in-game so radio tracks can be read on demand.
     source: Option<Box<dyn AssetSource>>,
@@ -149,6 +153,8 @@ impl App {
             pending: None,
             pending_hud: None,
             menu: None,
+            pause: pause::PauseMenu::new(),
+            pause_art: None,
             playing_career: None,
             source: None,
             audio,
@@ -249,6 +255,9 @@ impl App {
 
     fn accept_data(&mut self, src: Box<dyn AssetSource>) {
         self.playing_career = None;
+        self.pause.close();
+        self.pause.map.invalidate_texture();
+        self.pause_art = None;
         if self.config.show_menu {
             self.game = None;
             self.scene = None;
@@ -272,6 +281,7 @@ impl App {
                 self.apply_options(&save.career.options);
                 self.playing_career = Some(save);
             }
+            self.pause_art = Some(menu::art::Art::load(src.as_ref()));
             self.load_level(src.as_ref());
             self.source = Some(src);
         }
@@ -331,6 +341,8 @@ impl App {
         let started = Instant::now();
         let game = Game::new(&level);
         self.controls.jump_to(game.frame().follow.pos);
+        self.pause.close();
+        self.pause.map.invalidate_texture();
         self.game = Some(game);
         #[cfg(target_arch = "wasm32")]
         web::set_playing(true);
@@ -361,8 +373,21 @@ impl App {
         let now = Instant::now();
         let elapsed = now - self.last_frame;
         self.last_frame = now;
+        // Direct Map hotkey (`M` by default): open the Map Screen straight from gameplay.
+        if self.controls.take_map_toggle()
+            && self.menu.is_none()
+            && !self.pause.open
+            && let Some(g) = &self.game
+        {
+            self.controls.clear_held();
+            self.pause.open_map(&g.world, true);
+            #[cfg(target_arch = "wasm32")]
+            web::set_playing(false);
+        }
+        let pause_open = self.pause.open;
+        let effective_paused = self.controls.paused || pause_open;
         // Paused, no time reaches the simulation, so none is owed after.
-        let sim_us = if self.controls.paused {
+        let sim_us = if effective_paused {
             0
         } else {
             elapsed.as_micros() as u64
@@ -393,7 +418,7 @@ impl App {
                 &mut g.world,
                 self.source.as_deref(),
                 elapsed.as_secs_f64(),
-                self.controls.paused,
+                effective_paused,
                 radio_next,
             );
             if let (Some(hud), Some(scene)) = (self.hud.as_mut(), self.scene.as_ref()) {
@@ -481,12 +506,17 @@ impl App {
         let flying = self.controls.flying;
         let hud = self.hud.as_ref();
         let game = self.game.as_ref();
+        let pause = &mut self.pause;
+        let pause_art = &mut self.pause_art;
+        let source = self.source.as_deref();
+        let bindings = &mut self.controls.bindings;
+        let can_return_to_title = source.is_some();
         let outcome = surface.frame(gpu, |encoder, view| {
             match scene.as_mut() {
                 Some(s) => {
                     s.draw(gpu, encoder, view, size, &camera, seconds, &extra);
                     if let (Some(h), Some(g)) = (hud, game) {
-                        s.draw_hud(gpu, encoder, view, size, h, &g.world, paused);
+                        s.draw_hud(gpu, encoder, view, size, h, &g.world, paused && !pause.open);
                     }
                 }
                 None => gfa_render::clear(encoder, view, scene::SKY),
@@ -497,7 +527,7 @@ impl App {
                     fps,
                     frames,
                     frame_ms,
-                    paused,
+                    paused: effective_paused,
                     sim,
                     top_up_waiting,
                     level: scene.as_ref().map(|s| s.level.files.name.as_str()),
@@ -510,9 +540,66 @@ impl App {
                     mesh: scene.as_ref().map(|s| s.city.mesh_stats),
                     inspect,
                 };
-                actions = o.draw(&window, gpu, encoder, view, size, &info, self.menu.as_mut());
+                let pause_draw = match (pause_art.as_mut(), source, game, scene.as_ref()) {
+                    (Some(art), Some(src), Some(g), Some(s)) if pause.open => {
+                        Some(overlay::PauseDraw {
+                            pause,
+                            art,
+                            source: src,
+                            world: &g.world,
+                            style: &s.level.style,
+                            level_name: &s.level.files.name,
+                            bindings,
+                            can_return_to_title,
+                        })
+                    }
+                    _ => None,
+                };
+                actions = o.draw(
+                    &window,
+                    gpu,
+                    encoder,
+                    view,
+                    size,
+                    &info,
+                    self.menu.as_mut(),
+                    pause_draw,
+                );
             }
         });
+        for sfx in self.pause.drain_sounds() {
+            self.audio.play_menu(sfx);
+        }
+        if self.pause.take_bindings_changed()
+            && let Some(save) = &mut self.playing_career
+        {
+            save.career.options.keybindings = self.controls.bindings.clone();
+            save.commit();
+            if !save.error.is_empty() {
+                self.status.clone_from(&save.error);
+            }
+        }
+        match actions.pause {
+            pause::PauseAction::None => {}
+            pause::PauseAction::Resume => {
+                #[cfg(target_arch = "wasm32")]
+                web::set_playing(true);
+            }
+            pause::PauseAction::ReturnToTitle => {
+                self.audio.stop_music();
+                if let Some(src) = self.source.take() {
+                    self.config.show_menu = true;
+                    self.accept_data(src);
+                }
+                return;
+            }
+            pause::PauseAction::Quit => {
+                self.audio.stop_music();
+                #[cfg(not(target_arch = "wasm32"))]
+                event_loop.exit();
+                return;
+            }
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(action) = actions.setup {
             self.setup_action(action);
@@ -558,6 +645,7 @@ impl App {
                     scene.level.files.name
                 ));
                 self.playing_career = Some(menu.save);
+                self.pause_art = Some(menu.art);
                 self.source = Some(menu.source);
             } else {
                 self.menu = Some(menu);
@@ -723,7 +811,7 @@ impl ApplicationHandler<UserEvent> for App {
             },
             UserEvent::DataReady(src) => self.accept_data(src),
             UserEvent::Touch(b, down) => {
-                if self.menu.is_none() {
+                if self.menu.is_none() && !self.pause.open {
                     self.controls.touch(b, down)
                 }
             }
@@ -752,21 +840,48 @@ impl ApplicationHandler<UserEvent> for App {
             self.setup_action(SetupAction::Dropped(path.clone()));
             return;
         }
+        if let WindowEvent::PinchGesture { delta, .. } = &event
+            && self.pause.open
+            && self.pause.page == pause::PausePage::Map
+        {
+            self.pause.map.push_pinch_gesture(*delta);
+            return;
+        }
         if let WindowEvent::KeyboardInput { event, .. } = &event
             && event.state == ElementState::Pressed
             && !event.repeat
             && let PhysicalKey::Code(key) = event.physical_key
-            && self.menu.as_mut().is_some_and(|menu| menu.capture_key(key))
         {
-            return;
+            if self.menu.as_mut().is_some_and(|menu| menu.capture_key(key)) {
+                return;
+            }
+            if self
+                .pause
+                .handle_physical_key(key, &mut self.controls.bindings)
+            {
+                if !self.pause.open {
+                    #[cfg(target_arch = "wasm32")]
+                    web::set_playing(true);
+                }
+                return;
+            }
         }
         if let (Some(o), Some(w)) = (self.overlay.as_mut(), self.window.as_ref())
-            && (o.visible || setup || self.menu.is_some())
+            && (o.visible || setup || self.menu.is_some() || self.pause.open)
             && o.event(w, &event)
         {
             return;
         }
-        if self.menu.is_some() && matches!(event, WindowEvent::KeyboardInput { .. }) {
+        if (self.menu.is_some() || self.pause.open)
+            && matches!(
+                event,
+                WindowEvent::KeyboardInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::PinchGesture { .. }
+                    | WindowEvent::Touch(_)
+            )
+        {
             return;
         }
         match &event {
@@ -776,10 +891,21 @@ impl ApplicationHandler<UserEvent> for App {
                     KeyEvent {
                         logical_key: Key::Named(NamedKey::Escape),
                         state: ElementState::Pressed,
+                        repeat: false,
                         ..
                     },
                 ..
-            } if cfg!(not(target_arch = "wasm32")) => event_loop.exit(),
+            } => {
+                if self.game.is_some() && self.menu.is_none() {
+                    self.controls.clear_held();
+                    self.pause.open_root();
+                    #[cfg(target_arch = "wasm32")]
+                    web::set_playing(false);
+                    return;
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                event_loop.exit();
+            }
             WindowEvent::KeyboardInput {
                 event:
                     KeyEvent {
@@ -810,7 +936,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             _ => {}
         }
-        if !setup && self.menu.is_none() {
+        if !setup && self.menu.is_none() && !self.pause.open {
             self.controls.event(&event);
         }
     }

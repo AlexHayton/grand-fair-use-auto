@@ -48,7 +48,7 @@ const ROOF_Z: f32 = 6.0 * PX;
 /// The lowest the eye goes: a block above the rooftops.
 pub(crate) const MIN_EYE_Z: f32 = ROOF_Z + PX;
 
-/// Physical keys for simulation actions. Missing overrides use the original layout.
+/// Physical keys for game actions. Missing overrides use the default layout.
 pub type Bindings = std::collections::BTreeMap<Action, KeyCode>;
 
 #[derive(
@@ -67,10 +67,95 @@ pub enum Action {
     Special,
     PreviousWeapon,
     NextWeapon,
+    Map,
+    RadioNext,
+    Pause,
+    RepeatPager,
+    ShowArea,
+    RepeatBrief,
+    ZoomIn,
+    ZoomOut,
+    FreeLook,
+    FlyCamera,
+    ResetCamera,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionGroup {
+    Movement,
+    Combat,
+    Hud,
+    Camera,
+}
+
+impl ActionGroup {
+    pub const ALL: [Self; 4] = [Self::Movement, Self::Combat, Self::Hud, Self::Camera];
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Movement => "Movement",
+            Self::Combat => "Vehicle & Combat",
+            Self::Hud => "Map & HUD",
+            Self::Camera => "Camera",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlPreset {
+    Default,
+    ClassicDos,
+    WasdModern,
+}
+
+impl ControlPreset {
+    pub const ALL: [Self; 3] = [Self::Default, Self::ClassicDos, Self::WasdModern];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Default => "Default (Arrows + WASD)",
+            Self::ClassicDos => "Classic DOS",
+            Self::WasdModern => "WASD Modern",
+        }
+    }
+
+    pub fn bindings(self) -> Bindings {
+        use KeyCode::*;
+        match self {
+            Self::Default => Bindings::new(),
+            Self::ClassicDos => Bindings::from([
+                (Action::Forward, ArrowUp),
+                (Action::Back, ArrowDown),
+                (Action::Left, ArrowLeft),
+                (Action::Right, ArrowRight),
+                (Action::Walk, ShiftLeft),
+                (Action::EnterCar, Enter),
+                (Action::Handbrake, Space),
+                (Action::Fire, ControlLeft),
+                (Action::Special, Tab),
+                (Action::PreviousWeapon, KeyZ),
+                (Action::NextWeapon, KeyX),
+            ]),
+            Self::WasdModern => Bindings::from([
+                (Action::Forward, KeyW),
+                (Action::Back, KeyS),
+                (Action::Left, KeyA),
+                (Action::Right, KeyD),
+                (Action::Walk, ShiftLeft),
+                (Action::EnterCar, KeyE),
+                (Action::Handbrake, Space),
+                (Action::Fire, ControlLeft),
+                (Action::Special, Tab),
+                (Action::PreviousWeapon, KeyQ),
+                (Action::NextWeapon, KeyX),
+            ]),
+        }
+    }
 }
 
 impl Action {
-    pub const ALL: [Self; 11] = [
+    /// Simulation-bound actions (those that map to `gfa_sim::input::Buttons`).
+    pub const SIM: [Self; 11] = [
         Self::Forward,
         Self::Back,
         Self::Left,
@@ -83,6 +168,55 @@ impl Action {
         Self::PreviousWeapon,
         Self::NextWeapon,
     ];
+
+    /// Every rebindable action.
+    pub const ALL: [Self; 22] = [
+        Self::Forward,
+        Self::Back,
+        Self::Left,
+        Self::Right,
+        Self::Walk,
+        Self::EnterCar,
+        Self::Handbrake,
+        Self::Fire,
+        Self::Special,
+        Self::PreviousWeapon,
+        Self::NextWeapon,
+        Self::Map,
+        Self::RadioNext,
+        Self::Pause,
+        Self::RepeatPager,
+        Self::ShowArea,
+        Self::RepeatBrief,
+        Self::ZoomIn,
+        Self::ZoomOut,
+        Self::FreeLook,
+        Self::FlyCamera,
+        Self::ResetCamera,
+    ];
+
+    pub const fn group(self) -> ActionGroup {
+        match self {
+            Self::Forward | Self::Back | Self::Left | Self::Right | Self::Walk => {
+                ActionGroup::Movement
+            }
+            Self::EnterCar
+            | Self::Handbrake
+            | Self::Fire
+            | Self::Special
+            | Self::PreviousWeapon
+            | Self::NextWeapon => ActionGroup::Combat,
+            Self::Map
+            | Self::RadioNext
+            | Self::Pause
+            | Self::RepeatPager
+            | Self::ShowArea
+            | Self::RepeatBrief => ActionGroup::Hud,
+            Self::ZoomIn | Self::ZoomOut | Self::FreeLook | Self::FlyCamera | Self::ResetCamera => {
+                ActionGroup::Camera
+            }
+        }
+    }
 
     pub fn layout(self) -> (&'static str, Buttons, &'static [KeyCode]) {
         use KeyCode::*;
@@ -98,13 +232,111 @@ impl Action {
             Self::Special => ("Special / horn", Buttons::SPECIAL, &[Tab]),
             Self::PreviousWeapon => ("Previous weapon", Buttons::WEAPON_PREV, &[KeyZ]),
             Self::NextWeapon => ("Next weapon", Buttons::WEAPON_NEXT, &[KeyX]),
+            Self::Map => ("City map", Buttons::NONE, &[KeyM]),
+            Self::RadioNext => ("Next radio station", Buttons::NONE, &[F5]),
+            Self::Pause => ("Quick pause", Buttons::NONE, &[F6]),
+            Self::RepeatPager => ("Repeat pager", Buttons::NONE, &[F7]),
+            Self::ShowArea => ("Show district name", Buttons::NONE, &[F9]),
+            Self::RepeatBrief => ("Repeat mission brief", Buttons::NONE, &[F10]),
+            Self::ZoomIn => ("Camera zoom in", Buttons::NONE, &[Equal, NumpadAdd, PageUp]),
+            Self::ZoomOut => (
+                "Camera zoom out",
+                Buttons::NONE,
+                &[Minus, NumpadSubtract, PageDown],
+            ),
+            Self::FreeLook => ("Toggle free look", Buttons::NONE, &[KeyF]),
+            Self::FlyCamera => ("Toggle fly camera", Buttons::NONE, &[KeyC]),
+            Self::ResetCamera => ("Reset camera", Buttons::NONE, &[KeyR]),
         }
     }
+
     pub fn keys(self, bindings: &Bindings) -> &[KeyCode] {
         bindings
             .get(&self)
             .map_or(self.layout().2, std::slice::from_ref)
     }
+
+    pub fn matches(self, bindings: &Bindings, code: KeyCode) -> bool {
+        self.keys(bindings).contains(&code)
+    }
+
+    pub fn label_for(self, bindings: &Bindings) -> String {
+        self.keys(bindings)
+            .iter()
+            .map(|&k| key_label(k))
+            .collect::<Vec<_>>()
+            .join(" / ")
+    }
+}
+
+/// Human-readable short label for a physical key.
+pub fn key_label(key: KeyCode) -> String {
+    use KeyCode::*;
+    let s = match key {
+        ArrowUp => "Up",
+        ArrowDown => "Down",
+        ArrowLeft => "Left",
+        ArrowRight => "Right",
+        Space => "Space",
+        Enter => "Enter",
+        NumpadEnter => "Num Enter",
+        Tab => "Tab",
+        Backspace => "Backspace",
+        Delete => "Del",
+        ShiftLeft => "L-Shift",
+        ShiftRight => "R-Shift",
+        ControlLeft => "L-Ctrl",
+        ControlRight => "R-Ctrl",
+        AltLeft => "L-Alt",
+        AltRight => "R-Alt",
+        Equal => "+",
+        Minus => "-",
+        NumpadAdd => "Num +",
+        NumpadSubtract => "Num -",
+        NumpadMultiply => "Num *",
+        PageUp => "PgUp",
+        PageDown => "PgDn",
+        Escape => "Esc",
+        Backquote => "`",
+        BracketLeft => "[",
+        BracketRight => "]",
+        Semicolon => ";",
+        Quote => "'",
+        Comma => ",",
+        Period => ".",
+        Slash => "/",
+        Backslash => "\\",
+        other => {
+            let raw = format!("{other:?}");
+            if let Some(ch) = raw.strip_prefix("Key") {
+                return ch.to_string();
+            }
+            if let Some(d) = raw.strip_prefix("Digit") {
+                return d.to_string();
+            }
+            return raw;
+        }
+    };
+    s.to_string()
+}
+
+/// Bind `key` to `action`, rejecting only system-reserved keys and duplicates.
+pub fn assign_binding(bindings: &mut Bindings, action: Action, key: KeyCode) -> Result<(), String> {
+    if reserved_key(key) {
+        return Err(format!("{} is reserved by the system.", key_label(key)));
+    }
+    if let Some(conflict) = Action::ALL
+        .into_iter()
+        .find(|&a| a != action && a.matches(bindings, key))
+    {
+        return Err(format!(
+            "{} is already bound to {}.",
+            key_label(key),
+            conflict.layout().0
+        ));
+    }
+    bindings.insert(action, key);
+    Ok(())
 }
 
 pub struct Controls {
@@ -121,6 +353,8 @@ pub struct Controls {
     pub paused: bool,
     /// F5: cycle radio station (consumed once per press).
     radio_next: bool,
+    /// M: toggle city map screen (consumed once per press).
+    map_toggle: bool,
     /// F7 / F9 / F10: repeat last pager, show area name, repeat last brief.
     hud_repeat_pager: bool,
     hud_show_area: bool,
@@ -159,26 +393,7 @@ pub fn touch_button(name: &str) -> Option<Buttons> {
 
 pub fn reserved_key(key: KeyCode) -> bool {
     use KeyCode::*;
-    matches!(
-        key,
-        Escape
-            | Backquote
-            | KeyC
-            | KeyF
-            | KeyR
-            | F5
-            | F6
-            | F7
-            | F9
-            | F10
-            | Equal
-            | NumpadAdd
-            | PageUp
-            | Minus
-            | NumpadSubtract
-            | PageDown
-            | NumpadMultiply
-    )
+    matches!(key, Escape | Backquote | NumpadMultiply)
 }
 
 impl Controls {
@@ -194,6 +409,7 @@ impl Controls {
             flying: false,
             paused: false,
             radio_next: false,
+            map_toggle: false,
             hud_repeat_pager: false,
             hud_show_area: false,
             hud_repeat_brief: false,
@@ -205,6 +421,19 @@ impl Controls {
             queued: Buttons::NONE,
             touched: Buttons::NONE,
         }
+    }
+
+    /// Release any held keys and active mouse drag (e.g. when opening the pause menu).
+    pub fn clear_held(&mut self) {
+        self.held.clear();
+        self.touched = Buttons::NONE;
+        self.dragging = false;
+        self.last_cursor = None;
+    }
+
+    /// Consume a pending map-screen hotkey press (`M` by default).
+    pub fn take_map_toggle(&mut self) -> bool {
+        std::mem::take(&mut self.map_toggle)
     }
 
     /// A finger went down on (`down`) or came off an on-screen button.
@@ -312,26 +541,32 @@ impl Controls {
     }
 
     fn pressed(&mut self, code: KeyCode) {
-        match code {
-            KeyCode::KeyF => {
-                self.free_look = !self.free_look;
-                if !self.free_look {
-                    self.dragging = false;
-                }
+        if Action::FreeLook.matches(&self.bindings, code) {
+            self.free_look = !self.free_look;
+            if !self.free_look {
+                self.dragging = false;
             }
-            KeyCode::KeyR => {
-                self.pitch = 0.0;
-                self.yaw = 0.0;
-            }
-            KeyCode::KeyC => self.flying = !self.flying,
-            KeyCode::F5 => self.radio_next = true,
-            KeyCode::F6 => self.paused = !self.paused,
-            KeyCode::F7 => self.hud_repeat_pager = true,
-            KeyCode::F9 => self.hud_show_area = true,
-            KeyCode::F10 => self.hud_repeat_brief = true,
-            KeyCode::Equal | KeyCode::NumpadAdd | KeyCode::PageUp => self.follow.zoom(0.8),
-            KeyCode::Minus | KeyCode::NumpadSubtract | KeyCode::PageDown => self.follow.zoom(1.25),
-            _ => {}
+        } else if Action::ResetCamera.matches(&self.bindings, code) {
+            self.pitch = 0.0;
+            self.yaw = 0.0;
+        } else if Action::FlyCamera.matches(&self.bindings, code) {
+            self.flying = !self.flying;
+        } else if Action::Map.matches(&self.bindings, code) {
+            self.map_toggle = true;
+        } else if Action::RadioNext.matches(&self.bindings, code) {
+            self.radio_next = true;
+        } else if Action::Pause.matches(&self.bindings, code) {
+            self.paused = !self.paused;
+        } else if Action::RepeatPager.matches(&self.bindings, code) {
+            self.hud_repeat_pager = true;
+        } else if Action::ShowArea.matches(&self.bindings, code) {
+            self.hud_show_area = true;
+        } else if Action::RepeatBrief.matches(&self.bindings, code) {
+            self.hud_repeat_brief = true;
+        } else if Action::ZoomIn.matches(&self.bindings, code) {
+            self.follow.zoom(0.8);
+        } else if Action::ZoomOut.matches(&self.bindings, code) {
+            self.follow.zoom(1.25);
         }
     }
 
@@ -352,7 +587,7 @@ impl Controls {
             return TickInput::new(self.queued);
         }
         let mut b = Buttons::NONE.with(Buttons::ALL_WEAPONS, self.any(&[KeyCode::NumpadMultiply]));
-        for action in Action::ALL {
+        for action in Action::SIM {
             b.set(action.layout().1, self.any(action.keys(&self.bindings)));
         }
         let b = Buttons(b.0 | self.queued.0 | self.touched.0);
@@ -430,6 +665,28 @@ mod tests {
         controls.held.clear();
         controls.touch(Buttons::FIRE, true);
         assert!(controls.input().held(Buttons::FIRE));
+    }
+
+    #[test]
+    fn map_hotkey_and_presets_work() {
+        let mut controls = Controls::new(Vec3::ZERO);
+        controls.pressed(KeyCode::KeyM);
+        assert!(controls.take_map_toggle());
+        assert!(!controls.take_map_toggle());
+
+        // Rebind Map to N and verify M no longer triggers it.
+        assign_binding(&mut controls.bindings, Action::Map, KeyCode::KeyN).unwrap();
+        controls.pressed(KeyCode::KeyM);
+        assert!(!controls.take_map_toggle());
+        controls.pressed(KeyCode::KeyN);
+        assert!(controls.take_map_toggle());
+
+        // Presets populate valid non-conflicting bindings.
+        for preset in ControlPreset::ALL {
+            let b = preset.bindings();
+            assert!(!Action::Forward.label_for(&b).is_empty());
+        }
+        assert!(assign_binding(&mut controls.bindings, Action::Fire, KeyCode::Escape).is_err());
     }
 
     #[test]
