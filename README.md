@@ -1,6 +1,6 @@
 # Grand Fair Use Auto
 
-A Rust reimplementation of the 1997 *Grand Theft Auto* engine that plays the
+A Rust reimplementation of the 1997 _Grand Theft Auto_ engine that plays the
 original game from **your own copy of its data**, natively on macOS (Metal)
 and in the browser (WebGL2), with optional HD art.
 
@@ -10,8 +10,6 @@ Cut install, containing `GTADATA/`.
 
 Status: early. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the
 roadmap, decision log and progress log.
-
-<a href="https://www.buymeacoffee.com/alexhaytong"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee?" height="50"></a>
 
 ## Setup
 
@@ -70,12 +68,12 @@ sections, one per chapter. Both play on the same map, and for now they differ
 only in where you start. The map names its style, which is loaded from beside
 it: `.G24` if present, otherwise `.GRY`.
 
-| City | `--level` | Map | Style |
-|---|---|---|---|
-| Liberty City | `1` (default), `2` | `NYC.CMP` | `STYLE001` |
-| San Andreas | `102`, `103` | `SANB.CMP` | `STYLE002` |
-| Vice City | `202`, `203` | `MIAMI.CMP` | `STYLE003` |
-| London 1969 (`--game london69`) | `2`, `3`, `4` | `UK/UK.CMP` | `UK/STYLE001` |
+| City                            | `--level`          | Map         | Style         |
+| ------------------------------- | ------------------ | ----------- | ------------- |
+| Liberty City                    | `1` (default), `2` | `NYC.CMP`   | `STYLE001`    |
+| San Andreas                     | `102`, `103`       | `SANB.CMP`  | `STYLE002`    |
+| Vice City                       | `202`, `203`       | `MIAMI.CMP` | `STYLE003`    |
+| London 1969 (`--game london69`) | `2`, `3`, `4`      | `UK/UK.CMP` | `UK/STYLE001` |
 
 ### Career saves
 
@@ -114,23 +112,23 @@ cargo run -p gfa-tool -- render GTADATA/MIAMI.CMP --at 9,19               # an o
 
 A script runs on Vice City if its header says `# section: 202`.
 
-| Key | Does |
-|---|---|
-| Arrows or WASD | on foot: run forward or back, turn. In a car: accelerate, reverse, steer |
-| Shift | walk instead of run |
-| Return | get into the nearest car, or out of yours |
-| Space | handbrake; on foot, jump: over a low car, under a tall one |
-| Scroll wheel, `+` / `-` | zoom. Zooming out stops where the picture would show the edge of the living city, where people and cars come and go; the camera also pulls back by itself as you speed up |
-| F | free look: drag with the right mouse button to tilt and turn |
-| R | look straight down again |
-| C | detach the camera and fly over the city with the arrows (Shift: faster); C again returns to the player |
-| Ctrl | fire: a punch with no gun, else the gun you hold (held, it keeps firing) |
-| Tab | the special key: the horn, or in a police car, ambulance or fire engine the siren |
-| Z / X | previous and next weapon, skipping any with no rounds |
-| Keypad `*` | every gun with 99 rounds: the original's own key for it, which needed a cheat; always on until the cheats come (M8) |
-| F6 | pause |
-| `` ` `` | debug menu (hidden at start): the frame counter, frame time and rate, the simulation's tick and counts (cars, people, shots, fires, explosions), the renderer's counts, the player's block, health, gun, score and wanted level with a **Top up ammo** button (as keypad `*`), the camera and view mode, and the block under the cursor |
-| Esc | quit |
+| Key                     | Does                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Arrows or WASD          | on foot: run forward or back, turn. In a car: accelerate, reverse, steer                                                                                                                                                                                                                                                                |
+| Shift                   | walk instead of run                                                                                                                                                                                                                                                                                                                     |
+| Return                  | get into the nearest car, or out of yours                                                                                                                                                                                                                                                                                               |
+| Space                   | handbrake; on foot, jump: over a low car, under a tall one                                                                                                                                                                                                                                                                              |
+| Scroll wheel, `+` / `-` | zoom. Zooming out stops where the picture would show the edge of the living city, where people and cars come and go; the camera also pulls back by itself as you speed up                                                                                                                                                               |
+| F                       | free look: drag with the right mouse button to tilt and turn                                                                                                                                                                                                                                                                            |
+| R                       | look straight down again                                                                                                                                                                                                                                                                                                                |
+| C                       | detach the camera and fly over the city with the arrows (Shift: faster); C again returns to the player                                                                                                                                                                                                                                  |
+| Ctrl                    | fire: a punch with no gun, else the gun you hold (held, it keeps firing)                                                                                                                                                                                                                                                                |
+| Tab                     | the special key: the horn, or in a police car, ambulance or fire engine the siren                                                                                                                                                                                                                                                       |
+| Z / X                   | previous and next weapon, skipping any with no rounds                                                                                                                                                                                                                                                                                   |
+| Keypad `*`              | every gun with 99 rounds: the original's own key for it, which needed a cheat; always on until the cheats come (M8)                                                                                                                                                                                                                     |
+| F6                      | pause                                                                                                                                                                                                                                                                                                                                   |
+| `` ` ``                 | debug menu (hidden at start): the frame counter, frame time and rate, the simulation's tick and counts (cars, people, shots, fires, explosions), the renderer's counts, the player's block, health, gun, score and wanted level with a **Top up ammo** button (as keypad `*`), the camera and view mode, and the block under the cursor |
+| Esc                     | quit                                                                                                                                                                                                                                                                                                                                    |
 
 The original's keys (its default layout) do what they did there; the debug keys keep off them. F5 (the radio), F7 and F10 (repeat a message), F9 (the area's name), F8 (the frame limiter) and F11 (the screen mode) are kept for when those arrive.
 
