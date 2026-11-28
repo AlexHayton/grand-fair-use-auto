@@ -5,6 +5,7 @@ use crate::cars::{
     ENTER_TICKS, EXIT_FIRST, EXIT_FRAMES, EXIT_TICKS, PED_CAR_MARGIN, Parked, REACH, body_hit,
     door_point, door_pos, lerp_angle, lerp_fp, panel_delta,
 };
+use crate::cones::Cones;
 use crate::hash::{SimHash, StateHasher};
 use crate::input::{Buttons, TickInput};
 use crate::map::{SimMap, ground};
@@ -299,6 +300,7 @@ pub struct World {
     /// the pickup's runs on its endless weapon ([`World::in_frenzy`]).
     pub frenzy: bool,
     pub pickups: Pickups,
+    pub cones: Cones,
     pub marks: Marks,
     pub service: Service,
     pub score: Score,
@@ -388,6 +390,7 @@ checkpoint_fields!(
     cannon,
     frenzy,
     pickups,
+    cones,
     marks,
     service,
     score,
@@ -448,6 +451,7 @@ impl World {
             traffic.police_start(&map, &cars);
         }
         let score = Score::new(map.cmp().style_number);
+        let cones = Cones::from_map(&map);
         let mut world = World {
             tick: 0,
             map,
@@ -468,6 +472,7 @@ impl World {
             cannon: Cannon::default(),
             frenzy: false,
             pickups: Pickups::new(),
+            cones,
             marks: Marks::new(),
             service: Service::new(),
             score,
@@ -772,6 +777,7 @@ impl World {
         self.run_peds(centre);
         // Advance smashed-crate animations before shots/cars can open new ones.
         self.pickups.tick();
+        self.cones.tick(&self.map);
         // The shots fly after the people have moved.
         let was_shot: Vec<bool> = self.peds.p.iter().map(|p| p.shot != 0).collect();
         self.street(|w, st| w.tick(st, dos_frame));
@@ -782,6 +788,7 @@ impl World {
         }
         self.marks.tick(&self.map, &mut self.peds, &self.weapons);
         self.pickups_tick();
+        self.cones_tick();
         self.aim_at_player();
         self.harm();
         self.run_over();
@@ -1387,6 +1394,57 @@ impl World {
                 "car: ran over {hits} - {total} so far, {award} points (score {}, heat {})",
                 self.score.score, self.score.heat
             ));
+        }
+    }
+
+    /// Moving vehicles (player's car and traffic) knock over cones they hit.
+    fn cones_tick(&mut self) {
+        if self.cones.c.is_empty() {
+            return;
+        }
+        if let Some(d) = &self.driven
+            && (d.veh.vx != 0 || d.veh.vy != 0)
+        {
+            let v = &d.veh;
+            let knocked = self.cones.hit_vehicle(
+                v.ox,
+                v.oy,
+                v.angle(),
+                v.len / 2,
+                v.wid / 2,
+                d.layer,
+                v.vx,
+                v.vy,
+            );
+            if knocked > 0 {
+                self.emit_sfx(
+                    crate::audio::snd::IMPACT_LIGHT,
+                    v.ox as i32,
+                    v.oy as i32,
+                    d.layer,
+                );
+            }
+        }
+        for i in 0..self.traffic.n {
+            let c = &self.traffic.cars[i];
+            if c.done || (c.speed == 0 && c.knock <= 0) {
+                continue;
+            }
+            let ci = &self.cars[c.model];
+            let (cx, cy, face, layer) = (c.x, c.y, c.face, c.layer);
+            let (hl, hw) = (crate::traffic::half_len(ci), crate::traffic::half_wid(ci));
+            let (vx, vy) = if c.knock > 0 {
+                (c.kvx, c.kvy)
+            } else {
+                (
+                    (i64::from(sin(face)) * (c.speed >> 4)) >> 10,
+                    -(i64::from(cos(face)) * (c.speed >> 4)) >> 10,
+                )
+            };
+            let knocked = self.cones.hit_vehicle(cx, cy, face, hl, hw, layer, vx, vy);
+            if knocked > 0 {
+                self.emit_sfx(crate::audio::snd::IMPACT_LIGHT, cx as i32, cy as i32, layer);
+            }
         }
     }
 
@@ -3863,6 +3921,7 @@ impl World {
         h.bool(self.frenzy);
         self.weapons.sim_hash(&mut h);
         self.pickups.sim_hash(&mut h);
+        self.cones.sim_hash(&mut h);
         self.marks.sim_hash(&mut h);
         self.service.sim_hash(&mut h);
         self.score.sim_hash(&mut h);

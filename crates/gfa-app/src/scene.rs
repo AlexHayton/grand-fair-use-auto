@@ -83,8 +83,9 @@ impl Scene {
             SpriteRenderer::new(&gpu.device, &gpu.queue, format, &atlas, city.palette_view());
         let mut statics = SpriteBatch::default();
         let skipped = push_startup_objects(&level.map, &level.style, &atlas, &mut statics, |o| {
-            // The simulation owns the parked vehicles and draws them itself.
+            // The simulation owns the parked vehicles and cones and draws them itself.
             gfa_sim::cars::sim_vehicle(o, &level.style.cars).is_none()
+                && !gfa_sim::cones::is_cone(o)
         });
         if skipped > 0 {
             log::warn!("{skipped} startup objects have no sprite");
@@ -237,6 +238,22 @@ impl Scene {
                     0.0,
                 ));
             }
+        }
+        for cone in &world.cones.c {
+            let pos = ground(cone.x, cone.y, cone.layer, 0);
+            let angle = if cone.knocked {
+                sim_angle(cone.angle + 128)
+            } else {
+                sim_angle(cone.angle)
+            };
+            out.extend(object_sprite(
+                style,
+                &self.atlas,
+                usize::from(gfa_sim::cones::OBJ_CONE),
+                cone.frame(),
+                pos,
+                angle,
+            ));
         }
         for p in game.peds() {
             let pos = p.pose.pos.to_array();

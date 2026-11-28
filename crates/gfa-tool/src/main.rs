@@ -69,6 +69,9 @@ enum Command {
         /// List every vehicle in the car table.
         #[arg(long)]
         cars: bool,
+        /// List every object in the object table.
+        #[arg(long)]
+        objects: bool,
     },
     /// List a mission file's sections, or tally one section's declarations
     /// and commands. `mission coverage` reports what the scripts use against
@@ -251,7 +254,7 @@ fn main() -> Result<()> {
             objects,
             kind,
         } => map(src, &path, at, objects.then_some(kind)),
-        Command::Style { path, cars } => style(src, &path, cars),
+        Command::Style { path, cars, objects } => style(src, &path, cars, objects),
         Command::Mission {
             report:
                 Some(MissionReport::Coverage {
@@ -555,7 +558,7 @@ fn load_style(src: &dyn AssetSource, path: &str) -> Result<gfa_formats::style::S
     gfa_formats::style::Style::parse(&src.read(path)?).with_context(|| format!("parsing {path}"))
 }
 
-fn style(src: &dyn AssetSource, path: &str, cars: bool) -> Result<()> {
+fn style(src: &dyn AssetSource, path: &str, cars: bool, objects: bool) -> Result<()> {
     use gfa_formats::style::{Colour, SpriteCategory};
     let s = load_style(src, path)?;
     println!("{path}: {:?}", s.kind);
@@ -632,6 +635,22 @@ fn style(src: &dyn AssetSource, path: &str, cars: bool) -> Result<()> {
                 c.mass,
                 c.thrust,
                 c.doors.len()
+            );
+        }
+    }
+    if objects {
+        for (i, o) in s.objects.iter().enumerate() {
+            println!(
+                "  obj {i:3} (0x{i:02x}): sprite {:4} (abs {:4}) {}x{}x{} weight {:4} aux {:4} status {} into {:?}",
+                o.sprite,
+                s.object_sprite(o).map_or(-1, |idx| idx as i64),
+                o.width,
+                o.height,
+                o.depth,
+                o.weight,
+                o.aux,
+                o.status,
+                o.into,
             );
         }
     }

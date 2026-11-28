@@ -26,6 +26,7 @@
 pub mod audio;
 pub mod cars;
 pub mod clock;
+pub mod cones;
 pub mod hash;
 pub mod hud;
 pub mod input;

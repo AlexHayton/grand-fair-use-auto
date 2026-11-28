@@ -2689,3 +2689,75 @@ fn running_over_a_ped_leaves_a_blood_splat_and_bloody_tyre_marks() {
         "OBJ_BLOODY tyre marks should be drawn on the ground"
     );
 }
+
+#[test]
+fn vehicles_knock_over_cones() {
+    use gfa_formats::cmp::StartupObject;
+    use gfa_sim::cones::OBJ_CONE;
+
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    // Place a cone directly south of the player's starting car at (15, 13).
+    let cone_x = ((15 * 32 + 16) * 2) as i16;
+    let cone_y = ((13 * 32 + 16) * 2) as i16;
+    b.object(StartupObject {
+        x: cone_x,
+        y: cone_y,
+        z: 255,
+        kind: OBJ_CONE,
+        remap: 0,
+        rotation: 0,
+        pitch: 0,
+        roll: 0,
+    });
+    // Place a second cone at (18, 12) for a traffic car to hit.
+    let tcone_x = ((18 * 32 + 16) * 2) as i16;
+    let tcone_y = ((12 * 32 + 16) * 2) as i16;
+    b.object(StartupObject {
+        x: tcone_x,
+        y: tcone_y,
+        z: 255,
+        kind: OBJ_CONE,
+        remap: 0,
+        rotation: 0,
+        pitch: 0,
+        roll: 0,
+    });
+
+    let mut w = world(&b, south(15, 10));
+    assert_eq!(w.cones.c.len(), 2);
+    assert!(!w.cones.c[0].knocked);
+    assert!(!w.cones.c[1].knocked);
+
+    // Put the player in a car at (15, 10) facing south, and drive through cone 0.
+    w.put_in_car(0, 15, 10, 128);
+    run(&mut w, Buttons::UP, 45);
+    assert!(w.cones.c[0].knocked, "player vehicle should knock over cone 0");
+    assert!(!w.cones.c[1].knocked, "cone 1 should still be upright");
+
+    // Let cone 0 settle and check checkpoint round-trip.
+    run(&mut w, Buttons::NONE, 40);
+    assert_eq!(w.cones.c[0].frame(), 1);
+    let saved = w.checkpoint().expect("checkpoint");
+    let hash_before = w.hash();
+    w.restore_checkpoint(&saved).expect("restore");
+    assert_eq!(w.hash(), hash_before);
+    assert!(w.cones.c[0].knocked);
+
+    // A stationary parked traffic car right next to cone 1 must not knock it over.
+    w.traffic.clear();
+    w.park(0, 0, 0, 128);
+    w.traffic.cars[0].x = i64::from(tcone_x) << 15;
+    w.traffic.cars[0].y = i64::from(tcone_y) << 15;
+    run(&mut w, Buttons::NONE, 10);
+    assert!(!w.cones.c[1].knocked, "stationary car must not knock cone 1");
+
+    // Knock that traffic car so it slides south through cone 1.
+    let tc = &mut w.traffic.cars[0];
+    tc.y = (i64::from(tcone_y) << 15) - (32 << 16);
+    tc.knock = 20;
+    tc.kvy = 3 << 16;
+    run(&mut w, Buttons::NONE, 20);
+    assert!(w.cones.c[1].knocked, "moving traffic vehicle should knock over cone 1");
+    assert_eq!(w.cones.stat_knocked, 2);
+}
