@@ -83,9 +83,10 @@ impl Scene {
             SpriteRenderer::new(&gpu.device, &gpu.queue, format, &atlas, city.palette_view());
         let mut statics = SpriteBatch::default();
         let skipped = push_startup_objects(&level.map, &level.style, &atlas, &mut statics, |o| {
-            // The simulation owns the parked vehicles and cones and draws them itself.
+            // The simulation owns the parked vehicles, cones, and barricades and draws them itself.
             gfa_sim::cars::sim_vehicle(o, &level.style.cars).is_none()
                 && !gfa_sim::cones::is_cone(o)
+                && !gfa_sim::barricades::is_barricade(o)
         });
         if skipped > 0 {
             log::warn!("{skipped} startup objects have no sprite");
@@ -253,6 +254,17 @@ impl Scene {
                 cone.frame(),
                 pos,
                 angle,
+            ));
+        }
+        for bar in &world.barricades.b {
+            let pos = ground(bar.x, bar.y, bar.layer, 0);
+            out.extend(object_sprite(
+                style,
+                &self.atlas,
+                usize::from(bar.kind),
+                bar.frame(),
+                pos,
+                sim_angle(bar.angle),
             ));
         }
         for p in game.peds() {

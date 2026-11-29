@@ -2812,3 +2812,72 @@ fn vehicles_knock_over_cones() {
     assert!(w.cones.c[1].knocked, "moving traffic vehicle should knock over cone 1");
     assert_eq!(w.cones.stat_knocked, 2);
 }
+
+#[test]
+fn vehicles_crash_through_barricades() {
+    use gfa_formats::cmp::StartupObject;
+    use gfa_sim::barricades::OBJ_BARRICADE;
+
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    let bar_x = ((15 * 32 + 16) * 2) as i16;
+    let bar_y = ((13 * 32 + 16) * 2) as i16;
+    b.object(StartupObject {
+        x: bar_x,
+        y: bar_y,
+        z: 255,
+        kind: OBJ_BARRICADE,
+        remap: 0,
+        rotation: 0,
+        pitch: 0,
+        roll: 0,
+    });
+    let tbar_x = ((18 * 32 + 16) * 2) as i16;
+    let tbar_y = ((12 * 32 + 16) * 2) as i16;
+    b.object(StartupObject {
+        x: tbar_x,
+        y: tbar_y,
+        z: 255,
+        kind: OBJ_BARRICADE,
+        remap: 0,
+        rotation: 0,
+        pitch: 0,
+        roll: 0,
+    });
+
+    let mut w = world(&b, south(15, 10));
+    assert_eq!(w.barricades.b.len(), 2);
+    assert!(!w.barricades.b[0].crashed);
+    assert!(!w.barricades.b[1].crashed);
+
+    // Player drives south through barricade 0.
+    w.put_in_car(0, 15, 10, 128);
+    run(&mut w, Buttons::UP, 45);
+    assert!(w.barricades.b[0].crashed, "player vehicle should crash barricade 0");
+    assert!(!w.barricades.b[1].crashed, "barricade 1 should still be upright");
+
+    run(&mut w, Buttons::NONE, 40);
+    assert_eq!(w.barricades.b[0].frame(), 9);
+    let saved = w.checkpoint().expect("checkpoint");
+    let hash_before = w.hash();
+    w.restore_checkpoint(&saved).expect("restore");
+    assert_eq!(w.hash(), hash_before);
+    assert!(w.barricades.b[0].crashed);
+
+    // Stationary parked car right on barricade 1 must not crash it.
+    w.traffic.clear();
+    w.park(0, 0, 0, 128);
+    w.traffic.cars[0].x = i64::from(tbar_x) << 15;
+    w.traffic.cars[0].y = i64::from(tbar_y) << 15;
+    run(&mut w, Buttons::NONE, 10);
+    assert!(!w.barricades.b[1].crashed, "stationary car must not crash barricade 1");
+
+    // Knock that traffic car so it slides south through barricade 1.
+    let tc = &mut w.traffic.cars[0];
+    tc.y = (i64::from(tbar_y) << 15) - (32 << 16);
+    tc.knock = 20;
+    tc.kvy = 3 << 16;
+    run(&mut w, Buttons::NONE, 20);
+    assert!(w.barricades.b[1].crashed, "moving traffic vehicle should crash barricade 1");
+    assert_eq!(w.barricades.stat_crashed, 2);
+}
