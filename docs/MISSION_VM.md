@@ -754,9 +754,9 @@ stay in it, or the command waits. Then, by the process's state:
 In gfa-sim (`Vm::park`), all of this but three things:
 - the car's control fields are not set: gfa-sim leaves the car where it
   stopped, which the test above has put inside the door's line;
-- he is not walked out: he stands at the point at once, on foot, facing
-  the door (`ScriptWorld::park_walk_out`). The car is put back in the
-  fleet where it stood;
+- he stands at the point at once, on foot, facing away from the door.
+  The camera looks back towards it (`ScriptWorld::park_walk_out`).
+  The car is put back in the fleet where it stood;
 - 0xcd7f0, 0xcdea0 and 0x759a0 are not run.
 
 **`RESET`'s clean-up** (0x76490) takes away each car on the mission's list,
@@ -894,10 +894,11 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
   - **The opening.** Trigger 303 fires on the first frame. Then come
     `SURVIVE`, `ARROW`, `MOBILE_BRIEF` and `STARTUP`, the crate block at
     30000, the `DISABLE`s and the bomb shop doors.
-  - **What it starts.** 32000 starts the 8000 block, which waits at
-    `8011 SCORE_CHECK` (tick 437). 32001 starts the phone arrow at 13 and
-    ends the opening. The side processes it started earlier wait on
-    `IS_GOAL_DEAD`.
+  - **What it starts.** 32000 starts the 8000 block. Line `8011 SCORE_CHECK`
+    loops through 8010 until the player has a million points. With the job
+    counters clear, it then shows mobile brief 1136 and reaches `8115 PED_ON`.
+    Meanwhile 32001 starts the phone arrow at 13 and ends the opening.
+    The side processes it started earlier wait on `IS_GOAL_DEAD`.
   - **The phones.** Within 3 blocks of them, line 27's `MPHONE` rings
     them. Answering phone 68 ends the arrow loop and runs `29 RESET`, then
     60 to 65 and the first job at 100.
@@ -920,9 +921,13 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
     puts out a kill frenzy crate, and `230 SPEECH_BRIEF` shows 1005. The
     run then waits on `274 PED_ON`. If it rings out, `422 MESSAGE_BRIEF`
     shows 2501 and `475 RESET` puts the phones back for another go.
+  - **The train.** At the station, 6120 waits for the player to board and
+    saves the train in declaration 506. After mobile brief 1126 and the
+    delay, 6160 wrecks that train and pays 50000. The section 2 job uses
+    the same commands with declaration 223.
   - **The checks.** `tools/scripts/mission_opening.txt`,
     `mission_crates.txt`, `mission_phones.txt`, `mission_job1.txt`,
-    `mission_job2.txt` and `mission_job2_missed.txt` check this.
+    `mission_job2.txt`, `mission_job2_missed.txt` and `mission_train.txt` check this.
 - **Next:** the second job's people (`PED_ON`, `ARROWPED`, `PED_BACK`, from
   the `FUTUREPED`s) and its bank (`BANK_ALARM_ON`, `BANK_ROBBERY`,
   `BANK_ALARM_OFF`), its side processes (`IS_PED_ARRESTED`), and the

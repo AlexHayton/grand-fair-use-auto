@@ -1593,32 +1593,28 @@ impl World {
                     self.say(format!("train: hit a car at ({x},{y})"));
                 }
                 TrainEvent::Wrecked(t, carriages) => {
-                    // Each carriage is left in the fleet as a write-off of
-                    // the train's (model 11) or tram's (12) record, which
-                    // then burns out.
-                    let id = if self.trains.trains[t].tram { 12 } else { 11 };
-                    let model = self.cars.iter().position(|c| c.model == id);
-                    for (x, y, face, layer) in carriages {
-                        if let Some(model) = model {
-                            self.traffic.abandon(
-                                &self.cars,
-                                model,
-                                x,
-                                y,
-                                face,
-                                layer,
-                                -1,
-                                cars::WRECKED,
-                            );
-                        }
-                    }
-                    if self.doing == Doing::Riding(t) {
-                        self.doing = Doing::OnFoot;
-                    }
-                    self.say(format!("train: train {t} wrecked"));
+                    self.finish_train_wreck(t, carriages);
                 }
             }
         }
+    }
+
+    pub(crate) fn finish_train_wreck(&mut self, t: usize, carriages: Vec<(i64, i64, i32, i32)>) {
+        // Each carriage is left in the fleet as a write-off of
+        // the train's (model 11) or tram's (12) record, which
+        // then burns out.
+        let id = if self.trains.trains[t].tram { 12 } else { 11 };
+        let model = self.cars.iter().position(|c| c.model == id);
+        for (x, y, face, layer) in carriages {
+            if let Some(model) = model {
+                self.traffic
+                    .abandon(&self.cars, model, x, y, face, layer, -1, cars::WRECKED);
+            }
+        }
+        if self.doing == Doing::Riding(t) {
+            self.doing = Doing::OnFoot;
+        }
+        self.say(format!("train: train {t} wrecked"));
     }
 
     /// Every carriage of every working train, for the renderer.

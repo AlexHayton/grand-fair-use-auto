@@ -141,6 +141,10 @@ pub trait ScriptWorld {
     /// Pay the player `points` (GTA8.EXE's 0xca190 with `100, 100, 0`),
     /// times his multiplier.
     fn pay(&mut self, points: i32);
+    fn score(&self) -> i64;
+    fn drop_wanted_level(&mut self);
+    fn player_train(&self) -> Option<usize>;
+    fn wreck_train(&mut self, train: usize);
     fn mission_done(&mut self, _label: i32) {}
     fn end_chapter(&mut self, _result: i32, _label: i32) {}
 
@@ -316,6 +320,28 @@ impl ScriptWorld for World {
     fn mission_done(&mut self, label: i32) {
         self.score.multiplier = (self.score.multiplier + 1).min(99);
         self.completed_job = Some(label);
+    }
+
+    fn score(&self) -> i64 {
+        self.score.score
+    }
+
+    fn drop_wanted_level(&mut self) {
+        if let Some(line) = self.score.clear_heat() {
+            self.say(line);
+        }
+        self.traffic.cops_give_up();
+        self.traffic.police_reset();
+    }
+
+    fn player_train(&self) -> Option<usize> {
+        self.trains.rider
+    }
+
+    fn wreck_train(&mut self, train: usize) {
+        if let Some(carriages) = self.trains.wreck_carriages(train) {
+            self.finish_train_wreck(train, carriages);
+        }
     }
 
     fn pay(&mut self, points: i32) {

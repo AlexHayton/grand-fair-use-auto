@@ -15,7 +15,7 @@
 #   and the scan's door pass opens it for him. 132 ends the 430 side
 #   process.
 # - The car rolls into the garage. 135 PARK takes it over and stands him
-#   outside the door (gfa-sim's stand-in for the original's walk out), pays
+#   outside the door facing east, away from the garage, pays
 #   20000 and shuts the door; the car is taken away 11 frames on. 170
 #   CLOSE_DOOR shuts it again, 175 SPEECH_BRIEF shows 1004, and 190 points
 #   the arrow at phone 72 for the next job.
@@ -35,7 +35,7 @@
 # expect: player: goto (117,104)
 # expect: mission: trigger 225 starts line 125
 # expect: mission: door 191 opens
-# expect: player: out of the car at (115,104), facing 192
+# expect: player: out of the car at (115,104), facing 64
 # expect: mission: car parked at door 191
 # expect: score: mission +20000
 # expect: mission: door 191 closes

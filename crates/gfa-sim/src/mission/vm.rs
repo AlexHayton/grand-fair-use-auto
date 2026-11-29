@@ -1385,6 +1385,34 @@ impl Vm {
                 }
                 self.paid(slot, w)
             }
+            Op::ScoreCheck => {
+                if w.score() >= i64::from(p1) {
+                    self.paid(slot, w)
+                } else {
+                    self.failure(slot)
+                }
+            }
+            Op::DropWantedLevel => {
+                w.drop_wanted_level();
+                self.paid(slot, w)
+            }
+            Op::IsPlayerOnTrain => {
+                let Some(train) = w.player_train() else {
+                    return self.failure(slot);
+                };
+                if let Some(&d) = self.decl_labels.get(&p1) {
+                    self.decls[d].handle = train as i32;
+                }
+                self.paid(slot, w)
+            }
+            Op::WreckATrain => {
+                if let Some(&d) = self.decl_labels.get(&p1)
+                    && let Ok(train) = usize::try_from(self.decls[d].handle)
+                {
+                    w.wreck_train(train);
+                }
+                self.paid(slot, w)
+            }
             // 0xa703c: p1's value against p4.
             Op::Compare => {
                 if self.decls[self.decl_index(p1)].handle == p4 {
@@ -2292,6 +2320,10 @@ mod tests {
         car: Option<u8>,
         paid: Vec<i32>,
         target: bool,
+        score: i64,
+        wanted: bool,
+        train: Option<usize>,
+        wrecks: Vec<usize>,
         crates: Vec<([i32; 3], i32, i32)>,
         /// The camera's depth, if not at rest (80).
         depth: Option<i32>,
@@ -2359,6 +2391,18 @@ mod tests {
         }
         fn pay(&mut self, points: i32) {
             self.paid.push(points);
+        }
+        fn score(&self) -> i64 {
+            self.score
+        }
+        fn drop_wanted_level(&mut self) {
+            self.wanted = false;
+        }
+        fn player_train(&self) -> Option<usize> {
+            self.train
+        }
+        fn wreck_train(&mut self, train: usize) {
+            self.wrecks.push(train);
         }
         fn target_reached(&self) -> bool {
             self.target
@@ -2552,6 +2596,47 @@ mod tests {
         assert_eq!(jobs(&v), vec![(4, 120, "DONOWT")]);
         assert_eq!(w.paid, vec![40]);
         assert_eq!(v.decls[1].handle, 2);
+    }
+
+    #[test]
+    fn score_gate_retries_then_drops_the_wanted_level() {
+        let mut v = vm(
+            "-1\n0 SCORE_CHECK 1000000 20 10 0 0\n10 SCORE_CHECK 1000000 20 10 0 0\n\
+            20 DROP_WANTED_LEVEL 0 30 10 0 40\n30 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            score: 999_999,
+            wanted: true,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (10, "SCORE_CHECK"));
+        assert!(w.wanted);
+        assert!(w.paid.is_empty());
+        w.score += 1;
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (30, "DONOWT"));
+        assert!(!w.wanted);
+        assert_eq!(w.paid, [40]);
+    }
+
+    #[test]
+    fn wreck_uses_the_recorded_train_after_the_player_leaves() {
+        let mut v = vm(
+            "506 (0,0,0) DUMMY 0 0\n-1\n0 IS_PLAYER_ON_TRAIN 506 20 10 0 0\n\
+            10 IS_PLAYER_ON_TRAIN 506 20 10 0 25\n20 WRECK_A_TRAIN 506 30 -1 -1 50000\n\
+            30 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (10, "IS_PLAYER_ON_TRAIN"));
+        w.train = Some(1);
+        frames(&mut v, &mut w, 1);
+        w.train = None;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (30, "DONOWT"));
+        assert_eq!(w.wrecks, [1]);
+        assert_eq!(w.paid, [25, 50000]);
     }
 
     #[test]

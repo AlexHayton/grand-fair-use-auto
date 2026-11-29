@@ -798,8 +798,16 @@ impl Trains {
     /// Wreck train `ti`: it stops for good, and the world turns its
     /// carriages into wrecks (`TrainEvent::Wrecked`).
     pub fn wreck(&mut self, ti: usize, events: &mut Vec<TrainEvent>) {
-        if self.trains[ti].wrecked {
-            return;
+        if let Some(carriages) = self.wreck_carriages(ti) {
+            events.push(TrainEvent::Wrecked(ti, carriages));
+        }
+    }
+
+    /// Stop the train and return its carriage positions once, including
+    /// when a mission wrecks it after the player has disembarked.
+    pub(crate) fn wreck_carriages(&mut self, ti: usize) -> Option<Vec<(i64, i64, i32, i32)>> {
+        if self.trains.get(ti)?.wrecked {
+            return None;
         }
         let cars = (0..self.trains[ti].carriages())
             .map(|j| {
@@ -815,7 +823,7 @@ impl Trains {
         if self.rider == Some(ti) {
             self.rider = None;
         }
-        events.push(TrainEvent::Wrecked(ti, cars));
+        Some(cars)
     }
 
     /// A stopped train with a carriage within `reach` px of `(x, y)` on

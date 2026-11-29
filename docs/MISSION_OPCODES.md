@@ -116,6 +116,10 @@ them.
   - flow and processes: `DONOWT`, `SURVIVE`, `STARTUP`, `KICKSTART`,
     `KEEP_THIS_PROC`, `KILL_SIDE_PROC`;
   - triggers and counters: `DISABLE`, `COMPARE`, `INCCOUNT`, `DECCOUNT`;
+  - player score and pursuit: `SCORE_CHECK` tests the current score against
+    p1. As in AmiGTA1, the separate flag for having passed the threshold
+    is unmodeled. `DROP_WANTED_LEVEL` clears heat and resets police traffic;
+  - trains: `IS_PLAYER_ON_TRAIN` records the boarded train for `WRECK_A_TRAIN`;
   - crates: `POWERUP_OFF`, `IS_POWERUP_DONE`;
   - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `SPEECH_BRIEF`,
     `ARROW_OFF`. Their texts go to the HUD's brief box;
@@ -172,7 +176,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 24 of them, 9685 of the 20130 lines (48.1%), and 15 more in part (4978 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 28 of them, 9812 of the 20130 lines (48.7%), and 15 more in part (4978 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 16 of them, 2936 of the 4568 lines (64.2%).
 
@@ -213,7 +217,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  38 | `PED_SENDTO`               |   131 |   9 |  24 |     1 |    26 |    21 |    50 |         |
 | 134 | `STOP_FRENZY`              |   122 |  21 |  21 |    18 |    18 |    20 |    24 |         |
 |  91 | `CANCEL_BRIEFING`          |   117 |   8 |   7 |    55 |    15 |     5 |    27 | yes     |
-| 119 | `DROP_WANTED_LEVEL`        |   114 |  11 |  16 |    18 |    20 |    27 |    22 |         |
+| 119 | `DROP_WANTED_LEVEL`        |   114 |  11 |  16 |    18 |    20 |    27 |    22 | yes     |
 | 130 | `KEEP_THIS_PROC`           |   113 |   6 |   6 |    36 |    22 |    21 |    22 | yes     |
 |  37 | `P_BRIEF`                  |   111 |  12 |  14 |    28 |    29 |     0 |    28 | yes     |
 | 141 | `KF_PROCESS`               |   102 |   7 |   7 |    12 |    12 |    30 |    34 |         |
@@ -279,7 +283,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  96 | `KILL_PROCESS`             |     9 |   0 |   0 |     9 |     0 |     0 |     0 |         |
 |  97 | `NEXT_KICK`                |     8 |   0 |   0 |     7 |     0 |     1 |     0 |         |
 | 144 | `RED_ARROW`                |     8 |   2 |   2 |     1 |     1 |     1 |     1 |         |
-| 102 | `SCORE_CHECK`              |     8 |   1 |   1 |     2 |     2 |     1 |     1 |         |
+| 102 | `SCORE_CHECK`              |     8 |   1 |   1 |     2 |     2 |     1 |     1 | yes     |
 |  10 | `END`                      |     7 |   2 |   1 |     1 |     1 |     1 |     1 | yes     |
 |  93 | `FREEZE_ENTER`             |     7 |   2 |   1 |     0 |     4 |     0 |     0 |         |
 |  92 | `FREEZE_TIMED`             |     7 |   1 |   0 |     0 |     3 |     2 |     1 |         |
@@ -297,7 +301,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  57 | `GOTO_DROPOFF`             |     3 |   1 |   2 |     0 |     0 |     0 |     0 |         |
 |   6 | `HUNTOFF`                  |     3 |   0 |   0 |     0 |     0 |     2 |     1 |         |
 |   5 | `HUNTON`                   |     3 |   0 |   0 |     0 |     0 |     2 |     1 |         |
-| 125 | `IS_PLAYER_ON_TRAIN`       |     3 |   1 |   2 |     0 |     0 |     0 |     0 |         |
+| 125 | `IS_PLAYER_ON_TRAIN`       |     3 |   1 |   2 |     0 |     0 |     0 |     0 | yes     |
 |  42 | `DO_REPO`                  |     2 |   0 |   2 |     0 |     0 |     0 |     0 |         |
 | 115 | `FREEUP_CAR`               |     2 |   0 |   2 |     0 |     0 |     0 |     0 |         |
 |  13 | `OBTAIN`                   |     2 |   0 |   2 |     0 |     0 |     0 |     0 |         |
@@ -306,7 +310,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 145 | `RESET_WITH_BRIEFS`        |     2 |   0 |   0 |     2 |     0 |     0 |     0 |         |
 |  41 | `SETUP_REPO`               |     2 |   0 |   2 |     0 |     0 |     0 |     0 |         |
 |  14 | `THROW`                    |     2 |   0 |   2 |     0 |     0 |     0 |     0 |         |
-| 126 | `WRECK_A_TRAIN`            |     2 |   1 |   1 |     0 |     0 |     0 |     0 |         |
+| 126 | `WRECK_A_TRAIN`            |     2 |   1 |   1 |     0 |     0 |     0 |     0 | yes     |
 
 In the original's table but used by none of these sections: `LOCATE_STOPPED`, `DRIVEON`, `ESCORT`, `EXPL_LAST`, `REMAP_CAR`, `ARE_BOTH_ONSCREEN`, `THROW_TO_POINT`, `MODEL_FUTURE`, `CHECK_PEDBACK`, `START_HIRED_ESC`, `DUMMY_OFF`, `WRECK_CURR_TRAIN`, `DELAY_CRIME`, `GARAGE_SEND`, `WAIT_FOR_PLAYER`, `START_CHOPPER`, `XXXX`, `SET_COLLIDE`, `WAIT_FOR_PLAYERS`, `IS_A_TRAIN_WRECKED`.
 
