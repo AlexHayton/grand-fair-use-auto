@@ -123,6 +123,8 @@ them.
   - crates: `POWERUP_ON`, `POWERUP_OFF`, `IS_POWERUP_DONE`;
   - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `SPEECH_BRIEF`,
     `ARROW_OFF`. Their texts go to the HUD's brief box;
+  - `GENERAL_ONSCREEN` tests the current target position against the camera
+    rectangle on each visit, using declaration coordinates for unspawned targets;
   - `ARROW` marks a fixed position, including the declared position of an
     unspawned mission target;
   - doors: `DOOR_ON` enables automatic operation for garage doors and barriers,
@@ -131,9 +133,6 @@ them.
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
 - **Commands it carries out in part:**
   - `ENABLE`: it waits when the declaration is a door or a watch trigger.
-  - `GENERAL_ONSCREEN`: it waits when the target is something that moves.
-    It tests the original's view rectangle, built from gfa-sim's model of
-    the camera.
   - `PARK` waits on the gates and specific doors. `PARK`
     stands him outside the door at once, where the original has him get
     out and walk there.
@@ -175,7 +174,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 33 of them, 11483 of the 20130 lines (57.0%), and 10 more in part (3307 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 34 of them, 11730 of the 20130 lines (58.2%), and 9 more in part (3060 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 21 of them, 2987 of the 4568 lines (65.3%).
 
@@ -201,7 +200,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 110 | `SPEECH_BRIEF`             |   313 |  36 |  54 |    49 |    30 |    57 |    87 | yes     |
 | 142 | `RESET_KF`                 |   280 |  21 |  21 |    34 |    34 |    80 |    90 |         |
 |   3 | `STEAL`                    |   255 |  21 |  35 |    59 |    24 |    90 |    26 | part    |
-| 106 | `GENERAL_ONSCREEN`         |   247 |  23 |  18 |     9 |    16 |    50 |   131 | part    |
+| 106 | `GENERAL_ONSCREEN`         |   247 |  23 |  18 |     9 |    16 |    50 |   131 | yes     |
 |  52 | `ARROWCAR`                 |   245 |  35 |  57 |    31 |    33 |    60 |    29 | part    |
 |  67 | `CHANGE_TYPE`              |   242 |   0 |   0 |     9 |     1 |   205 |    27 |         |
 |  90 | `IS_PED_IN_CAR`            |   223 |  38 |  56 |    43 |    17 |    46 |    23 | part    |

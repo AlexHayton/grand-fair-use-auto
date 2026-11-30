@@ -835,6 +835,24 @@ impl Vm {
         self.decl_labels.get(&label).copied().unwrap_or(0)
     }
 
+    /// Resolve the target each time it is read, as in AmiGTA1's live_pos.
+    /// An unbound target keeps its declaration coordinates.
+    fn target_pixels(&self, label: i32, w: &dyn ScriptWorld) -> Option<[i32; 3]> {
+        let index = self.decl_index(label);
+        let d = self.decls.get(index)?;
+        let [x, y, z] = original_pixels(d);
+        let live = match d.kind {
+            Some(DeclKind::Player) => Some(w.player_view().at),
+            Some(DeclKind::Car) => self
+                .script_car(index)
+                .ok()
+                .flatten()
+                .and_then(|i| w.car_pos(self.cars[i])),
+            _ => None,
+        };
+        Some(live.map_or([x, y, z], |(cx, cy)| [cx >> 16, cy >> 16, z]))
+    }
+
     /// The crate declaration used by POWERUP_OFF and IS_POWERUP_DONE.
     fn powerup(&self, label: i32) -> Option<usize> {
         let d = self.decl_index(label);
@@ -1665,23 +1683,9 @@ impl Vm {
             // sets the target and starts the easing again from 0; the arrow
             // stands where it stood until the frame places it.
             Op::Arrow => {
-                let index = self.decl_index(p1);
-                if let Some(d) = self.decls.get(index).filter(|_| p1 != -1) {
-                    // ARROW marks a point. Use the declaration's position
-                    // (AmiGTA1's gta_script_decl_pos) when it has no live entity.
-                    let [mut x, mut y, z] = original_pixels(d);
-                    let live = match d.kind {
-                        Some(DeclKind::Player) => Some(w.player_view().at),
-                        Some(DeclKind::Car) => self
-                            .script_car(index)
-                            .ok()
-                            .flatten()
-                            .and_then(|i| w.car_pos(self.cars[i])),
-                        _ => None,
-                    };
-                    if let Some((cx, cy)) = live {
-                        (x, y) = (cx >> 16, cy >> 16);
-                    }
+                if p1 != -1
+                    && let Some([mut x, mut y, z]) = self.target_pixels(p1, w)
+                {
                     if x % 64 == 0 && y % 64 == 0 {
                         x += 32;
                         y += 32;
@@ -1838,15 +1842,12 @@ impl Vm {
             }
             // 0xa583b: is p1's position inside the player's view? Then pay
             // and take p2, otherwise p3. GTA8.EXE tests it in pixels against
-            // the rectangle in his player record (0xcd760), whose making is
-            // not read; gfa-sim's view stands in, by blocks.
+            // the rectangle in his player record. Positions are in whole pixels.
             Op::GeneralOnscreen => {
-                let d = &self.decls[self.decl_index(p1)];
-                if d.kind.is_some_and(moves) {
-                    return Step::Wait("GENERAL_ONSCREEN of something that moves: not ported");
-                }
-                let [x, y, _] = original_pixels(d);
-                if w.player_view().shows(x, y) {
+                if self
+                    .target_pixels(p1, w)
+                    .is_some_and(|[x, y, _]| w.player_view().shows(x, y))
+                {
                     self.paid(slot, w)
                 } else {
                     self.failure(slot)
@@ -2329,7 +2330,7 @@ fn enable_has_routine(k: DeclKind) -> bool {
 }
 
 /// Kinds whose position is a thing that moves (a car, a person), which the
-/// original reads live. Not ported.
+/// original reads live.
 fn moves(k: DeclKind) -> bool {
     use DeclKind as K;
     matches!(
@@ -3066,6 +3067,26 @@ mod tests {
         frames(&mut v, &mut w, 1);
         assert_eq!(v.running(), vec![(0, 6, "DONOWT")]);
         assert_eq!(w.paid, vec![40]);
+    }
+
+    #[test]
+    fn general_onscreen_rechecks_a_moving_car_and_an_unspawned_ped() {
+        let mut v = vm(
+            "3 (100,100,4) FUTURECAR 18 0\n4 (672,672,256) FUTUREPED 0 0\n-1\n\
+            1 PARKED_ON 3 0 0 0 0\n2 GENERAL_ONSCREEN 3 3 2 0 20\n\
+            3 GENERAL_ONSCREEN 4 4 3 0 30\n4 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            block: Some((10, 10)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (2, "GENERAL_ONSCREEN"));
+        assert!(w.paid.is_empty());
+        w.made[0].at = (672 << 16, 672 << 16);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (4, "DONOWT"));
+        assert_eq!(w.paid, [20, 30]);
     }
 
     #[test]

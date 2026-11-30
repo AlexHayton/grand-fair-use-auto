@@ -230,6 +230,9 @@ data. Which commands pay is to be read case by case as each is ported.
   - It tests p1's position (0x7acf0, in whole pixels) against the root
     player's view rectangle (0xcd760, see _The view rectangle_), edges
     included.
+  - Following AmiGTA1’s `live_pos`, the VM reads a bound car or player’s
+    current position each time and uses declaration coordinates otherwise.
+    Mission pedestrians currently use their declaration coordinates.
   - Inside, it pays and takes p2; outside, it takes p3. Liberty City's
     opening gives p3 its own label, so it waits there.
 - **`MPHONE`** (0x7d400, see _Phones_): it rings p3 phones, labelled p1,

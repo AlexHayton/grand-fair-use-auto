@@ -350,6 +350,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::DoorOn,
     Op::DoorOff,
     Op::ParkedOn,
+    Op::GeneralOnscreen,
     Op::Arrow,
     Op::ArrowOff,
     Op::PowerupOn,
@@ -360,8 +361,6 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 /// The commands the VM carries out for some of their uses:
 /// - `ENABLE` waits on the doors and the watch triggers, whose own routine
 ///   is not ported.
-/// - `GENERAL_ONSCREEN` waits on moving targets. It uses the original's
-///   view rectangle, built from gfa-sim's model of the camera.
 /// - `MPHONE` waits on its one use whose labels name no `TELEPHONE`.
 /// - `PARK` waits on the gates and
 ///   specific doors. `PARK` stands him outside
@@ -377,7 +376,6 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 ///   (which `PARKED_ON` makes), peds and objects.
 pub const PARTIAL_OPS: &[Op] = &[
     Op::Enable,
-    Op::GeneralOnscreen,
     Op::Mphone,
     Op::Park,
     Op::Reset,
