@@ -406,8 +406,8 @@ fn garage_camera_stays_at_the_entrance_while_the_car_moves() {
     run(&mut w, Buttons::NONE, 2);
     assert_eq!(w.view_centre(), target);
     let car = &mut w.driven.as_mut().unwrap().veh;
-    car.x += 4_i64 * 32 << 16;
-    car.ox += 4_i64 * 32 << 16;
+    car.x += (4_i64 * 32) << 16;
+    car.ox += (4_i64 * 32) << 16;
     run(&mut w, Buttons::NONE, 2);
     assert_ne!(w.view_centre(), target);
 }

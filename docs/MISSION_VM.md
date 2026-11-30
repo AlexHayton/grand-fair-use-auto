@@ -156,12 +156,11 @@ data. Which commands pay is to be read case by case as each is ported.
     the declaration's kind: a handle outside 0 to 209 stops the game.
   - It clears this process's trigger, then pays and moves on by p2.
 - **`ENABLE`**:
-  - It first runs a routine per declaration kind (0x7aa60, a switch not
-    read yet).
-  - Then, for every kind except the doors and gates, it re-arms the
-    trigger in p1's handle, with no range check. The door and gate kinds
-    are `DOOR`, `BARRIER`, `MODEL_BARRIER`, `SPECIFIC_BARR`, `MODEL_DOOR`,
-    `SPECIFIC_DOOR` and `SPECIFIC_DOOR_BOMB`.
+  - Following AmiGTA1, it switches on automatic operation for `DOOR`,
+    `BARRIER`, `SPECIFIC_BARR` and `SPECIFIC_DOOR`. Other gate kinds
+    are skipped. Door handles and trigger handles belong to separate tables.
+  - For other declarations it re-arms the trigger in p1's handle.
+    Firing a watch trigger still depends on support for its declaration kind.
   - It pays and moves on by p2.
 - **`COMPARE`**: if p1's value equals p4, it pays and takes p2; otherwise
   it takes p3.
@@ -952,7 +951,6 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
   `BANK_ALARM_OFF`), and its side processes (`IS_PED_ARRESTED`).
 - **Still to read:**
   - the other trigger types;
-  - the per-kind `ENABLE` routine;
   - the brief clean-ups (0x102260, 0x1029a0), kinds 0 and 2 of the brief
     routine (0x102ec0, 0x1031d0), and `MESSAGE_BRIEF`'s and
     `CANCEL_BRIEFING`'s cases, which gfa-sim takes from AmiGTA1;

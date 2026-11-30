@@ -282,6 +282,23 @@ fn find_upwards(start: &Path, name: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// The settings folder, if the platform has one.
+pub fn settings_dir() -> Option<PathBuf> {
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let base = if cfg!(target_os = "macos") {
+        env("HOME")?.join("Library/Application Support")
+    } else if cfg!(windows) {
+        env("APPDATA")?
+    } else {
+        env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))?
+    };
+    Some(base.join("GrandFairUseAuto"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,21 +414,4 @@ mod tests {
         let err = DataPath::resolve_from(Some(&top), None, &top).unwrap_err();
         assert!(matches!(err, DataPathError::NoGtaData { .. }));
     }
-}
-
-/// The settings folder, if the platform has one.
-pub fn settings_dir() -> Option<PathBuf> {
-    let env = |k: &str| {
-        std::env::var_os(k)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    let base = if cfg!(target_os = "macos") {
-        env("HOME")?.join("Library/Application Support")
-    } else if cfg!(windows) {
-        env("APPDATA")?
-    } else {
-        env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))?
-    };
-    Some(base.join("GrandFairUseAuto"))
 }

@@ -115,7 +115,7 @@ them.
 - **Commands it carries out:**
   - flow and processes: `DONOWT`, `SURVIVE`, `STARTUP`, `KICKSTART`,
     `KEEP_THIS_PROC`, `KILL_SIDE_PROC`;
-  - triggers and counters: `DISABLE`, `COMPARE`, `INCCOUNT`, `DECCOUNT`;
+  - triggers and counters: `ENABLE`, `DISABLE`, `COMPARE`, `INCCOUNT`, `DECCOUNT`;
   - player score and pursuit: `SCORE_CHECK` tests the current score against
     p1. As in AmiGTA1, the separate flag for having passed the threshold
     is unmodeled. `DROP_WANTED_LEVEL` clears heat and resets police traffic;
@@ -141,7 +141,6 @@ them.
     `CHECK_CAR` checks which car the player is driving and, when
     requested, its current paint. An unspawned target takes p3.
 - **Commands it carries out in part:**
-  - `ENABLE`: it waits when the declaration is a door or a watch trigger.
   - `MPHONE`: it waits on its one use whose labels name no `TELEPHONE`.
   - `IS_GOAL_DEAD`: it waits on
     the cars and people the section's loader makes (`HELLS`,
@@ -178,7 +177,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 39 of them, 12563 of the 20130 lines (62.4%), and 4 more in part (2227 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 40 of them, 13356 of the 20130 lines (66.3%), and 3 more in part (1434 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 22 of them, 3061 of the 4568 lines (67.0%).
 
@@ -192,7 +191,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  36 | `ARROW_OFF`                |  1041 |  99 | 141 |   213 |   150 |   282 |   156 | yes     |
 |  69 | `CHANGE_PED_TYPE`          |   970 |  33 |  52 |    73 |   115 |   219 |   478 |         |
 | 105 | `IS_GOAL_DEAD`             |   925 |  83 |  84 |    61 |   120 |   163 |   414 | part    |
-|  19 | `ENABLE`                   |   793 |  95 | 115 |   121 |   143 |   156 |   163 | part    |
+|  19 | `ENABLE`                   |   793 |  95 | 115 |   121 |   143 |   156 |   163 | yes     |
 | 116 | `MESSAGE_BRIEF`            |   669 |  75 |  94 |   138 |   104 |   117 |   141 | yes     |
 | 129 | `RESET`                    |   497 |  43 |  61 |    85 |    50 |   164 |    94 | part    |
 |   1 | `DESTROY`                  |   452 |   4 |   6 |    67 |    58 |   130 |   187 |         |

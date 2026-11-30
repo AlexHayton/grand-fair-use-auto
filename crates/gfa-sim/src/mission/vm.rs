@@ -143,7 +143,7 @@ pub enum DoorState {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Door {
     pub state: DoorState,
-    /// Turned on by `DOOR_ON`, so it can open (the record's +8, 0 when on).
+    /// Turned on by `DOOR_ON` or `ENABLE`, so it can open (the record's +8, 0 when on).
     /// Every door loads off.
     pub on: bool,
     /// The declaration's flag (+0x26). `RESET` shuts and turns off the doors
@@ -1472,17 +1472,37 @@ impl Vm {
             // 0x7d940: the kind's own routine (0x7aa60), then, for all but the
             // doors and gates, p1's trigger re-armed; then pay and move on.
             Op::Enable => {
-                let d = &self.decls[self.decl_index(p1)];
-                if d.kind.is_some_and(enable_has_routine) {
-                    return Step::Wait(
-                        "ENABLE of a door or watch trigger: its routine is not ported",
-                    );
-                }
-                let t = d.handle;
-                if !self.trigger_set(t, TriggerState::Armed) {
-                    // GTA8.EXE writes past its records here; ours: nothing.
-                    self.log
-                        .push(format!("mission: ENABLE {p1} names no trigger"));
+                let index = self.decl_index(p1);
+                if let Some(d) = self.decls.get(index) {
+                    match d.kind {
+                        // AmiGTA1 switches these gates on for the normal door scan.
+                        Some(
+                            DeclKind::Door
+                            | DeclKind::Barrier
+                            | DeclKind::SpecificBarr
+                            | DeclKind::SpecificDoor,
+                        ) => {
+                            if let Some(door) =
+                                self.doors.iter_mut().find(|door| door.decl == index)
+                            {
+                                door.on = true;
+                            }
+                        }
+                        // ENABLE skips these gates. A gate handle indexes a separate table.
+                        Some(
+                            DeclKind::BasicBarrier
+                            | DeclKind::ModelBarrier
+                            | DeclKind::ModelDoor
+                            | DeclKind::SpecificDoorBomb,
+                        ) => {}
+                        _ => {
+                            let handle = d.handle;
+                            if !self.trigger_set(handle, TriggerState::Armed) {
+                                self.log
+                                    .push(format!("mission: ENABLE {p1} names no trigger"));
+                            }
+                        }
+                    }
                 }
                 self.paid(slot, w)
             }
@@ -2299,33 +2319,6 @@ fn trigger_type(k: DeclKind) -> Option<u8> {
     })
 }
 
-/// Kinds `ENABLE` runs a routine of their own for (0x7aa60) before, or in
-/// place of, re-arming: the doors and gates and the watch triggers. Not
-/// ported; every other kind's case returns at once.
-fn enable_has_routine(k: DeclKind) -> bool {
-    use DeclKind as K;
-    let n = k.code();
-    matches!(
-        k,
-        K::Door
-            | K::Barrier
-            | K::Onetrigger
-            | K::MovingTrig
-            | K::SpecificBarr
-            | K::ModelDoor
-            | K::SpecificDoor
-            | K::DumMissionTrig
-            | K::CorrectCarTrig
-            | K::CardestroyTrig
-            | K::CarwaitTrig
-            | K::PedcarTrig
-            | K::DumPedBlockTrig
-            | K::CarstuckTrig
-            | K::ModelBarrier
-            | K::SpecificDoorBomb
-    ) || (45..=58).contains(&n)
-}
-
 /// A declaration's position in the original's pixels (64 to a block):
 /// most kinds are written in blocks; these few in pixels (AmiGTA1's
 /// `gta_script_is_block`). A `TELEPHONE`'s the loader moves to its block's
@@ -2806,6 +2799,26 @@ mod tests {
         frames(&mut v, &mut w, 1);
         assert_eq!(v.running(), vec![(0, 10, "DONOWT")]);
         assert_eq!(w.paid, vec![90]);
+    }
+
+    #[test]
+    fn enable_switches_on_a_door_and_rearms_a_watch_trigger_independently() {
+        let mut v = vm(
+            "5 (10,10,3) DOOR 0 11 7\n232 (183,35,4) DUM_MISSION_TRIG 1065 3 230\n\
+            6 (20,20,3) MODEL_BARRIER 0 8 4 18\n-1\n\
+            0 DISABLE 232 1 0 0 0\n1 ENABLE 5 3 -1 0 30\n\
+            3 ENABLE 6 1063 -1 0 0\n1063 ENABLE 232 0 -1 0 0\n1064 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        assert!(v.doors[0].on);
+        assert_eq!(v.triggers[0].state, TriggerState::Disabled);
+        assert_eq!(on(&v), (3, "ENABLE"));
+        assert_eq!(w.paid, [30]);
+        frames(&mut v, &mut w, 2);
+        assert!(!v.doors[1].on);
+        assert_eq!(v.triggers[0].state, TriggerState::Armed);
+        assert_eq!(on(&v), (1064, "DONOWT"));
     }
 
     #[test]
@@ -3673,7 +3686,7 @@ mod tests {
     #[test]
     fn garage_camera_selects_nearby_enabled_doors_on_the_same_layer() {
         let mut v = vm(&format!("{DOOR_191}0 DONOWT 0 0 0 0 0\n-1\n"));
-        let pos = (116_i64 * 32 << 16, 104_i64 * 32 << 16);
+        let pos = ((116_i64 * 32) << 16, (104_i64 * 32) << 16);
         assert_eq!(v.garage_camera_target(pos.0, pos.1, 2), None);
         v.doors[0].on = true;
         for (facing, target) in [
@@ -3690,7 +3703,7 @@ mod tests {
             );
         }
         assert_eq!(v.garage_camera_target(pos.0, pos.1, 1), None);
-        assert_eq!(v.garage_camera_target(117_i64 * 32 << 16, pos.1, 2), None);
+        assert_eq!(v.garage_camera_target((117_i64 * 32) << 16, pos.1, 2), None);
     }
 
     #[test]
