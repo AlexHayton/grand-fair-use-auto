@@ -265,8 +265,11 @@ data. Which commands pay is to be read case by case as each is ported.
   name the `PLAYER` in all but 24 uses (`FUTUREPED`s, once a `DUMMY`).
 - **`CHECK_CAR`** (0xa309a): if the root player is in a car (his state 0)
   and it is p1's, and with p4 above -1 the car's colour (+0x23b) is p4, it
-  pays and takes p2; otherwise p3. The four uses with a colour follow a
-  respray.
+  pays and takes p2; otherwise p3. Liberty City command 4084 asks for
+  colour 3 after directing the player to a `SPRAY 3` shop. Colour 0
+  selects the base paint. The VM compares the fleet serial and reads the
+  current paint on each visit. A declaration without a bound car takes p3,
+  including the single `HELLS` target while its bike is unspawned.
 - **`IS_GOAL_DEAD`** (0xa5658): if p1 has no health left (0x7af40), it pays
   and takes p2, otherwise p3. 0x7af40 gives, by p1's kind:
   - a car's (`CAR`, `PARKED`, `MODEL`, `ESCORT`, `ESCORTED`, `STOPPED`,
@@ -891,7 +894,7 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
   - the briefs, shown in gfa-app's brief box, and the pager and big card,
     as AmiGTA1 shows them (see _Briefs_);
   - `ANSWER`'s call, with the second counter it rings by;
-  - `PARKED_ON`'s cars, which stand in gfa-sim's fleet as the mission's.
+  - `PARKED` and `PARKED_ON` cars, which stand in gfa-sim's fleet as the mission's.
     The clearing of their place and `RESET`'s clean-up are not ported;
   - `PARK`, but for the walk out of the garage (see _Cars_);
   - the commands marked done or in part in `MISSION_OPCODES.md`.
@@ -944,8 +947,7 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
     `mission_job2.txt`, `mission_job2_missed.txt` and `mission_train.txt` check this.
 - **Next:** the second job's people (`PED_ON`, `ARROWPED`, `PED_BACK`, from
   the `FUTUREPED`s) and its bank (`BANK_ALARM_ON`, `BANK_ROBBERY`,
-  `BANK_ALARM_OFF`), its side processes (`IS_PED_ARRESTED`), and the
-  section's own cars (`PARKED`), which the later jobs' car commands name.
+  `BANK_ALARM_OFF`), and its side processes (`IS_PED_ARRESTED`).
 - **Still to read:**
   - the other trigger types;
   - the per-kind `ENABLE` routine;

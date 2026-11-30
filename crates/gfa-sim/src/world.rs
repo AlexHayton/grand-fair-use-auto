@@ -368,6 +368,7 @@ macro_rules! checkpoint_fields {
                 }
                 if let Some(mut vm) = self.mission.take() {
                     vm.restore_gate_records(self);
+                    vm.place_parked(self);
                     self.mission = Some(vm);
                 }
                 self.log.clear();
@@ -3850,6 +3851,7 @@ impl World {
         };
         let mut vm = Box::new(crate::mission::Vm::new(section));
         vm.place_doors(self);
+        vm.place_parked(self);
         self.mission = Some(vm);
         let placed = self
             .pickups

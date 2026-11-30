@@ -393,7 +393,7 @@ pub struct Vm {
     /// here (GTA8.EXE's is its object's), -1 when none was made or once it
     /// is answered; the phone itself stays.
     pub phones: Vec<Phone>,
-    /// The cars the script made (`PARKED_ON`), in the order it made them:
+    /// The cars the script made (`PARKED` and `PARKED_ON`), in the order it made them:
     /// the world's handle for each. Such a declaration has become a `CAR`
     /// whose handle is its index here (GTA8.EXE's is the car's own index).
     pub cars: Vec<u64>,
@@ -607,6 +607,27 @@ impl Vm {
     pub fn place_doors(&mut self, w: &mut dyn ScriptWorld) {
         for d in &self.doors {
             w.door_build(&d.place);
+        }
+    }
+
+    /// Place section cars once. Restored declarations already converted to CAR
+    /// keep their original fleet serial, even if the car has since been removed.
+    pub(crate) fn place_parked(&mut self, w: &mut dyn ScriptWorld) {
+        for d in &mut self.decls {
+            if d.kind != Some(DeclKind::Parked) {
+                continue;
+            }
+            let model = d.nums.first().copied().unwrap_or(0);
+            let turn = d.nums.get(1).copied().unwrap_or(0);
+            d.kind = Some(DeclKind::Car);
+            d.handle = -1;
+            if (0..256).contains(&d.pos[0])
+                && (0..256).contains(&d.pos[1])
+                && let Some(car) = w.car_on(model, d.pos, turn)
+            {
+                d.handle = self.cars.len() as i32;
+                self.cars.push(car);
+            }
         }
     }
 
@@ -1634,14 +1655,17 @@ impl Vm {
             // the handle), and with p4 above -1, is its colour (+0x23b) p4?
             // Then pay and take p2; otherwise, or with a handle of -1, p3.
             Op::CheckCar => {
-                if p4 > -1 {
-                    return Step::Wait("CHECK_CAR of a colour (the car's +0x23b): not read");
-                }
-                let car = match self.script_car(self.decl_index(p1)) {
-                    Ok(car) => car,
-                    Err(why) => return Step::Wait(why),
-                };
-                if car.is_some_and(|i| w.player_car() == Some(self.cars[i])) {
+                let target = self
+                    .decls
+                    .get(self.decl_index(p1))
+                    .filter(|d| d.kind == Some(DeclKind::Car))
+                    .and_then(|d| usize::try_from(d.handle).ok())
+                    .and_then(|i| self.cars.get(i));
+                // CHECK_CAR uses SPRAY numbers: 0 is the base paint, then
+                // 1 and up for the zero-based remap indices used by gates.
+                if target.is_some_and(|&car| w.player_car() == Some(car))
+                    && (p4 < 0 || w.player_car_colour().map_or(0, |index| index + 1) == p4)
+                {
                     self.paid(slot, w)
                 } else {
                     self.failure(slot)
@@ -3493,7 +3517,7 @@ mod tests {
                 .iter()
                 .any(|l| l.contains("before its PARKED_ON"))
         );
-        let mut v = vm("293 1 (106,119,4) PARKED 31 0\n-1\n0 STEAL 293 0 0 0 0\n-1\n");
+        let mut v = vm("293 1 (106,119,4) MODEL 31 0\n-1\n0 STEAL 293 0 0 0 0\n-1\n");
         frames(&mut v, &mut w, 2);
         assert_eq!(on(&v), (0, "STEAL"));
         assert!(v.drain_log().iter().any(|l| l.contains("loader makes")));
@@ -3542,9 +3566,60 @@ mod tests {
         frames(&mut v, &mut w, 2);
         assert_eq!(on(&v), (2, "DONOWT"));
         assert_eq!(w.paid, vec![7]);
-        let mut v = vm(&format!("{CAR_189}0 CHECK_CAR 189 0 0 3 0\n-1\n"));
-        frames(&mut v, &mut w, 2);
-        assert_eq!(on(&v), (0, "CHECK_CAR"), "a colour waits");
+    }
+
+    #[test]
+    fn check_car_reads_the_named_parked_car_and_its_current_paint() {
+        let mut v = vm(
+            "293 1 (106,119,4) PARKED 31 256\n294 (107,119,4) PARKED 31 0\n\
+            -1\n0 CHECK_CAR 293 2 1 3 7\n1 CHECK_CAR 293 2 1 3 7\n\
+            2 CHECK_CAR 293 3 2 0 9\n3 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        v.place_parked(&mut w);
+        v.place_parked(&mut w);
+        assert_eq!(v.cars, vec![7000, 7001]);
+        assert_eq!(
+            (w.made[0].block, w.made[0].model, w.made[0].turn),
+            ([106, 119, 4], 31, 256)
+        );
+        w.driving = Some(7001);
+        w.colour = Some(2);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "CHECK_CAR"));
+        w.driving = Some(7000);
+        w.colour = Some(1);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "CHECK_CAR"));
+        assert!(w.paid.is_empty());
+        w.colour = Some(2);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "CHECK_CAR"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "CHECK_CAR"));
+        assert_eq!(w.paid, vec![7]);
+        w.colour = None;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (3, "DONOWT"));
+        assert_eq!(w.paid, vec![7, 9]);
+    }
+
+    #[test]
+    fn check_car_takes_failure_when_the_target_has_no_car() {
+        for kind in ["FUTURECAR", "HELLS", "PARKED"] {
+            let mut v = vm(&format!(
+                "189 (10,10,4) {kind} 0 0\n-1\n\
+                0 CHECK_CAR 189 1 2 -1 7\n1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake {
+                no_room: true,
+                ..Fake::default()
+            };
+            v.place_parked(&mut w);
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (2, "DONOWT"), "{kind}");
+            assert!(w.paid.is_empty());
+        }
     }
 
     #[test]
@@ -3567,7 +3642,7 @@ mod tests {
         w.health = Some(0);
         frames(&mut v, &mut w, 1);
         assert_eq!(on(&v), (1, "DONOWT"), "he is dead");
-        let mut v = vm("293 1 (106,119,4) PARKED 31 0\n-1\n0 IS_GOAL_DEAD 293 0 0 0 0\n-1\n");
+        let mut v = vm("293 1 (106,119,4) MODEL 31 0\n-1\n0 IS_GOAL_DEAD 293 0 0 0 0\n-1\n");
         frames(&mut v, &mut w, 2);
         assert_eq!(on(&v), (0, "IS_GOAL_DEAD"), "the loader's car waits");
     }

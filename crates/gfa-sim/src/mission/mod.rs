@@ -351,6 +351,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::DoorOff,
     Op::Park,
     Op::ParkedOn,
+    Op::CheckCar,
     Op::GeneralOnscreen,
     Op::Arrow,
     Op::ArrowOff,
@@ -363,11 +364,10 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 /// - `ENABLE` waits on the doors and the watch triggers, whose own routine
 ///   is not ported.
 /// - `MPHONE` waits on its one use whose labels name no `TELEPHONE`.
-/// - `ARROWCAR`, `STEAL`, `CHECK_CAR` and `IS_GOAL_DEAD` wait on the cars
-///   and people the section's loader makes (`PARKED`, `HELLS`, `PED`),
+/// - `ARROWCAR`, `STEAL` and `IS_GOAL_DEAD` wait on the cars
+///   and people the section's loader makes (`HELLS`, `PED`),
 ///   which gfa-sim does not make yet. `ARROWCAR` and `STEAL` also wait on
-///   declarations that are not cars (`DUMMY`, `TARGET`), and `CHECK_CAR`
-///   on the four uses that ask for a colour.
+///   declarations that are not cars (`DUMMY`, `TARGET`).
 /// - `IS_PED_IN_CAR` waits on the people other than the player
 ///   (`FUTUREPED`s), which no ported command makes.
 /// - `RESET` and `MPHONE` skip the clean-ups for the mission's own cars
@@ -379,7 +379,6 @@ pub const PARTIAL_OPS: &[Op] = &[
     Op::Arrowcar,
     Op::Steal,
     Op::IsPedInCar,
-    Op::CheckCar,
     Op::IsGoalDead,
 ];
 
@@ -410,6 +409,7 @@ pub const READ_DECLS: &[DeclKind] = &[
     DeclKind::Counter,
     DeclKind::Target,
     DeclKind::Futurecar,
+    DeclKind::Parked,
     DeclKind::MissionCounter,
     DeclKind::SecretMissionCounter,
     DeclKind::MissionTotal,

@@ -133,14 +133,15 @@ them.
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
     `PARK` accepts a delivery at a garage door or barrier, places the player
     outside, closes the door, and pays the reward.
+    `CHECK_CAR` checks which car the player is driving and, when
+    requested, its current paint. An unspawned target takes p3.
 - **Commands it carries out in part:**
   - `ENABLE`: it waits when the declaration is a door or a watch trigger.
   - `MPHONE`: it waits on its one use whose labels name no `TELEPHONE`.
-  - `ARROWCAR`, `STEAL`, `CHECK_CAR` and `IS_GOAL_DEAD`: they wait on
-    the cars and people the section's loader makes (`PARKED`, `HELLS`,
+  - `ARROWCAR`, `STEAL` and `IS_GOAL_DEAD`: they wait on
+    the cars and people the section's loader makes (`HELLS`,
     `PED`), which gfa-sim does not make yet. `ARROWCAR` and `STEAL` also
-    wait on declarations that are not cars (`DUMMY`, `TARGET`), and
-    `CHECK_CAR` on its four uses that ask for a colour.
+    wait on declarations that are not cars (`DUMMY`, `TARGET`).
   - `IS_PED_IN_CAR`: it waits on people other than the player.
   - `RESET` and `MPHONE`: their clean-ups skip the mission's own cars
     (which `PARKED_ON` makes), peds and objects.
@@ -150,7 +151,8 @@ them.
 - **Declarations:**
   - The interpreter fires `TRIGGER`s, `MPHONES` and `PHONE_TOGG`s, counts
     with the counters, makes and rings the `TELEPHONE`s, which are drawn,
-    and keeps each `FUTURECAR`'s model and turn for its `PARKED_ON`.
+    and places each `PARKED` car in the fleet. It keeps each `FUTURECAR`'s
+    model and turn for its `PARKED_ON`.
     Every other kind that makes a trigger gets its record in the
     original's order, but none of those fires yet.
   - Each `DOOR` is made in the map as the original makes it: its blocks
@@ -173,9 +175,9 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 35 of them, 11781 of the 20130 lines (58.5%), and 8 more in part (3009 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 36 of them, 11840 of the 20130 lines (58.8%), and 7 more in part (2950 lines).
 
-Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 21 of them, 2987 of the 4568 lines (65.3%).
+Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 22 of them, 3061 of the 4568 lines (67.0%).
 
 | No. | Command                    | Lines | [1] | [2] | [102] | [103] | [202] | [203] | gfa-sim |
 | --: | -------------------------- | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
@@ -225,7 +227,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  15 | `BRIEF`                    |    78 |   5 |   7 |    16 |    13 |    17 |    20 | yes     |
 | 104 | `FRENZY_CHECK`             |    70 |   7 |   7 |    12 |    12 |    15 |    17 |         |
 | 103 | `FRENZY_SET`               |    70 |   7 |   7 |    12 |    12 |    15 |    17 |         |
-|  85 | `CHECK_CAR`                |    59 |  22 |  31 |     4 |     1 |     0 |     1 | part    |
+|  85 | `CHECK_CAR`                |    59 |  22 |  31 |     4 |     1 |     0 |     1 | yes     |
 |   8 | `DUMMYON`                  |    55 |   0 |   8 |     6 |    17 |     9 |    15 |         |
 | 109 | `LOCATE`                   |    55 |   0 |   0 |    21 |    18 |    15 |     1 |         |
 |  71 | `DOOR_OFF`                 |    54 |   2 |  12 |     6 |     4 |    15 |    15 | yes     |
@@ -323,7 +325,7 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |  10 | `TARGET`                 |   171 |  13 |  25 |    15 |    47 |    20 |    51 | yes     |
 |  12 | `COUNTER`                |   145 |  11 |  11 |    17 |    19 |    34 |    53 | yes     |
 |   9 | `DOOR`                   |   143 |  15 |  31 |    31 |    33 |    12 |    21 | yes     |
-|   5 | `PARKED`                 |    74 |   9 |  12 |     8 |     9 |    19 |    17 |         |
+|   5 | `PARKED`                 |    74 |   9 |  12 |     8 |     9 |    19 |    17 | yes     |
 |  25 | `CARTRIGGER`             |    71 |   7 |  11 |     6 |     9 |    19 |    19 |         |
 |  42 | `DUM_MISSION_TRIG`       |    68 |   1 |  38 |     2 |    13 |    11 |     3 |         |
 |  44 | `CORRECT_CAR_TRIG`       |    55 |   0 |   0 |    13 |     9 |    26 |     7 |         |
