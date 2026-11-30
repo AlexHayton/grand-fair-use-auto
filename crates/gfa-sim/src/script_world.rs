@@ -205,6 +205,11 @@ pub trait ScriptWorld {
     /// `None` on foot, while he gets in or out, and while the door swings.
     fn player_car(&self) -> Option<u64>;
 
+    /// Zero-based mission paint index of the car at the wheel.
+    fn player_car_colour(&self) -> Option<i32> {
+        None
+    }
+
     /// A door made in the map as its section loads (0xe7e10): the blocks
     /// it stands between flagged flat (0x69670 with 0x80), the face it
     /// replaces cleared (the renderer draws the door there), the floor tile
@@ -453,6 +458,10 @@ impl ScriptWorld for World {
                 })
         };
         damage.map_or(0, |d| (crate::cars::WRECKED - d).max(0))
+    }
+
+    fn player_car_colour(&self) -> Option<i32> {
+        self.at_wheel()?.veh.remap.map(|r| i32::from(r) - 1)
     }
 
     fn player_car(&self) -> Option<u64> {

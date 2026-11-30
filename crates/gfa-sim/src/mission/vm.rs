@@ -241,6 +241,14 @@ impl Decl {
         )
     }
 
+    fn door_radius(&self) -> i32 {
+        match self.kind {
+            Some(DeclKind::SpecificDoor) => 3,
+            Some(DeclKind::Barrier | DeclKind::BasicBarrier | DeclKind::ModelBarrier) => 1,
+            _ => DOOR_RADIUS,
+        }
+    }
+
     fn last_door_frame(&self) -> u8 {
         let index = match self.kind {
             Some(DeclKind::Barrier | DeclKind::BasicBarrier) => 1,
@@ -626,7 +634,8 @@ impl Vm {
         self.doors
             .iter()
             .filter(|d| {
-                d.on && d.place.block[2] == layer && near(d.place.block, DOOR_RADIUS, bx, by)
+                d.on && d.place.block[2] == layer
+                    && near(d.place.block, self.decls[d.decl].door_radius(), bx, by)
             })
             .map(|d| {
                 let [x, y, _] = d.place.block;
@@ -722,20 +731,44 @@ impl Vm {
     /// he is in a car (his state 0). Out of range and open, it shuts unless
     /// he is in its doorway (0xe8900).
     fn door_pass(&mut self, w: &mut dyn ScriptWorld, (bx, by): (i32, i32)) {
-        let in_car = w.trigger_car_model().is_some();
+        let model = w.trigger_car_model();
         for k in 0..self.doors.len() {
             let d = &self.doors[k];
             if !d.on || !matches!(d.state, DoorState::Open | DoorState::Shut) {
                 continue;
             }
-            let [x, y, _] = d.place.block;
-            if near([x, y, 0], DOOR_RADIUS, bx, by) {
-                if d.state == DoorState::Shut && in_car {
+            let decl = &self.decls[d.decl];
+            if near(d.place.block, decl.door_radius(), bx, by) {
+                if d.state == DoorState::Shut
+                    && model.is_some_and(|model| self.door_admits(decl, model, w))
+                {
                     self.door_open(k, w);
                 }
             } else if d.state == DoorState::Open && !d.place.inside(bx, by) {
                 self.door_close(k, w);
             }
+        }
+    }
+
+    /// Vehicle conditions from AmiGTA1's doors_build and door_cond.
+    fn door_admits(&self, decl: &Decl, model: u8, w: &dyn ScriptWorld) -> bool {
+        match decl.kind {
+            Some(DeclKind::Barrier) => matches!(model, 4 | 5 | 15 | 16 | 32 | 44),
+            Some(DeclKind::ModelBarrier) => decl.nums.get(3) == Some(&i32::from(model)),
+            Some(DeclKind::SpecificDoor | DeclKind::SpecificBarr) => {
+                let car = decl
+                    .nums
+                    .get(3)
+                    .and_then(|label| self.decl_labels.get(label))
+                    .and_then(|&d| self.script_car(d).ok().flatten());
+                // AmiGTA1 applies the identity check once the named car exists.
+                car.is_none_or(|i| w.player_car() == Some(self.cars[i]))
+                    && decl
+                        .nums
+                        .get(4)
+                        .is_none_or(|&colour| colour < 0 || w.player_car_colour() == Some(colour))
+            }
+            _ => true,
         }
     }
 
@@ -1719,13 +1752,21 @@ impl Vm {
             // (0xe87a0), then pay and move on. While the door is opening or
             // closing it is refused and the process stays on the command.
             Op::DoorOn | Op::DoorOff => {
-                let decl = self.decl_index(p1);
+                let decl = if op == Op::DoorOn {
+                    let Some(&decl) = self.decl_labels.get(&p1) else {
+                        return self.failure(slot);
+                    };
+                    decl
+                } else {
+                    self.decl_index(p1)
+                };
                 let Some(door) = self.doors.iter_mut().find(|door| door.decl == decl) else {
+                    // Liberty City [2] turns on two DUMMYs between its barriers.
+                    if op == Op::DoorOn {
+                        return self.paid(slot, w);
+                    }
                     return Step::Wait("a door command with no door record");
                 };
-                if op == Op::DoorOn && self.decls[decl].kind != Some(DeclKind::Door) {
-                    return Step::Wait("automatic operation of this gate is not implemented");
-                }
                 if matches!(door.state, DoorState::Opening | DoorState::Closing) {
                     return Step::Stay;
                 }
@@ -2362,6 +2403,7 @@ mod tests {
         made: Vec<FakeCar>,
         /// The car he is at the wheel of.
         driving: Option<u64>,
+        colour: Option<i32>,
         /// `car_on` makes nothing.
         no_room: bool,
         /// His ped is in a car of this model.
@@ -2467,6 +2509,9 @@ mod tests {
         }
         fn car_pos(&self, car: u64) -> Option<(i32, i32)> {
             self.made.iter().find(|c| c.handle == car).map(|c| c.at)
+        }
+        fn player_car_colour(&self) -> Option<i32> {
+            self.colour
         }
         fn player_car(&self) -> Option<u64> {
             self.driving
@@ -2803,7 +2848,73 @@ mod tests {
         assert_eq!(v.triggers[0].state, TriggerState::Disabled);
         assert_eq!(v.triggers[1].state, TriggerState::Armed);
         frames(&mut v, &mut w, 2);
-        assert_eq!(v.running(), vec![(0, 3, "DOOR_ON")], "a BARRIER waits");
+        assert!(v.doors[2].on);
+    }
+
+    #[test]
+    fn door_on_opens_barriers_only_for_matching_vehicles_in_range() {
+        for (gate, model) in [
+            ("BASIC_BARRIER 0 4 8", 18),
+            ("BARRIER 0 4 8", 44),
+            ("MODEL_BARRIER 0 8 4 18", 18),
+        ] {
+            let mut v = vm(&format!(
+                "5 (10,10,3) {gate}\n-1\n0 DOOR_ON 5 2 0 0 30\n2 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 1);
+            assert!(v.doors[0].on);
+            assert_eq!(on(&v), (2, "DONOWT"));
+            assert_eq!(w.paid, [30]);
+            if !gate.starts_with("BASIC_BARRIER") {
+                w.car = Some(7);
+            }
+            v.door_pass(&mut w, (11, 11));
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            w.car = Some(model);
+            v.door_pass(&mut w, (12, 11));
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            v.door_pass(&mut w, (11, 11));
+            assert_eq!(v.doors[0].state, DoorState::Opening);
+        }
+    }
+
+    #[test]
+    fn door_on_advances_past_a_dummy_and_branches_on_an_absent_label() {
+        let mut v = vm("154 (4,4,3) BARRIER 0 4 8\n158 (0,0,0) DUMMY 0 0\n-1\n\
+            0 DOOR_ON 158 1 3 0 30\n1 DOOR_ON 999 2 3 0 40\n\
+            2 END 0 0 0 0 0\n3 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (3, "DONOWT"));
+        assert_eq!(w.paid, [30]);
+        assert!(!v.doors[0].on);
+    }
+
+    #[test]
+    fn specific_gates_check_the_named_car_and_its_current_paint() {
+        for (gate, radius) in [("SPECIFIC_DOOR", 3), ("SPECIFIC_BARR", 2)] {
+            let mut v = vm(&format!(
+                "5 (10,10,3) {gate} 2 4 8 6 3\n6 (4,4,3) FUTURECAR 18 0\n-1\n\
+                 0 PARKED_ON 6 0 0 0 0\n1 DOOR_ON 5 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 2);
+            w.car = Some(18);
+            w.colour = Some(3);
+            w.driving = Some(w.made[0].handle + 1);
+            v.door_pass(&mut w, (10, 10));
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            w.driving = Some(w.made[0].handle);
+            w.colour = Some(2);
+            v.door_pass(&mut w, (10, 10));
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            w.colour = Some(3);
+            v.door_pass(&mut w, (11 + radius, 10));
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            v.door_pass(&mut w, (10 + radius, 10));
+            assert_eq!(v.doors[0].state, DoorState::Opening);
+        }
     }
 
     #[test]

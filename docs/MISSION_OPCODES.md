@@ -123,7 +123,8 @@ them.
   - crates: `POWERUP_ON`, `POWERUP_OFF`, `IS_POWERUP_DONE`;
   - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `SPEECH_BRIEF`,
     `ARROW_OFF`. Their texts go to the HUD's brief box;
-  - doors: `DOOR_OFF` disables automatic operation for garage doors and barriers.
+  - doors: `DOOR_ON` enables automatic operation for garage doors and barriers,
+    including their vehicle checks. `DOOR_OFF` disables it.
     `CLOSE_DOOR` closes them;
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
 - **Commands it carries out in part:**
@@ -133,8 +134,7 @@ them.
   - `GENERAL_ONSCREEN`: it waits when the target is something that moves.
     It tests the original's view rectangle, built from gfa-sim's model of
     the camera.
-  - `DOOR_ON` and `PARK`: they wait on the
-    gates and specific doors. `PARK`
+  - `PARK` waits on the gates and specific doors. `PARK`
     stands him outside the door at once, where the original has him get
     out and walk there.
   - `MPHONE`: it waits on its one use whose labels name no `TELEPHONE`.
@@ -175,7 +175,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 31 of them, 10989 of the 20130 lines (54.5%), and 12 more in part (3801 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 32 of them, 11090 of the 20130 lines (55.0%), and 11 more in part (3700 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 21 of them, 2987 of the 4568 lines (65.3%).
 
@@ -220,7 +220,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 130 | `KEEP_THIS_PROC`           |   113 |   6 |   6 |    36 |    22 |    21 |    22 | yes     |
 |  37 | `P_BRIEF`                  |   111 |  12 |  14 |    28 |    29 |     0 |    28 | yes     |
 | 141 | `KF_PROCESS`               |   102 |   7 |   7 |    12 |    12 |    30 |    34 |         |
-|  70 | `DOOR_ON`                  |   101 |  14 |  38 |    24 |    25 |     0 |     0 | part    |
+|  70 | `DOOR_ON`                  |   101 |  14 |  38 |    24 |    25 |     0 |     0 | yes     |
 |  39 | `WAIT_FOR_PED`             |   100 |   9 |  24 |     1 |     6 |    13 |    47 |         |
 |  45 | `MISSION_END`              |    91 |  11 |  14 |    18 |    16 |    16 |    16 | yes     |
 | 132 | `DEAD_ARRESTED`            |    90 |   8 |   8 |    24 |    17 |    14 |    19 |         |

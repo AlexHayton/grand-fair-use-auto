@@ -213,8 +213,14 @@ data. Which commands pay is to be read case by case as each is ported.
     the process stays on the command.
   - Otherwise the door is turned on or off (see _Doors_), and the command
     pays and moves on by p2.
-  - `DOOR_OFF` also disables specific doors and barriers, leaving their
-    open or shut state intact. `DOOR_ON` still waits on those kinds.
+  - Both commands also operate on specific doors and barriers. The VM uses
+    AmiGTA1's opening ranges and vehicle checks. A basic barrier admits any
+    car within one block, a barrier requires an emergency model, and a model
+    barrier requires the declared model. A specific door (three blocks) or
+    barrier (two blocks) checks the named car once it exists and requires
+    the declared paint colour when supplied.
+  - Following AmiGTA1, `DOOR_ON` advances past the two `DUMMY` declarations
+    used in Liberty City section [2], leaving nearby barriers alone.
 - **`CLOSE_DOOR`** (0xa2aa4): p1's door starts to shut, whatever it was
   doing (0xe8580); then it pays and takes p2. With a handle of -1 it takes
   p3. The VM loads the gate animation fields as in AmiGTA1. Specific
