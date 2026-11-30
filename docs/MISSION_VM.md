@@ -285,7 +285,8 @@ data. Which commands pay is to be read case by case as each is ported.
 - **`ARROWCAR`** (0xa2306): if p1's handle is not -1, the arrow follows
   that car (0xfedd0, see _The arrow_). It does not check the kind, so a
   `FUTURECAR` not yet made would have its model read as a car. Then it
-  pays and moves on by p2.
+  pays and moves on by p2. The VM follows AmiGTA1 in changing the marker
+  only when the declaration has a bound car.
 - **`STEAL`** (0x7bea0):
   - On arrival the state becomes p4 + 5 if p4 > 0, otherwise 0, as for
     `IS_POWERUP_DONE`.

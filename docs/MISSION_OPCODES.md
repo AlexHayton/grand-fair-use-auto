@@ -126,7 +126,8 @@ them.
   - `GENERAL_ONSCREEN` tests the current target position against the camera
     rectangle on each visit, using declaration coordinates for unspawned targets;
   - `ARROW` marks a fixed position, including the declared position of an
-    unspawned mission target;
+    unspawned mission target. `ARROWCAR` follows a bound mission car and
+    leaves the current marker alone when its target has no car;
   - doors: `DOOR_ON` enables automatic operation for garage doors and barriers,
     including their vehicle checks. `DOOR_OFF` disables it.
     `CLOSE_DOOR` closes them;
@@ -138,10 +139,10 @@ them.
 - **Commands it carries out in part:**
   - `ENABLE`: it waits when the declaration is a door or a watch trigger.
   - `MPHONE`: it waits on its one use whose labels name no `TELEPHONE`.
-  - `ARROWCAR`, `STEAL` and `IS_GOAL_DEAD`: they wait on
+  - `STEAL` and `IS_GOAL_DEAD`: they wait on
     the cars and people the section's loader makes (`HELLS`,
-    `PED`), which gfa-sim does not make yet. `ARROWCAR` and `STEAL` also
-    wait on declarations that are not cars (`DUMMY`, `TARGET`).
+    `PED`), which gfa-sim does not make yet. `STEAL` also
+    waits on declarations that are not cars (`DUMMY`, `TARGET`).
   - `IS_PED_IN_CAR`: it waits on people other than the player.
   - `RESET` and `MPHONE`: their clean-ups skip the mission's own cars
     (which `PARKED_ON` makes), peds and objects.
@@ -175,7 +176,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 36 of them, 11840 of the 20130 lines (58.8%), and 7 more in part (2950 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 37 of them, 12085 of the 20130 lines (60.0%), and 6 more in part (2705 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 22 of them, 3061 of the 4568 lines (67.0%).
 
@@ -202,7 +203,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 142 | `RESET_KF`                 |   280 |  21 |  21 |    34 |    34 |    80 |    90 |         |
 |   3 | `STEAL`                    |   255 |  21 |  35 |    59 |    24 |    90 |    26 | part    |
 | 106 | `GENERAL_ONSCREEN`         |   247 |  23 |  18 |     9 |    16 |    50 |   131 | yes     |
-|  52 | `ARROWCAR`                 |   245 |  35 |  57 |    31 |    33 |    60 |    29 | part    |
+|  52 | `ARROWCAR`                 |   245 |  35 |  57 |    31 |    33 |    60 |    29 | yes     |
 |  67 | `CHANGE_TYPE`              |   242 |   0 |   0 |     9 |     1 |   205 |    27 |         |
 |  90 | `IS_PED_IN_CAR`            |   223 |  38 |  56 |    43 |    17 |    46 |    23 | part    |
 |  98 | `KILL_SIDE_PROC`           |   179 |  79 | 100 |     0 |     0 |     0 |     0 | yes     |

@@ -354,6 +354,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::CheckCar,
     Op::GeneralOnscreen,
     Op::Arrow,
+    Op::Arrowcar,
     Op::ArrowOff,
     Op::PowerupOn,
     Op::PowerupOff,
@@ -364,9 +365,9 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 /// - `ENABLE` waits on the doors and the watch triggers, whose own routine
 ///   is not ported.
 /// - `MPHONE` waits on its one use whose labels name no `TELEPHONE`.
-/// - `ARROWCAR`, `STEAL` and `IS_GOAL_DEAD` wait on the cars
+/// - `STEAL` and `IS_GOAL_DEAD` wait on the cars
 ///   and people the section's loader makes (`HELLS`, `PED`),
-///   which gfa-sim does not make yet. `ARROWCAR` and `STEAL` also wait on
+///   which gfa-sim does not make yet. `STEAL` also waits on
 ///   declarations that are not cars (`DUMMY`, `TARGET`).
 /// - `IS_PED_IN_CAR` waits on the people other than the player
 ///   (`FUTUREPED`s), which no ported command makes.
@@ -376,7 +377,6 @@ pub const PARTIAL_OPS: &[Op] = &[
     Op::Enable,
     Op::Mphone,
     Op::Reset,
-    Op::Arrowcar,
     Op::Steal,
     Op::IsPedInCar,
     Op::IsGoalDead,

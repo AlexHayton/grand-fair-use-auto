@@ -781,7 +781,7 @@ impl Vm {
                     .nums
                     .get(3)
                     .and_then(|label| self.decl_labels.get(label))
-                    .and_then(|&d| self.script_car(d).ok().flatten());
+                    .and_then(|&d| self.bound_car(d));
                 // AmiGTA1 applies the identity check once the named car exists.
                 car.is_none_or(|i| w.player_car() == Some(self.cars[i]))
                     && decl
@@ -864,11 +864,7 @@ impl Vm {
         let [x, y, z] = original_pixels(d);
         let live = match d.kind {
             Some(DeclKind::Player) => Some(w.player_view().at),
-            Some(DeclKind::Car) => self
-                .script_car(index)
-                .ok()
-                .flatten()
-                .and_then(|i| w.car_pos(self.cars[i])),
+            Some(DeclKind::Car) => self.bound_car(index).and_then(|i| w.car_pos(self.cars[i])),
             _ => None,
         };
         Some(live.map_or([x, y, z], |(cx, cy)| [cx >> 16, cy >> 16, z]))
@@ -1322,21 +1318,28 @@ impl Vm {
         }
     }
 
-    /// The car a car command's p1 names, as `ARROWCAR` and `STEAL` read it
-    /// (the declaration's handle): its index in [`Vm::cars`], or `None` for
-    /// a handle of -1, which the original passes over. Where the original
-    /// would read some other number as a car's index, the command waits.
-    fn script_car(&self, d: usize) -> Result<Option<usize>, &'static str> {
-        let d = &self.decls[d];
-        let made = usize::try_from(d.handle)
+    /// Only a CAR's handle is an index into the VM's fleet. Other
+    /// declarations can store model numbers or object handles in that field.
+    fn bound_car(&self, index: usize) -> Option<usize> {
+        let d = self.decls.get(index)?;
+        if d.kind != Some(DeclKind::Car) {
+            return None;
+        }
+        usize::try_from(d.handle)
             .ok()
-            .filter(|&i| i < self.cars.len());
-        match (d.kind, made) {
-            (Some(DeclKind::Car), Some(i)) => Ok(Some(i)),
-            (Some(DeclKind::Futurecar), _) => {
+            .filter(|&i| i < self.cars.len())
+    }
+
+    fn script_car(&self, index: usize) -> Result<Option<usize>, &'static str> {
+        if let Some(i) = self.bound_car(index) {
+            return Ok(Some(i));
+        }
+        let d = &self.decls[index];
+        match d.kind {
+            Some(DeclKind::Futurecar) => {
                 Err("a FUTURECAR before its PARKED_ON: the original reads its model as a car")
             }
-            (Some(k), _) if moves(k) => {
+            Some(k) if moves(k) => {
                 Err("a car or person the section's loader makes, which gfa-sim does not yet")
             }
             _ if d.handle <= -1 => Ok(None),
@@ -1618,11 +1621,7 @@ impl Vm {
             // and starts the easing again from 0). A handle of -1 leaves the
             // arrow as it is. Then pay and move on.
             Op::Arrowcar => {
-                let car = match self.script_car(self.decl_index(p1)) {
-                    Ok(car) => car,
-                    Err(why) => return Step::Wait(why),
-                };
-                if let Some(i) = car {
+                if let Some(i) = self.bound_car(self.decl_index(p1)) {
                     let (target, at, from) = self
                         .arrow
                         .map_or(([0; 3], None, (0, 0)), |a| (a.target, a.at, a.from));
@@ -1655,15 +1654,10 @@ impl Vm {
             // the handle), and with p4 above -1, is its colour (+0x23b) p4?
             // Then pay and take p2; otherwise, or with a handle of -1, p3.
             Op::CheckCar => {
-                let target = self
-                    .decls
-                    .get(self.decl_index(p1))
-                    .filter(|d| d.kind == Some(DeclKind::Car))
-                    .and_then(|d| usize::try_from(d.handle).ok())
-                    .and_then(|i| self.cars.get(i));
+                let target = self.bound_car(self.decl_index(p1));
                 // CHECK_CAR uses SPRAY numbers: 0 is the base paint, then
                 // 1 and up for the zero-based remap indices used by gates.
-                if target.is_some_and(|&car| w.player_car() == Some(car))
+                if target.is_some_and(|i| w.player_car() == Some(self.cars[i]))
                     && (p4 < 0 || w.player_car_colour().map_or(0, |index| index + 1) == p4)
                 {
                     self.paid(slot, w)
@@ -3506,17 +3500,27 @@ mod tests {
     }
 
     #[test]
-    fn car_commands_wait_on_cars_gfa_sim_has_not_made() {
+    fn arrowcar_without_a_bound_car_preserves_the_marker_and_advances() {
+        for kind in ["FUTURECAR", "DUMMY", "TARGET", "HELLS"] {
+            let mut v = vm(&format!(
+                "10 (12,10,4) FUTURECAR 18 0\n11 (20,10,4) {kind} 0 0\n-1\n\
+                 0 PARKED_ON 10 0 0 0 0\n1 ARROW 10 0 0 0 0\n2 ARROWCAR 11 4 0 0 20\n\
+                 3 END 0 0 0 0 0\n4 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 2);
+            let before = v.arrow.unwrap();
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (4, "DONOWT"));
+            assert_eq!(w.paid, [20]);
+            assert_eq!(v.arrow.unwrap().follows, Follows::Point);
+            assert_eq!(v.arrow.unwrap().target, before.target);
+        }
+    }
+
+    #[test]
+    fn steal_waits_on_cars_the_loader_has_not_made() {
         let mut w = Fake::default();
-        let mut v = vm(&format!("{CAR_189}0 ARROWCAR 189 0 0 0 0\n-1\n"));
-        frames(&mut v, &mut w, 2);
-        assert_eq!(on(&v), (0, "ARROWCAR"));
-        assert!(v.arrow.is_none());
-        assert!(
-            v.drain_log()
-                .iter()
-                .any(|l| l.contains("before its PARKED_ON"))
-        );
         let mut v = vm("293 1 (106,119,4) MODEL 31 0\n-1\n0 STEAL 293 0 0 0 0\n-1\n");
         frames(&mut v, &mut w, 2);
         assert_eq!(on(&v), (0, "STEAL"));
