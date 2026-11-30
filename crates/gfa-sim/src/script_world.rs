@@ -518,7 +518,16 @@ impl ScriptWorld for World {
     }
 
     fn car_unmark(&mut self, car: u64) {
+        self.traffic.set_locked(car, false);
         self.traffic.set_mission(car, false);
+        if let crate::world::Doing::Entering(e) = &mut self.doing
+            && e.serial == car
+        {
+            e.mission = false;
+        }
+        if let Some(d) = self.driven.as_mut().filter(|d| d.serial == car) {
+            d.mission = false;
+        }
     }
 
     fn car_remove(&mut self, car: u64) {

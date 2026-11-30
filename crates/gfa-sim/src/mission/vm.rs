@@ -360,6 +360,8 @@ pub enum Brief {
     Big { key: i32 },
     /// `CANCEL_BRIEFING`: the pager is taken down, as AmiGTA1 does it.
     PagerOff,
+    /// Clear the previous job's messages on answering a mission phone.
+    Clear,
 }
 
 /// The lowest key a brief can have: below it GTA8.EXE stops (error -246).
@@ -1200,16 +1202,44 @@ impl Vm {
             }
             self.kill(s);
         }
+        if !self
+            .procs
+            .iter()
+            .any(|p| p.in_use && self.cmds.get(p.cmd).and_then(|c| c.op) == Some(Op::Park))
+        {
+            self.park_car = None;
+        }
     }
 
-    /// The clean-ups after that loop that gfa-sim has anything for.
-    /// GTA8.EXE's also take away the mission's own peds, cars and objects
-    /// (0x765b0, 0x76490, 0x766e0) and stop its sounds (0xe7670, and for
-    /// `RESET` 0xf20f0), which are M8's. Of those, only cars are made yet
-    /// (by `PARKED_ON`); 0x76490 takes away the ones without a flag unless
-    /// a test (0x1e0f0, not read) keeps them, so here they stay. `MPHONE`
-    /// also clears the briefs (0x102260, 0x1029a0, not read).
-    fn clean_up(&mut self) {
+    /// Release temporary mission cars to traffic, including a car the player
+    /// has taken. Fleet serials remain stable for scheduled removal events.
+    fn clean_up(&mut self, w: &mut dyn ScriptWorld) {
+        for d in &mut self.decls {
+            if d.flag == 0 && d.kind == Some(DeclKind::Car) && d.handle >= 0 {
+                if let Some(&car) = self.cars.get(d.handle as usize) {
+                    w.car_unmark(car);
+                }
+                d.handle = -1;
+            }
+        }
+        // TELEPHONE is the object kind the loader currently creates. Keep
+        // permanent phones addressable when a temporary one leaves the table.
+        for i in 0..self.decls.len() {
+            let d = &self.decls[i];
+            if d.kind == Some(DeclKind::Telephone) && d.flag == 0 && d.handle >= 0 {
+                let handle = d.handle;
+                self.decls[i].handle = -1;
+                self.phones.swap_remove(handle as usize);
+                let moved = self.phones.len() as i32;
+                if let Some(owner) = self
+                    .decls
+                    .iter_mut()
+                    .find(|d| d.kind == Some(DeclKind::Telephone) && d.handle == moved)
+                {
+                    owner.handle = handle;
+                }
+            }
+        }
         // 0xe8460: every trigger without its declaration's flag is disabled.
         for t in &mut self.triggers {
             if t.flag == 0 {
@@ -1296,26 +1326,6 @@ impl Vm {
             return state - 1 == 5;
         }
         false
-    }
-
-    /// A declaration's health as 0x7af40 gives it, for `IS_GOAL_DEAD`: a
-    /// car's is 100 less its damage, 0 once gone; a person's is his ped's;
-    /// any other kind's is 100. Where it is a car or person gfa-sim has not
-    /// made, the command waits.
-    fn health(&self, d: usize, w: &dyn ScriptWorld) -> Result<i32, &'static str> {
-        use DeclKind as K;
-        let decl = &self.decls[d];
-        match decl.kind {
-            Some(K::Player) => Ok(w.player_health()),
-            Some(K::Car) => match self.bound_car(d) {
-                Some(i) => Ok(w.car_health(self.cars[i])),
-                None => Err("a car the section's loader makes, which gfa-sim does not yet"),
-            },
-            Some(
-                K::Ped | K::Parked | K::Model | K::Escort | K::Escorted | K::Stopped | K::Hells,
-            ) => Err("a car or person the section's loader makes, which gfa-sim does not yet"),
-            _ => Ok(100),
-        }
     }
 
     /// Only a CAR's handle is an index into the VM's fleet. Other
@@ -1593,21 +1603,25 @@ impl Vm {
             // of its model (+4) turned by its +8 at its block's centre, and
             // marked the mission's with p1. The declaration becomes a `CAR`
             // whose handle is the car. One without a flag also goes on the
-            // mission's list of cars, which `RESET` takes away (0x76490, not
-            // ported). Then pay and take p2. Where no car can be made the
-            // original stops (error -78); ours: log it and take p3, the
+            // mission's list of cars for cleanup between jobs. Then pay and take p2.
+            // Where no car can be made the original stops (error -78); ours: log it and take p3, the
             // case's own path for no car.
             Op::ParkedOn => {
                 let d = self.decl_index(p1);
-                if self.decls[d].kind != Some(DeclKind::Futurecar) {
-                    return Step::Wait(
-                        "PARKED_ON of a declaration that is not a FUTURECAR: the original reads its numbers as one",
-                    );
-                }
-                let (block, model, turn) = {
-                    let d = &self.decls[d];
-                    (d.pos, d.handle, d.second)
+                let decl = &self.decls[d];
+                let model = match decl.kind {
+                    Some(DeclKind::Futurecar) => decl.handle,
+                    Some(DeclKind::Car) if decl.handle == -1 => {
+                        decl.nums.first().copied().unwrap_or(0)
+                    }
+                    _ => {
+                        return Step::Wait(
+                            "PARKED_ON of a declaration that is not a FUTURECAR: the original reads its numbers as one",
+                        );
+                    }
                 };
+                let block = decl.pos;
+                let turn = decl.nums.get(1).copied().unwrap_or(0);
                 let Some(car) = w.car_on(model, block, turn) else {
                     self.log.push(format!(
                         "mission: PARKED_ON {p1} made no car of model {model}: the original stops here"
@@ -1676,11 +1690,24 @@ impl Vm {
             // take p2, otherwise p3. A made ped (kind 99) with p4 above 0
             // must also have been killed by p4 (its +0x54); no ported command
             // makes one.
-            Op::IsGoalDead => match self.health(self.decl_index(p1), w) {
-                Ok(0) => self.paid(slot, w),
-                Ok(_) => self.failure(slot),
-                Err(why) => Step::Wait(why),
-            },
+            Op::IsGoalDead => {
+                let index = self.decl_index(p1);
+                let dead = if self
+                    .decls
+                    .get(index)
+                    .is_some_and(|d| d.kind == Some(DeclKind::Player))
+                {
+                    w.player_health() == 0
+                } else {
+                    self.bound_car(index)
+                        .is_some_and(|i| w.car_health(self.cars[i]) == 0)
+                };
+                if dead {
+                    self.paid(slot, w)
+                } else {
+                    self.failure(slot)
+                }
+            }
             // 0x7bea0. Arriving, the state becomes p4 + 5 (0 when p4 is not
             // above 0). Once he is at the wheel of p1's car (0xee930), it
             // plays sound 17, pays and takes p2. Until then, with p4
@@ -1859,7 +1886,7 @@ impl Vm {
             // 0xa7172: the loop and clean-ups above, then pay and move on.
             Op::Reset => {
                 self.end_others(slot);
-                self.clean_up();
+                self.clean_up(w);
                 self.log.push("mission: RESET".into());
                 self.paid(slot, w)
             }
@@ -1884,21 +1911,20 @@ impl Vm {
     /// answers one or goes out of reach. It never pays.
     fn mphone(&mut self, p: [i32; 5], slot: usize, ci: usize, w: &mut dyn ScriptWorld) -> Step {
         let [first, _, count, _, _] = p;
-        let phones: Vec<usize> = (0..count.max(0))
-            .map(|i| self.decl_index(first + i))
-            .collect();
-        if phones
-            .iter()
-            .any(|&d| self.decls[d].kind != Some(DeclKind::Telephone))
-        {
-            return Step::Wait(
-                "MPHONE of a declaration that is not a TELEPHONE: the original reads it as one",
-            );
-        }
-        // Nothing at all while the phone lock is on.
         if self.phone_lock {
             return Step::Stay;
         }
+        let last = first.saturating_add(count.saturating_sub(1));
+        let phones: Vec<usize> = self
+            .decl_labels
+            .range(first..=last.max(first))
+            .filter(|&(_, &d)| count > 0 && self.decls[d].kind == Some(DeclKind::Telephone))
+            .map(|(_, &d)| d)
+            .collect();
+        let Some(&first_phone) = phones.first() else {
+            self.procs[slot].in_use = false;
+            return Step::Moved;
+        };
         // Arriving: the phones start ringing, unless another MPHONE's are.
         if self.procs[slot].state == 1 {
             self.procs[slot].state = 0;
@@ -1906,18 +1932,16 @@ impl Vm {
                 self.ringing = true;
                 self.cmds[ci].p[3] = RING_START;
                 self.phones_frame(&phones, 3);
-                self.log.push(format!(
-                    "mission: phones {first} to {} ring",
-                    first + count - 1
-                ));
+                self.log
+                    .push(format!("mission: phones {first} to {last} ring"));
             }
         }
-        self.cmds[ci].p[3] -= 1;
+        self.cmds[ci].p[3] = self.cmds[ci].p[3].saturating_sub(1);
         // More than 15 blocks from the first phone: they stop, and the
         // process frees its slot without re-arming its trigger.
-        let [fx, fy, _] = original_pixels(&self.decls[self.decl_index(first)]);
         let (px, py, _) = w.player_pos();
-        if !near([fx >> 6, fy >> 6, 0], MPHONE_REACH, px >> 21, py >> 21) {
+        let block = self.decls[first_phone].pos;
+        if !near(block, MPHONE_REACH, px >> 21, py >> 21) {
             self.phones_frame(&phones, 1);
             self.ringing = false;
             self.procs[slot].in_use = false;
@@ -1932,7 +1956,7 @@ impl Vm {
         let (hx, hy) = (px >> 15, py >> 15);
         let mut rang = None;
         let mut ring_block = None;
-        for (i, &d) in phones.iter().enumerate() {
+        for &d in &phones {
             let handle = self.decls[d].handle;
             if handle > -1 && (ring == 0 || ring == RING_SECOND) {
                 rang = Some(ring);
@@ -1951,7 +1975,8 @@ impl Vm {
             let at = (x - hx).abs() < ANSWER_REACH_PX && (y - hy).abs() < ANSWER_REACH_PX;
             if at && handle > -1 && !self.phone_lock && w.player_on_foot() {
                 self.phones_frame(&phones, 1);
-                return self.answer(slot, ci, i, d);
+                let offset = (self.decls[d].label - first) as usize;
+                return self.answer(slot, ci, offset, d, w);
             }
         }
         if let Some(block) = ring_block {
@@ -2155,9 +2180,17 @@ impl Vm {
     /// and the clean-ups run, as for `RESET`. The process moves on by p2,
     /// then `i` commands further, so each phone has its own line. That phone
     /// rings no more, and the phone lock is on for 250 frames.
-    fn answer(&mut self, slot: usize, ci: usize, i: usize, d: usize) -> Step {
+    fn answer(
+        &mut self,
+        slot: usize,
+        ci: usize,
+        i: usize,
+        d: usize,
+        w: &mut dyn ScriptWorld,
+    ) -> Step {
         self.end_others(slot);
-        self.clean_up();
+        self.clean_up(w);
+        self.briefs.push(Brief::Clear);
         let s = self.advance(slot, self.cmds[ci].p[1]);
         if self.procs[slot].in_use {
             self.procs[slot].cmd += i;
@@ -2987,6 +3020,69 @@ mod tests {
     }
 
     #[test]
+    fn mphone_skips_gaps_and_cleans_up_on_the_selected_handler() {
+        let mut v = vm("10 (50,50,4) COUNTER 0 0\n12 1 (50,50,4) TELEPHONE 0 0\n\
+            5 (10,10,4) PARKED 18 0\n-1\n0 MPHONE 10 20 3 0 40\n\
+            20 DONOWT 0 0 0 0 0\n21 DONOWT 0 0 0 0 0\n22 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake {
+            block: Some((50, 50)),
+            ..Fake::default()
+        };
+        v.place_parked(&mut w);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (22, "DONOWT"));
+        assert_eq!(w.parked, ["unmark 7000"]);
+        assert_eq!(v.drain_briefs(), [Brief::Clear]);
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn reset_removes_temporary_phone_objects_and_preserves_permanent_handles() {
+        let mut v = vm(
+            "10 (50,50,4) TELEPHONE 0 0\n11 1 (51,50,4) TELEPHONE 0 0\n-1\n\
+            0 RESET 0 0 0 0 0\n1 MPHONE 10 20 2 0 0\n\
+            20 DONOWT 0 0 0 0 0\n21 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            block: Some((51, 50)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(v.phones.len(), 1);
+        assert_eq!(v.phones[0].block, [51, 50, 4]);
+        assert_eq!(on(&v), (21, "DONOWT"));
+    }
+
+    #[test]
+    fn mphone_with_no_phones_ends_without_claiming_the_ring() {
+        let mut v = vm("10 (50,50,4) COUNTER 0 0\n-1\n0 MPHONE 10 0 2 0 40\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert!(v.running().is_empty());
+        assert!(!v.ringing && !v.phone_lock);
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn reset_releases_each_temporary_car_once_and_allows_another_job_to_spawn_it() {
+        let mut v = vm(
+            "5 1 (12,10,4) PARKED 31 0\n6 (10,10,4) FUTURECAR 18 256\n-1\n\
+            0 PARKED_ON 6 0 0 0 0\n1 RESET 0 0 0 0 10\n2 RESET 0 0 0 0 0\n\
+            3 PARKED_ON 6 0 0 0 0\n4 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        v.place_parked(&mut w);
+        frames(&mut v, &mut w, 4);
+        assert_eq!(on(&v), (4, "DONOWT"));
+        assert_eq!(w.parked, ["unmark 7001"]);
+        assert_eq!(v.bound_car(0), Some(0));
+        assert_eq!(v.bound_car(1), Some(2));
+        assert_eq!((w.made[2].model, w.made[2].turn), (18, 256));
+        assert_eq!(w.paid, [10]);
+        assert!(v.drain_briefs().is_empty());
+    }
+
+    #[test]
     fn the_phone_rings_twice_every_36_frames_and_stops_out_of_reach() {
         let mut v = vm(PHONES);
         let mut w = Fake {
@@ -3656,9 +3752,29 @@ mod tests {
         w.health = Some(0);
         frames(&mut v, &mut w, 1);
         assert_eq!(on(&v), (1, "DONOWT"), "he is dead");
-        let mut v = vm("293 1 (106,119,4) MODEL 31 0\n-1\n0 IS_GOAL_DEAD 293 0 0 0 0\n-1\n");
-        frames(&mut v, &mut w, 2);
-        assert_eq!(on(&v), (0, "IS_GOAL_DEAD"), "the loader's car waits");
+    }
+
+    #[test]
+    fn is_goal_dead_distinguishes_unspawned_targets_from_removed_cars() {
+        for kind in ["MODEL", "PED", "HELLS", "PARKED"] {
+            let mut v = vm(&format!(
+                "293 (106,119,4) {kind} 31 0\n-1\n\
+                 150 IS_GOAL_DEAD 293 151 152 0 40\n\
+                 151 DONOWT 0 0 0 0 0\n152 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            v.place_parked(&mut w);
+            // The parked car had a fleet serial before it disappeared.
+            w.made.clear();
+            frames(&mut v, &mut w, 1);
+            if kind == "PARKED" {
+                assert_eq!(on(&v), (151, "DONOWT"));
+                assert_eq!(w.paid, vec![40]);
+            } else {
+                assert_eq!(on(&v), (152, "DONOWT"), "{kind}");
+                assert!(w.paid.is_empty());
+            }
+        }
     }
 
     /// Liberty City's first garage: door 191, on the east edge of

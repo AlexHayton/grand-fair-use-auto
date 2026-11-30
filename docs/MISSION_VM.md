@@ -281,6 +281,8 @@ data. Which commands pay is to be read case by case as each is ported.
   - every other kind's: 100. So a `FUTURECAR` or `FUTUREPED` not yet made
     is alive.
 
+  The VM takes p3 for a declaration without a bound entity, as in AmiGTA1.
+  A bound car whose fleet record has disappeared takes p2 and pays.
   With p4 above 0, a kind 99 must also have been killed by p4 (its +0x54).
 - **`ARROWCAR`** (0xa2306): if p1's handle is not -1, the arrow follows
   that car (0xfedd0, see _The arrow_). It does not check the kind, so a
@@ -896,7 +898,9 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
     as AmiGTA1 shows them (see _Briefs_);
   - `ANSWER`'s call, with the second counter it rings by;
   - `PARKED` and `PARKED_ON` cars, which stand in gfa-sim's fleet as the mission's.
-    The clearing of their place and `RESET`'s clean-up are not ported;
+    As in AmiGTA1, cleanup releases unflagged cars to traffic, including
+    a car the player is entering or driving. A later job can spawn a fresh car
+    at the declaration. Clearing the spawn location is still unimplemented;
   - `PARK`, but for the walk out of the garage (see _Cars_);
   - the commands marked done or in part in `MISSION_OPCODES.md`.
 - **What the coverage report counts:** a command is done when every use of

@@ -191,6 +191,10 @@ the same way everywhere. Two ways to host it:
 
 ## Checks
 
+Run `git config --local core.hooksPath .githooks` once per clone to enable
+the pre-commit hook. It formats the workspace and runs `cargo clippy --all-targets`.
+If formatting changes files, review and stage the changes before retrying.
+
 ```sh
 cargo test          # no data needed: unit tests, and the simulation on small maps built in memory
 cargo data-test     # against your game data: formats, every level walkable, every script in

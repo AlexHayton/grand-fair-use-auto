@@ -275,6 +275,13 @@ impl HudState {
                     self.pager_ticks = 0;
                     self.pager_secs = None;
                 }
+                HudEvent::ClearBriefs => {
+                    self.pager_ticks = 0;
+                    self.pager_secs = None;
+                    self.brief_ticks = 0;
+                    self.big_ticks = 0;
+                    self.pending_brief_chatter = None;
+                }
                 HudEvent::Brief { kind, text } => {
                     let bytes = self.resolve_text(&text);
                     self.show_brief(kind, bytes);

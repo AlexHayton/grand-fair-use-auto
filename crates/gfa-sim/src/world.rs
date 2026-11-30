@@ -3885,6 +3885,7 @@ impl World {
                 Brief::Box { icon, key } => self.hud_brief(icon, text(key)),
                 Brief::Pager { key, secs } => self.hud_pager(text(key), secs),
                 Brief::Big { key } => self.hud_big(text(key)),
+                Brief::Clear => self.emit_hud(HudEvent::ClearBriefs),
                 Brief::PagerOff => self.emit_hud(HudEvent::PagerOff),
             }
         }

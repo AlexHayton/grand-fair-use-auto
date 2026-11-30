@@ -140,13 +140,13 @@ them.
     without a bound person takes p3.
     `CHECK_CAR` checks which car the player is driving and, when
     requested, its current paint. An unspawned target takes p3.
-- **Commands it carries out in part:**
-  - `MPHONE`: it waits on its one use whose labels name no `TELEPHONE`.
-  - `IS_GOAL_DEAD`: it waits on
-    the cars and people the section's loader makes (`HELLS`,
-    `PED`), which gfa-sim does not make yet.
-  - `RESET` and `MPHONE`: their clean-ups skip the mission's own cars
-    (which `PARKED_ON` makes), peds and objects.
+    `IS_GOAL_DEAD` pays when the player dies or a bound mission car is wrecked
+    or removed. An unspawned target takes p3.
+  - `RESET` and an answered `MPHONE` release temporary mission cars to traffic.
+    They also remove temporary telephone objects. Flagged cars and phones survive
+    cleanup. Answering clears the previous job’s messages.
+    `MPHONE` skips missing and non-phone labels, keeps each phone’s handler
+    offset, and ends the process if the group contains no phones.
 - **Any other command:** a process that reaches it waits there and logs
   its section and line once. It never takes the command's success path.
   AmiGTA1 takes it for a command it lacks.
@@ -177,7 +177,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 40 of them, 13356 of the 20130 lines (66.3%), and 3 more in part (1434 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 43 of them, 14790 of the 20130 lines (73.4%), and 0 more in part (0 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 22 of them, 3061 of the 4568 lines (67.0%).
 
@@ -190,10 +190,10 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 111 | `MOBILE_BRIEF`             |  1059 | 125 | 164 |   176 |   145 |   281 |   168 | yes     |
 |  36 | `ARROW_OFF`                |  1041 |  99 | 141 |   213 |   150 |   282 |   156 | yes     |
 |  69 | `CHANGE_PED_TYPE`          |   970 |  33 |  52 |    73 |   115 |   219 |   478 |         |
-| 105 | `IS_GOAL_DEAD`             |   925 |  83 |  84 |    61 |   120 |   163 |   414 | part    |
+| 105 | `IS_GOAL_DEAD`             |   925 |  83 |  84 |    61 |   120 |   163 |   414 | yes     |
 |  19 | `ENABLE`                   |   793 |  95 | 115 |   121 |   143 |   156 |   163 | yes     |
 | 116 | `MESSAGE_BRIEF`            |   669 |  75 |  94 |   138 |   104 |   117 |   141 | yes     |
-| 129 | `RESET`                    |   497 |  43 |  61 |    85 |    50 |   164 |    94 | part    |
+| 129 | `RESET`                    |   497 |  43 |  61 |    85 |    50 |   164 |    94 | yes     |
 |   1 | `DESTROY`                  |   452 |   4 |   6 |    67 |    58 |   130 |   187 |         |
 |  20 | `DECCOUNT`                 |   435 |  39 |  35 |    59 |    62 |    87 |   153 | yes     |
 | 101 | `KILL_SPEC_PROC`           |   418 |  16 |  20 |    85 |    47 |   160 |    90 |         |
@@ -277,7 +277,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  76 | `BANK_ROBBERY`             |    13 |   3 |   3 |     1 |     5 |     1 |     0 |         |
 |  48 | `DO_MODEL`                 |    12 |   0 |   1 |     2 |     3 |     3 |     3 |         |
 |  87 | `EXPL_PED`                 |    12 |   0 |   0 |     6 |     3 |     1 |     2 |         |
-|  16 | `MPHONE`                   |    12 |   1 |   1 |     2 |     2 |     3 |     3 | part    |
+|  16 | `MPHONE`                   |    12 |   1 |   1 |     2 |     2 |     3 |     3 | yes     |
 |  47 | `START_MODEL`              |    12 |   0 |   1 |     2 |     3 |     3 |     3 |         |
 | 107 | `GET_CAR_INFO`             |     9 |   0 |   0 |     3 |     4 |     1 |     1 |         |
 | 121 | `HELL_ON`                  |     9 |   3 |   2 |     0 |     0 |     4 |     0 |         |

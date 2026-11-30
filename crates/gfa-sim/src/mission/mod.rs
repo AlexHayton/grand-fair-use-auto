@@ -353,6 +353,9 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::Park,
     Op::ParkedOn,
     Op::Steal,
+    Op::Mphone,
+    Op::Reset,
+    Op::IsGoalDead,
     Op::IsPedInCar,
     Op::CheckCar,
     Op::GeneralOnscreen,
@@ -364,14 +367,8 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::IsPowerupDone,
 ];
 
-/// The commands the VM carries out for some of their uses:
-/// - `MPHONE` waits on its one use whose labels name no `TELEPHONE`.
-/// - `IS_GOAL_DEAD` waits on the cars
-///   and people the section's loader makes (`HELLS`, `PED`),
-///   which gfa-sim does not make yet.
-/// - `RESET` and `MPHONE` skip the clean-ups for the mission's own cars
-///   (which `PARKED_ON` makes), peds and objects.
-pub const PARTIAL_OPS: &[Op] = &[Op::Mphone, Op::Reset, Op::IsGoalDead];
+/// Commands the VM carries out for only some of their uses.
+pub const PARTIAL_OPS: &[Op] = &[];
 
 /// The declarations gfa-sim reads. The world loads the start, crates and
 /// shops with the level (`World::load_section`, `Pickups::from_section`);

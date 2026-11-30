@@ -402,7 +402,7 @@ mod tests {
 
     const SAMPLE: &str = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
         0 1 (1,2,3) PLAYER 0 0\n5 (1,2,3) PARKED 0 0\n6 (1,2,3) PARKED 0 0\n-1\n\
-        1000 DONOWT 0 0 0 0 0\n1010 BANK_ALARM_ON 1 0 0 0 0\n1020 BANK_ALARM_ON 1 0 0 0\n1030 NOT_A_COMMAND 0 0 0 0 0\n-1\n\
+        1000 IS_GOAL_DEAD 5 0 0 0 0\n1010 BANK_ALARM_ON 1 0 0 0 0\n1020 BANK_ALARM_ON 1 0 0 0\n1030 NOT_A_COMMAND 0 0 0 0 0\n-1\n\
         [1001]\nDEATHMATCH1, 22, nyc.cmp, 0,\n1 1\n-1\n1 BANK_ALARM_ON 0 0 0 0 0\n-1\n";
 
     fn report(multiplayer: bool) -> Report {
@@ -425,9 +425,17 @@ mod tests {
         assert_eq!(r.decls[0].name, "PARKED");
         assert_eq!(r.unknown(), vec![("command", "NOT_A_COMMAND", 1, 11)]);
         assert_eq!(r.odd_lines, vec![(1, 10, 4)]);
-        assert_eq!(r.cmd_coverage(), (1, 3, 1, 4), "DONOWT is done");
+        assert_eq!(
+            r.cmd_coverage(),
+            (1, 3, 1, 4),
+            "IS_GOAL_DEAD is implemented"
+        );
         assert_eq!(r.cmd_partial(), (0, 0));
-        assert_eq!(r.decl_coverage(), (1, 2, 1, 3), "PLAYER is read");
+        assert_eq!(
+            r.decl_coverage(),
+            (2, 2, 3, 3),
+            "PLAYER and PARKED are read"
+        );
         assert_eq!(report(true).cmds[0].per_section, vec![2, 1]);
     }
 

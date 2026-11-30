@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+if ! cargo fmt --all --check; then
+    cargo fmt --all
+    echo "Rust formatting changed. Review and stage the formatting, then retry the commit." >&2
+    exit 1
+fi
+
+exec cargo clippy --all-targets
