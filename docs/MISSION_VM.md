@@ -289,9 +289,10 @@ data. Which commands pay is to be read case by case as each is ported.
   - It calls 0xd7c10(kind, amount, x << 16, y << 16, (z << 16) − 1),
     which makes the crate (see _Crates_ below).
   - It moves on by p2 without pay, whether or not a crate was made.
-  - It does not check p1's kind. In sections [102] and [103], 56 uses
-    name a label the section lacks, so they read declaration record 0
-    (an `MPHONES` in [102], a `PARKED` in [103]).
+  - All 1,092 single-player calls name a declared `POWERUP`. In sections
+    [102] and [103], 56 of those declarations have the flag touching the
+    opening parenthesis, as in `9000 1(122,155,1) POWERUP 13 0`.
+    For a missing label in a custom script, the VM uses declaration record 0.
   - AmiGTA1 also refuses a second crate on the same `POWERUP`; the
     original makes one.
 - **`POWERUP_OFF`** (0xa26ae): it takes away the first crate record at

@@ -756,10 +756,7 @@ impl Vm {
         self.decl_labels.get(&label).copied().unwrap_or(0)
     }
 
-    /// The `POWERUP` a label names, by index. GTA8.EXE reads whatever
-    /// record the label gives (0x75f20, 0x7acf0): in sections 102 and 103,
-    /// 56 `POWERUP_ON`s name labels the section lacks and read record 0 (a
-    /// phone, a parked car). gfa-sim does not make crates from those.
+    /// The crate declaration used by POWERUP_OFF and IS_POWERUP_DONE.
     fn powerup(&self, label: i32) -> Option<usize> {
         let d = self.decl_index(label);
         (self.decls.get(d)?.kind == Some(DeclKind::Powerup)).then_some(d)
@@ -1631,14 +1628,11 @@ impl Vm {
             // (+8) on its block (0xd7c10). It moves on by p2 without pay,
             // whether a crate was made or not.
             Op::PowerupOn => {
-                let Some(d) = self.powerup(p1) else {
-                    return Step::Wait(
-                        "POWERUP_ON of a declaration that is not a POWERUP: the original makes a crate from its numbers",
-                    );
-                };
-                let d = &self.decls[d];
-                let (block, kind, amount) = (d.pos, d.handle, d.second);
-                if !w.powerup_on(block, kind, amount) {
+                let made = self.decls.get(self.decl_index(p1)).is_some_and(|d| {
+                    let block = original_pixels(d).map(|pixel| pixel >> 6);
+                    w.powerup_on(block, d.handle, d.second)
+                });
+                if !made {
                     self.log
                         .push(format!("mission: POWERUP_ON {p1} made no crate"));
                 }
@@ -2905,15 +2899,28 @@ mod tests {
     }
 
     #[test]
-    fn powerup_on_of_another_kind_waits() {
-        // Label 9 is missing: record 0, a TRIGGER, is read, as GTA8.EXE does.
-        let mut v = vm("1 1 (5,5,4) TRIGGER 100 0\n-1\n0 POWERUP_ON 9 0 0 0 0\n-1\n");
+    fn powerup_on_reads_the_fallback_record_and_jumps_without_paying() {
+        let mut v = vm(
+            "7 (352,703,256) TARGET 2 30\n-1\n0 POWERUP_ON 9 2 0 0 500\n\
+            1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n",
+        );
         let mut w = Fake::default();
-        frames(&mut v, &mut w, 2);
-        assert_eq!(v.running(), vec![(0, 0, "POWERUP_ON")]);
-        assert!(w.crates.is_empty());
-        assert!(v.drain_log().iter().any(|l| l.contains("not a POWERUP")));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.crates, vec![([5, 10, 4], 2, 30)]);
+        assert_eq!(v.running(), vec![(0, 2, "DONOWT")]);
+        assert!(w.paid.is_empty());
     }
+
+    #[test]
+    fn powerup_on_without_any_declarations_still_advances() {
+        let mut v = vm("-1\n0 POWERUP_ON 9 0 0 0 100\n1 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert!(w.crates.is_empty());
+        assert!(w.paid.is_empty());
+        assert_eq!(v.running(), vec![(0, 1, "DONOWT")]);
+    }
+
     const ARROW_137: &str = "137 (7935,8736,256) TARGET 0 0\n-1\n\
         0 ARROW 137 0 0 0 0\n1 DONOWT 0 0 0 0 0\n-1\n";
 

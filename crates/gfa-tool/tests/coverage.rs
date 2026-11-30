@@ -51,6 +51,30 @@ fn mission_coverage_doc_is_current() {
     );
 }
 
+#[test]
+#[ignore = "needs game data (cargo data-test)"]
+fn every_single_player_powerup_on_names_a_crate() {
+    let bytes = data().read("GTADATA/MISSION.INI").unwrap();
+    let sections = gfa_formats::mission::parse(&bytes).unwrap();
+    let mut calls = 0;
+    for section in sections.iter().filter(|section| section.id < 1000) {
+        for cmd in section.cmds.iter().filter(|cmd| cmd.name == "POWERUP_ON") {
+            let label = cmd.p(1);
+            // The VM resolves duplicate labels to the last declaration.
+            let target = section.decls.iter().rev().find(|decl| decl.id == label);
+            assert_eq!(
+                target.map(|decl| decl.kind.as_str()),
+                Some("POWERUP"),
+                "section [{}], command {} targets {label}",
+                section.id,
+                cmd.id
+            );
+            calls += 1;
+        }
+    }
+    assert_eq!(calls, 1092);
+}
+
 /// London's executables carry commands GTA8.EXE does not, and London 1961
 /// has one command line with a sixth number (M11: docs/MISSION_OPCODES.md).
 #[test]

@@ -120,7 +120,7 @@ them.
     p1. As in AmiGTA1, the separate flag for having passed the threshold
     is unmodeled. `DROP_WANTED_LEVEL` clears heat and resets police traffic;
   - trains: `IS_PLAYER_ON_TRAIN` records the boarded train for `WRECK_A_TRAIN`;
-  - crates: `POWERUP_OFF`, `IS_POWERUP_DONE`;
+  - crates: `POWERUP_ON`, `POWERUP_OFF`, `IS_POWERUP_DONE`;
   - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `SPEECH_BRIEF`,
     `ARROW_OFF`. Their texts go to the HUD's brief box;
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
@@ -131,9 +131,6 @@ them.
   - `GENERAL_ONSCREEN`: it waits when the target is something that moves.
     It tests the original's view rectangle, built from gfa-sim's model of
     the camera.
-  - `POWERUP_ON`: it waits when the label names no `POWERUP`. That is 56
-    uses in sections [102] and [103], which in the original read
-    declaration record 0.
   - `DOOR_ON`, `DOOR_OFF`, `CLOSE_DOOR` and `PARK`: they wait on the
     gates and specific doors, whose loaders have not been read. `PARK`
     stands him outside the door at once, where the original has him get
@@ -176,7 +173,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 28 of them, 9812 of the 20130 lines (48.7%), and 15 more in part (4978 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 29 of them, 10904 of the 20130 lines (54.1%), and 14 more in part (3886 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 16 of them, 2936 of the 4568 lines (64.2%).
 
@@ -185,7 +182,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |   4 | `SURVIVE`                  |  1924 | 287 | 410 |   341 |   269 |   257 |   360 | yes     |
 |  18 | `DISABLE`                  |  1425 | 141 | 226 |   214 |   244 |   267 |   333 | yes     |
 |  89 | `KICKSTART`                |  1174 |  78 | 104 |   198 |   153 |   326 |   315 | yes     |
-|  64 | `POWERUP_ON`               |  1092 | 175 | 159 |   215 |   212 |   163 |   168 | part    |
+|  64 | `POWERUP_ON`               |  1092 | 175 | 159 |   215 |   212 |   163 |   168 | yes     |
 | 111 | `MOBILE_BRIEF`             |  1059 | 125 | 164 |   176 |   145 |   281 |   168 | yes     |
 |  36 | `ARROW_OFF`                |  1041 |  99 | 141 |   213 |   150 |   282 |   156 | yes     |
 |  69 | `CHANGE_PED_TYPE`          |   970 |  33 |  52 |    73 |   115 |   219 |   478 |         |

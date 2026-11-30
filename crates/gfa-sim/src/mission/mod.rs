@@ -348,6 +348,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::Answer,
     Op::ParkedOn,
     Op::ArrowOff,
+    Op::PowerupOn,
     Op::PowerupOff,
     Op::IsPowerupDone,
 ];
@@ -358,9 +359,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 /// - `ARROW` supports script-created cars but waits on other moving targets.
 ///   `GENERAL_ONSCREEN` waits on moving targets. Both use the original's
 ///   view rectangle, built from gfa-sim's model of the camera.
-/// - `POWERUP_ON` waits on the 56 uses whose label names no `POWERUP`
-///   (sections 102 and 103), and `MPHONE` on its one whose labels name no
-///   `TELEPHONE`.
+/// - `MPHONE` waits on its one use whose labels name no `TELEPHONE`.
 /// - `DOOR_ON`, `DOOR_OFF`, `CLOSE_DOOR` and `PARK` wait on the gates and
 ///   specific doors, whose loaders are not read. `PARK` stands him outside
 ///   the door at once where the original walks him there.
@@ -377,7 +376,6 @@ pub const PARTIAL_OPS: &[Op] = &[
     Op::Enable,
     Op::Arrow,
     Op::GeneralOnscreen,
-    Op::PowerupOn,
     Op::Mphone,
     Op::DoorOn,
     Op::DoorOff,
