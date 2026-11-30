@@ -136,6 +136,8 @@ them.
     outside, closes the door, and pays the reward.
     `STEAL` waits for the player to take the named car. Its timeout also runs
     while the target has no car.
+    `IS_PED_IN_CAR` tests the named person and optional car model. A target
+    without a bound person takes p3.
     `CHECK_CAR` checks which car the player is driving and, when
     requested, its current paint. An unspawned target takes p3.
 - **Commands it carries out in part:**
@@ -144,7 +146,6 @@ them.
   - `IS_GOAL_DEAD`: it waits on
     the cars and people the section's loader makes (`HELLS`,
     `PED`), which gfa-sim does not make yet.
-  - `IS_PED_IN_CAR`: it waits on people other than the player.
   - `RESET` and `MPHONE`: their clean-ups skip the mission's own cars
     (which `PARKED_ON` makes), peds and objects.
 - **Any other command:** a process that reaches it waits there and logs
@@ -177,7 +178,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 38 of them, 12340 of the 20130 lines (61.3%), and 5 more in part (2450 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 39 of them, 12563 of the 20130 lines (62.4%), and 4 more in part (2227 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 22 of them, 3061 of the 4568 lines (67.0%).
 
@@ -206,7 +207,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 106 | `GENERAL_ONSCREEN`         |   247 |  23 |  18 |     9 |    16 |    50 |   131 | yes     |
 |  52 | `ARROWCAR`                 |   245 |  35 |  57 |    31 |    33 |    60 |    29 | yes     |
 |  67 | `CHANGE_TYPE`              |   242 |   0 |   0 |     9 |     1 |   205 |    27 |         |
-|  90 | `IS_PED_IN_CAR`            |   223 |  38 |  56 |    43 |    17 |    46 |    23 | part    |
+|  90 | `IS_PED_IN_CAR`            |   223 |  38 |  56 |    43 |    17 |    46 |    23 | yes     |
 |  98 | `KILL_SIDE_PROC`           |   179 |  79 | 100 |     0 |     0 |     0 |     0 | yes     |
 |  51 | `ARROWPED`                 |   170 |  19 |  12 |    32 |    36 |    35 |    36 |         |
 |  65 | `PLAIN_EXPL_BUILDING`      |   167 |  40 |   0 |     0 |    17 |    48 |    62 |         |

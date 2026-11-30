@@ -1625,11 +1625,15 @@ impl Vm {
             // in all but 24 uses, which name `FUTUREPED`s (and once a
             // `DUMMY`).
             Op::IsPedInCar => {
-                if self.decls[self.decl_index(p1)].kind != Some(DeclKind::Player) {
-                    return Step::Wait("IS_PED_IN_CAR of a person gfa-sim does not make yet");
-                }
-                match w.player_in_car() {
-                    Some(model) if p4 <= -1 || i32::from(model) == p4 => self.paid(slot, w),
+                let target = self.decls.get(self.decl_index(p1));
+                // Only PLAYER has a live ped binding. FUTUREPED and DUMMY
+                // have no occupant to check until a command binds them.
+                let model = match target.and_then(|d| d.kind) {
+                    Some(DeclKind::Player) => w.player_in_car(),
+                    _ => None,
+                };
+                match model {
+                    Some(model) if p4 < 0 || i32::from(model) == p4 => self.paid(slot, w),
                     _ => self.failure(slot),
                 }
             }
@@ -3527,9 +3531,24 @@ mod tests {
         w.in_car = Some(5);
         frames(&mut v, &mut w, 2);
         assert_eq!(on(&v), (3, "DONOWT"), "not model 18: p3");
-        let mut v = vm("150 1 (100,100,256) FUTUREPED 0 0\n-1\n0 IS_PED_IN_CAR 150 0 0 -1 0\n-1\n");
-        frames(&mut v, &mut w, 2);
-        assert_eq!(on(&v), (0, "IS_PED_IN_CAR"), "a person not made yet waits");
+    }
+
+    #[test]
+    fn is_ped_in_car_takes_failure_for_an_unbound_target() {
+        for kind in ["FUTUREPED", "DUMMY"] {
+            let mut v = vm(&format!(
+                "{PLAYER_294}252 1 (8224,9056,256) {kind} 0 512\n-1\n\
+                 341 IS_PED_IN_CAR 252 342 340 -1 10\n\
+                 342 DONOWT 0 0 0 0 0\n340 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake {
+                in_car: Some(18),
+                ..Fake::default()
+            };
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (340, "DONOWT"), "{kind}");
+            assert!(w.paid.is_empty());
+        }
     }
 
     #[test]

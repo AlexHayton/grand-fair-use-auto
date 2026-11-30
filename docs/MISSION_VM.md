@@ -263,6 +263,7 @@ data. Which commands pay is to be read case by case as each is ported.
   or 7) and, with p4 above -1, the car's model (+0x22) is p4, it pays and
   takes p2. Otherwise, or with a handle of -1, it takes p3. GTA's scripts
   name the `PLAYER` in all but 24 uses (`FUTUREPED`s, once a `DUMMY`).
+  These declarations have no bound ped in the current VM, so they take p3.
 - **`CHECK_CAR`** (0xa309a): if the root player is in a car (his state 0)
   and it is p1's, and with p4 above -1 the car's colour (+0x23b) is p4, it
   pays and takes p2; otherwise p3. Liberty City command 4084 asks for
