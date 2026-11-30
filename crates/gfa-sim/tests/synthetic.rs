@@ -2783,7 +2783,10 @@ fn vehicles_knock_over_cones() {
     // Put the player in a car at (15, 10) facing south, and drive through cone 0.
     w.put_in_car(0, 15, 10, 128);
     run(&mut w, Buttons::UP, 45);
-    assert!(w.cones.c[0].knocked, "player vehicle should knock over cone 0");
+    assert!(
+        w.cones.c[0].knocked,
+        "player vehicle should knock over cone 0"
+    );
     assert!(!w.cones.c[1].knocked, "cone 1 should still be upright");
 
     // Let cone 0 settle and check checkpoint round-trip.
@@ -2801,7 +2804,10 @@ fn vehicles_knock_over_cones() {
     w.traffic.cars[0].x = i64::from(tcone_x) << 15;
     w.traffic.cars[0].y = i64::from(tcone_y) << 15;
     run(&mut w, Buttons::NONE, 10);
-    assert!(!w.cones.c[1].knocked, "stationary car must not knock cone 1");
+    assert!(
+        !w.cones.c[1].knocked,
+        "stationary car must not knock cone 1"
+    );
 
     // Knock that traffic car so it slides south through cone 1.
     let tc = &mut w.traffic.cars[0];
@@ -2809,7 +2815,10 @@ fn vehicles_knock_over_cones() {
     tc.knock = 20;
     tc.kvy = 3 << 16;
     run(&mut w, Buttons::NONE, 20);
-    assert!(w.cones.c[1].knocked, "moving traffic vehicle should knock over cone 1");
+    assert!(
+        w.cones.c[1].knocked,
+        "moving traffic vehicle should knock over cone 1"
+    );
     assert_eq!(w.cones.stat_knocked, 2);
 }
 
@@ -2853,8 +2862,14 @@ fn vehicles_crash_through_barricades() {
     // Player drives south through barricade 0.
     w.put_in_car(0, 15, 10, 128);
     run(&mut w, Buttons::UP, 45);
-    assert!(w.barricades.b[0].crashed, "player vehicle should crash barricade 0");
-    assert!(!w.barricades.b[1].crashed, "barricade 1 should still be upright");
+    assert!(
+        w.barricades.b[0].crashed,
+        "player vehicle should crash barricade 0"
+    );
+    assert!(
+        !w.barricades.b[1].crashed,
+        "barricade 1 should still be upright"
+    );
 
     run(&mut w, Buttons::NONE, 40);
     assert_eq!(w.barricades.b[0].frame(), 9);
@@ -2870,7 +2885,10 @@ fn vehicles_crash_through_barricades() {
     w.traffic.cars[0].x = i64::from(tbar_x) << 15;
     w.traffic.cars[0].y = i64::from(tbar_y) << 15;
     run(&mut w, Buttons::NONE, 10);
-    assert!(!w.barricades.b[1].crashed, "stationary car must not crash barricade 1");
+    assert!(
+        !w.barricades.b[1].crashed,
+        "stationary car must not crash barricade 1"
+    );
 
     // Knock that traffic car so it slides south through barricade 1.
     let tc = &mut w.traffic.cars[0];
@@ -2878,6 +2896,9 @@ fn vehicles_crash_through_barricades() {
     tc.knock = 20;
     tc.kvy = 3 << 16;
     run(&mut w, Buttons::NONE, 20);
-    assert!(w.barricades.b[1].crashed, "moving traffic vehicle should crash barricade 1");
+    assert!(
+        w.barricades.b[1].crashed,
+        "moving traffic vehicle should crash barricade 1"
+    );
     assert_eq!(w.barricades.stat_crashed, 2);
 }

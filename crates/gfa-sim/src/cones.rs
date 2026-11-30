@@ -122,7 +122,13 @@ impl Cones {
             let ny = cone.y + cone.vy;
             let (bx, by) = ((nx >> 21) as i32, (ny >> 21) as i32);
             let blocked = !ground::walkable(map.nav_ground(bx, by, cone.layer))
-                || map.wall_cross(cone.layer, cone.x as i32, cone.y as i32, nx as i32, ny as i32)
+                || map.wall_cross(
+                    cone.layer,
+                    cone.x as i32,
+                    cone.y as i32,
+                    nx as i32,
+                    ny as i32,
+                )
                 || map.trunk_hit_box(cone.layer, nx as i32, ny as i32, CONE_MARGIN);
             if blocked {
                 cone.vx = 0;

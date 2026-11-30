@@ -254,7 +254,11 @@ fn main() -> Result<()> {
             objects,
             kind,
         } => map(src, &path, at, objects.then_some(kind)),
-        Command::Style { path, cars, objects } => style(src, &path, cars, objects),
+        Command::Style {
+            path,
+            cars,
+            objects,
+        } => style(src, &path, cars, objects),
         Command::Mission {
             report:
                 Some(MissionReport::Coverage {
