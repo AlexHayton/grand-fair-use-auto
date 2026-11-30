@@ -349,6 +349,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::CloseDoor,
     Op::DoorOn,
     Op::DoorOff,
+    Op::Park,
     Op::ParkedOn,
     Op::GeneralOnscreen,
     Op::Arrow,
@@ -362,9 +363,6 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 /// - `ENABLE` waits on the doors and the watch triggers, whose own routine
 ///   is not ported.
 /// - `MPHONE` waits on its one use whose labels name no `TELEPHONE`.
-/// - `PARK` waits on the gates and
-///   specific doors. `PARK` stands him outside
-///   the door at once where the original walks him there.
 /// - `ARROWCAR`, `STEAL`, `CHECK_CAR` and `IS_GOAL_DEAD` wait on the cars
 ///   and people the section's loader makes (`PARKED`, `HELLS`, `PED`),
 ///   which gfa-sim does not make yet. `ARROWCAR` and `STEAL` also wait on
@@ -377,7 +375,6 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 pub const PARTIAL_OPS: &[Op] = &[
     Op::Enable,
     Op::Mphone,
-    Op::Park,
     Op::Reset,
     Op::Arrowcar,
     Op::Steal,

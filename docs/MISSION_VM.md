@@ -256,7 +256,9 @@ data. Which commands pay is to be read case by case as each is ported.
 - **`SPEECH_BRIEF`** (0xa5d86): it shows text p5, read as a word, by the
   talk icon (0xf1d10, kind 4, see _Briefs_) and moves on by p2 without pay.
 - **`PARK`** (0x7f1e0, see _Cars_): it waits for a car parked in p1's
-  garage, then pays p5 and takes p2.
+  garage, then pays p5 and takes p2. The VM uses the door record for p1,
+  including specific doors and barriers. Of the 51 stock calls, 19 name a
+  specific door and 32 name an ordinary door.
 - **`IS_PED_IN_CAR`** (0xa4c40): if p1's ped is in a car (its +0x66 is 6
   or 7) and, with p4 above -1, the car's model (+0x22) is p4, it pays and
   takes p2. Otherwise, or with a handle of -1, it takes p3. GTA's scripts

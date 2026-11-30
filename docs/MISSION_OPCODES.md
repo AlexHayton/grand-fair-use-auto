@@ -131,11 +131,10 @@ them.
     including their vehicle checks. `DOOR_OFF` disables it.
     `CLOSE_DOOR` closes them;
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
+    `PARK` accepts a delivery at a garage door or barrier, places the player
+    outside, closes the door, and pays the reward.
 - **Commands it carries out in part:**
   - `ENABLE`: it waits when the declaration is a door or a watch trigger.
-  - `PARK` waits on the gates and specific doors. `PARK`
-    stands him outside the door at once, where the original has him get
-    out and walk there.
   - `MPHONE`: it waits on its one use whose labels name no `TELEPHONE`.
   - `ARROWCAR`, `STEAL`, `CHECK_CAR` and `IS_GOAL_DEAD`: they wait on
     the cars and people the section's loader makes (`PARKED`, `HELLS`,
@@ -174,7 +173,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 34 of them, 11730 of the 20130 lines (58.2%), and 9 more in part (3060 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 35 of them, 11781 of the 20130 lines (58.5%), and 8 more in part (3009 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 21 of them, 2987 of the 4568 lines (65.3%).
 
@@ -232,7 +231,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  71 | `DOOR_OFF`                 |    54 |   2 |  12 |     6 |     4 |    15 |    15 | yes     |
 | 138 | `KF_CANCEL_BRIEFING`       |    54 |   0 |   0 |    12 |    12 |    15 |    15 |         |
 |  79 | `KILL_PED`                 |    54 |  10 |  12 |     1 |     3 |    12 |    16 |         |
-|  23 | `PARK`                     |    51 |   7 |  18 |     6 |     6 |    12 |     2 | part    |
+|  23 | `PARK`                     |    51 |   7 |  18 |     6 |     6 |    12 |     2 | yes     |
 |  17 | `DONOWT`                   |    48 |  16 |  27 |     2 |     1 |     1 |     1 | yes     |
 |   2 | `ANSWER`                   |    47 |   5 |   5 |    16 |     8 |     5 |     8 | yes     |
 |   9 | `SENDTO`                   |    46 |   0 |  17 |     3 |    13 |    10 |     3 |         |

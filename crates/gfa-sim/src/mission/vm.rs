@@ -1958,15 +1958,9 @@ impl Vm {
     ///    out in again first, and runs 0xcdea0 and 0x759a0; not read.)
     fn park(&mut self, p: [i32; 5], slot: usize, w: &mut dyn ScriptWorld) -> Step {
         let [p1, _, _, p4, _] = p;
-        let d = &self.decls[self.decl_index(p1)];
-        if d.kind != Some(DeclKind::Door) {
-            return Step::Wait("PARK at a gate or specific door is not implemented");
-        }
-        let Some(k) = usize::try_from(d.handle)
-            .ok()
-            .filter(|&k| k < self.doors.len())
-        else {
-            return Step::Wait("PARK at a DOOR that got no record");
+        let decl = self.decl_index(p1);
+        let Some(k) = self.doors.iter().position(|door| door.decl == decl) else {
+            return Step::Stay;
         };
         if !(0..=3).contains(&p4) {
             return Step::Stay;
@@ -2009,8 +2003,8 @@ impl Vm {
                     2 => (dx + 32, dy - 10),
                     _ => (dx + 74, dy + 32),
                 };
-                if w.player_in_car().is_some() {
-                    w.park_walk_out(at, TURN[p4 as usize]);
+                if w.player_in_car().is_some() && !w.park_walk_out(at, TURN[p4 as usize]) {
+                    return Step::Stay;
                 }
                 self.log.push(format!("mission: car parked at door {p1}"));
                 self.procs[slot].state = 3;
@@ -3766,6 +3760,32 @@ mod tests {
         assert_eq!(w.parked.last().map(String::as_str), Some("unmark 7000"));
         frames(&mut v, &mut w, 1);
         assert_eq!(w.parked.last().map(String::as_str), Some("remove 7000"));
+    }
+
+    #[test]
+    fn park_delivers_to_the_named_specific_door_or_barrier() {
+        for (gate, last_frame) in [("SPECIFIC_DOOR 1 11 7 189 -1", 7), ("BARRIER 1 4 0", 3)] {
+            let mut v = vm(&format!(
+                "1 (10,10,3) DOOR 0 11 7\n2 (114,104,3) {gate}\n\
+                 189 (114,104,4) FUTURECAR 18 0\n-1\n\
+                 0 PARKED_ON 189 0 0 0 0\n1 PARK 2 3 0 3 25\n\
+                 2 DONOWT 0 0 0 0 0\n3 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 1);
+            w.driving = Some(w.made[0].handle);
+            w.in_car = Some(18);
+            w.made[0].at = (7327 << 16, 6688 << 16);
+            frames(&mut v, &mut w, 3);
+            assert_eq!(on(&v), (3, "DONOWT"));
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            assert_eq!(
+                (v.doors[1].state, v.doors[1].frame),
+                (DoorState::Closing, last_frame)
+            );
+            assert_eq!(w.parked, ["out at (7370,6688) facing 256", "unmark 7000"]);
+            assert_eq!(w.paid, [25]);
+        }
     }
 
     #[test]
