@@ -13,6 +13,8 @@
     <meta http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'" />
     <title>Grand Fair Use Auto</title>
+    <meta name="gfa-release-tag" content="__GFA_RELEASE_TAG__" />
+    <meta name="gfa-release-repo" content="__GFA_RELEASE_REPO__" />
     <link data-trunk rel="rust" data-wasm-opt="2" />
     <style>
       :root {
@@ -84,6 +86,32 @@
       #touch [data-key="down"] { grid-area: 3 / 2; }
       #pause-game { position: fixed; right: 12px; top: 64px; pointer-events: auto; }
       #touch .gun { font-size: 12px; }
+
+      /* Desktop native downloads and Linux instructions. */
+      #desktop-downloads { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+      #desktop-downloads[hidden] { display: none; }
+      .dl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+      .dl-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+      .dl-head a { font-size: 12px; color: var(--muted); text-decoration: underline; }
+      .dl-head a:hover { color: var(--text); }
+      .dl-links { display: flex; flex-wrap: wrap; gap: 8px; }
+      .dl-btn { display: inline-flex; align-items: center; padding: 7px 12px; border-radius: 6px;
+        border: 1px solid var(--line); background: #22252d; color: var(--text); text-decoration: none;
+        font-size: 13px; font-weight: 500; }
+      .dl-btn:hover { border-color: var(--muted); }
+      .dl-btn.recommended { border-color: var(--accent); color: var(--accent); }
+      .dl-btn:focus-visible, .dl-head a:focus-visible, #linux-install summary:focus-visible, #linux-install a:focus-visible {
+        outline: 2px solid var(--accent); outline-offset: 2px; }
+      #linux-install { margin-top: 12px; }
+      #linux-install summary { cursor: pointer; color: var(--muted); font-size: 13px; user-select: none; }
+      #linux-install summary:hover { color: var(--text); }
+      #linux-install[open] summary { color: var(--text); margin-bottom: 8px; }
+      #linux-install a { color: var(--accent); }
+      #linux-install code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .cmd-wrap { position: relative; margin: 8px 0; }
+      .cmd-wrap pre { margin: 0; padding: 10px 64px 10px 10px; border-radius: 6px; background: #0d0f13;
+        border: 1px solid var(--line); overflow-x: auto; }
+      .cmd-wrap button { position: absolute; top: 6px; right: 6px; }
     </style>
   </head>
   <body>
@@ -114,6 +142,26 @@
         </div>
         <progress id="progress" hidden></progress>
         <div id="status" role="status"></div>
+        <section id="desktop-downloads" hidden aria-label="Desktop downloads">
+          <div class="dl-head">
+            <h2>Or play natively on desktop</h2>
+            <a id="release-link" target="_blank" rel="noopener noreferrer"></a>
+          </div>
+          <div class="dl-links">
+            <a id="dl-mac-arm" class="dl-btn" data-os="mac" rel="noopener noreferrer">macOS (Apple Silicon) .dmg</a>
+            <a id="dl-mac-x64" class="dl-btn" data-os="mac" rel="noopener noreferrer">macOS (Intel) .dmg</a>
+            <a id="dl-win-exe" class="dl-btn" data-os="windows" rel="noopener noreferrer">Windows .exe</a>
+          </div>
+          <details id="linux-install">
+            <summary>Linux installation instructions</summary>
+            <p class="note">Download and extract the <a id="dl-linux-tar" rel="noopener noreferrer">Linux x86_64 archive</a>, then run <code>./gfa</code>:</p>
+            <div class="cmd-wrap">
+              <pre><code id="linux-cmd"></code></pre>
+              <button id="copy-linux-cmd" class="small" type="button">Copy</button>
+            </div>
+            <p class="note">Needs ALSA (<code>libasound2</code> / <code>libasound2t64</code>) and Vulkan or OpenGL drivers. Put your GTA archive beside <code>gfa</code> or choose it on the setup screen.</p>
+          </details>
+        </section>
       </div>
     </div>
     <div id="corner">
@@ -457,6 +505,71 @@
 
       // Phones may not offer .rar files when the picker filters by name.
       if (touchScreen) $("archive").removeAttribute("accept");
+
+      // Desktop downloads: shown on macOS / Windows / Linux desktops (or with
+      // ?desktop[=mac|windows|linux]), linking directly to this release's DMG
+      // and EXE files plus Linux installation instructions.
+      function detectDesktopOs() {
+        const params = new URLSearchParams(location.search);
+        const forced = params.get("desktop");
+        if (forced === "mac" || forced === "windows" || forced === "linux") return forced;
+        const ua = navigator.userAgent || "";
+        const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+        const mobile = (navigator.userAgentData && navigator.userAgentData.mobile)
+          || /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(ua)
+          || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1);
+        if (mobile && !params.has("desktop")) return null;
+        if (/Mac/i.test(platform) || /Macintosh|Mac OS X/i.test(ua)) return "mac";
+        if (/Win/i.test(platform) || /Windows/i.test(ua)) return "windows";
+        if (/Linux|X11/i.test(platform) || (/Linux/i.test(ua) && !/Android/i.test(ua))) return "linux";
+        return params.has("desktop") ? "mac" : null;
+      }
+
+      (function setupDesktopDownloads() {
+        const os = detectDesktopOs();
+        if (!os) return;
+        const rawTag = document.querySelector('meta[name="gfa-release-tag"]')?.content.trim() || "";
+        const rawRepo = document.querySelector('meta[name="gfa-release-repo"]')?.content.trim() || "";
+        const tag = rawTag && !rawTag.startsWith("__") ? rawTag : "";
+        const repo = rawRepo && !rawRepo.startsWith("__") ? rawRepo : "AlexHayton/grand-fair-use-auto";
+        const dlBase = tag
+          ? `https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}`
+          : `https://github.com/${repo}/releases/latest/download`;
+        const releaseUrl = tag
+          ? `https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`
+          : `https://github.com/${repo}/releases/latest`;
+
+        const releaseLink = $("release-link");
+        releaseLink.href = releaseUrl;
+        releaseLink.textContent = tag || "Latest release";
+
+        const linuxArchive = "gfa-x86_64-unknown-linux-gnu.tar.gz";
+        const linuxUrl = `${dlBase}/${linuxArchive}`;
+        $("dl-mac-arm").href = `${dlBase}/gfa-aarch64-apple-darwin.dmg`;
+        $("dl-mac-x64").href = `${dlBase}/gfa-x86_64-apple-darwin.dmg`;
+        $("dl-win-exe").href = `${dlBase}/gfa-x86_64-pc-windows-msvc.exe`;
+        $("dl-linux-tar").href = linuxUrl;
+
+        const cmd = `curl -fLO ${linuxUrl}\ntar -xzf ${linuxArchive}\n./gfa`;
+        $("linux-cmd").textContent = cmd;
+        $("copy-linux-cmd").addEventListener("click", async () => {
+          const btn = $("copy-linux-cmd");
+          try {
+            await navigator.clipboard.writeText(cmd);
+            btn.textContent = "Copied";
+            setTimeout(() => { btn.textContent = "Copy"; }, 1800);
+          } catch (_) {
+            btn.textContent = "Select & copy";
+            setTimeout(() => { btn.textContent = "Copy"; }, 1800);
+          }
+        });
+
+        for (const el of document.querySelectorAll("#desktop-downloads .dl-btn")) {
+          if (el.dataset.os === os) el.classList.add("recommended");
+        }
+        if (os === "linux") $("linux-install").open = true;
+        $("desktop-downloads").hidden = false;
+      })();
 
       (async () => {
         const saved = await cache.all();

@@ -153,9 +153,9 @@ pub struct Door {
     pub decl: usize,
     /// Where it stands, and the floor under its row.
     pub place: DoorPlace,
-    /// The style's aux tile of its first frame (the second number).
+    /// The style's aux tile of its first frame.
     pub first: u8,
-    /// The frame it shows, 0 (shut) to 7 (open): aux tile `first + frame`.
+    /// Frame offset from the shut position.
     pub frame: u8,
     /// Its animation while it runs: opening or closing, and the step.
     pub anim: Option<DoorAnim>,
@@ -163,7 +163,7 @@ pub struct Door {
 
 /// A door's animation running (0x122a0 forwards, 0x12350 backwards): a
 /// step every [`DOOR_FRAME_DELAY`] game frames; on reaching the last of
-/// [`DOOR_FRAMES`], the door is open or shut (0xe8860, 0xe88a0).
+/// its declared frames, the door is open or shut (0xe8860, 0xe88a0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DoorAnim {
     pub opening: bool,
@@ -175,6 +175,7 @@ pub struct DoorAnim {
 
 /// A door's frames: the loader passes 8 (0x79bb9).
 const DOOR_FRAMES: u8 = 8;
+
 /// Game frames on each of them (0x122a0 and 0x12350 with 15).
 const DOOR_FRAME_DELAY: u8 = 15;
 /// A `DOOR` opens for a player within this many blocks of its own on both
@@ -224,6 +225,30 @@ pub struct Decl {
     pub handle: i32,
     /// Record +8.
     pub second: i32,
+}
+
+impl Decl {
+    fn is_gate(&self) -> bool {
+        matches!(
+            self.kind,
+            Some(
+                DeclKind::SpecificDoor
+                    | DeclKind::Barrier
+                    | DeclKind::BasicBarrier
+                    | DeclKind::ModelBarrier
+                    | DeclKind::SpecificBarr
+            )
+        )
+    }
+
+    fn last_door_frame(&self) -> u8 {
+        let index = match self.kind {
+            Some(DeclKind::Barrier | DeclKind::BasicBarrier) => 1,
+            Some(DeclKind::ModelBarrier | DeclKind::SpecificBarr) => 2,
+            _ => return DOOR_FRAMES - 1,
+        };
+        (self.nums.get(index).copied().unwrap_or(0).clamp(1, 255) - 1) as u8
+    }
 }
 
 /// A command. Its numbers can change as it runs: `SURVIVE` counts in its
@@ -494,6 +519,7 @@ impl Vm {
             }
             // 0x79bb9: a door record, shut and off, its index in +4.
             Some(DeclKind::Door) => decl.handle = self.make_door(index, &decl),
+            _ if decl.is_gate() => decl.handle = self.make_door(index, &decl),
             // 0x7991f (0x76da0): a phone at the block's centre; +4 holds it,
             // +8 the first number when above 0 (otherwise -1).
             Some(DeclKind::Telephone) => {
@@ -543,6 +569,13 @@ impl Vm {
             _ => 0,
         };
         let [x, y, z] = d.pos;
+        // AmiGTA1 doors_build: barriers carry an animation length in place
+        // of the garage lid, and plain barriers put the length first.
+        let (first, lid) = match d.kind {
+            Some(DeclKind::Barrier | DeclKind::BasicBarrier) => (num(2), 0),
+            Some(DeclKind::ModelBarrier | DeclKind::SpecificBarr) => (num(1), 0),
+            _ => (num(1), num(2)),
+        };
         self.doors.push(Door {
             state: DoorState::Shut,
             on: false,
@@ -552,9 +585,9 @@ impl Vm {
                 // The file counts its layers from the top (AmiGTA1).
                 block: [x, y, crate::map::LAYERS - 1 - z],
                 facing,
-                lid: (num(2) & 0xff) as u8,
+                lid: lid as u8,
             },
-            first: (num(1) & 0xff) as u8,
+            first: first as u8,
             frame: 0,
             anim: None,
         });
@@ -566,6 +599,22 @@ impl Vm {
     pub fn place_doors(&mut self, w: &mut dyn ScriptWorld) {
         for d in &self.doors {
             w.door_build(&d.place);
+        }
+    }
+
+    /// Older checkpoints contain the gate declarations but no door records
+    /// for them. Append the records to preserve existing door handles.
+    pub(crate) fn restore_gate_records(&mut self, w: &mut dyn ScriptWorld) {
+        for i in 0..self.decls.len() {
+            if self.doors.len() >= MAX_DOORS {
+                break;
+            }
+            let decl = &self.decls[i];
+            if decl.is_gate() && decl.handle == -1 {
+                let k = self.make_door(i, &decl.clone());
+                self.decls[i].handle = k;
+                w.door_build(&self.doors[k as usize].place);
+            }
         }
     }
 
@@ -620,7 +669,7 @@ impl Vm {
     fn door_close(&mut self, k: usize, w: &mut dyn ScriptWorld) {
         let d = &mut self.doors[k];
         d.state = DoorState::Closing;
-        d.frame = DOOR_FRAMES - 1;
+        d.frame = self.decls[d.decl].last_door_frame();
         d.anim = Some(DoorAnim {
             opening: false,
             step: 0,
@@ -646,14 +695,11 @@ impl Vm {
                 continue;
             }
             a.count = 0;
-            a.step += 1;
+            let last_frame = self.decls[d.decl].last_door_frame();
+            a.step = a.step.saturating_add(1).min(last_frame);
             let (opening, step) = (a.opening, a.step);
-            d.frame = if opening {
-                step
-            } else {
-                DOOR_FRAMES - 1 - step
-            };
-            if step == DOOR_FRAMES - 1 {
+            d.frame = if opening { step } else { last_frame - step };
+            if step == last_frame {
                 d.anim = None;
                 d.state = if opening {
                     DoorState::Open
@@ -1675,7 +1721,7 @@ impl Vm {
             Op::DoorOn | Op::DoorOff => {
                 let d = &self.decls[self.decl_index(p1)];
                 if d.kind != Some(DeclKind::Door) {
-                    return Step::Wait("a door or gate of a kind whose loader is not read");
+                    return Step::Wait("automatic operation of this gate is not implemented");
                 }
                 let Some(door) = usize::try_from(d.handle)
                     .ok()
@@ -1693,14 +1739,8 @@ impl Vm {
             // (0xe8580); then pay and take p2. With no door (a handle of
             // -1) it takes p3.
             Op::CloseDoor => {
-                let d = &self.decls[self.decl_index(p1)];
-                if d.kind != Some(DeclKind::Door) {
-                    return Step::Wait("a door or gate of a kind whose loader is not read");
-                }
-                let Some(k) = usize::try_from(d.handle)
-                    .ok()
-                    .filter(|&k| k < self.doors.len())
-                else {
+                let decl = self.decl_index(p1);
+                let Some(k) = self.doors.iter().position(|door| door.decl == decl) else {
                     return self.failure(slot);
                 };
                 self.door_close(k, w);
@@ -1879,7 +1919,7 @@ impl Vm {
         let [p1, _, _, p4, _] = p;
         let d = &self.decls[self.decl_index(p1)];
         if d.kind != Some(DeclKind::Door) {
-            return Step::Wait("PARK at a gate or specific door, whose loaders are not read");
+            return Step::Wait("PARK at a gate or specific door is not implemented");
         }
         let Some(k) = usize::try_from(d.handle)
             .ok()
@@ -2755,7 +2795,7 @@ mod tests {
             0 DOOR_ON 5 0 0 0 30\n1 DOOR_ON 6 0 0 0 0\n2 RESET 0 0 0 0 0\n\
             3 DOOR_ON 9 0 0 0 0\n-1\n");
         let mut w = Fake::default();
-        assert_eq!(v.doors.len(), 2);
+        assert_eq!(v.doors.len(), 3);
         assert!(v.doors.iter().all(|d| d.state == DoorState::Shut && !d.on));
         frames(&mut v, &mut w, 2);
         assert!(v.doors[0].on && v.doors[1].on);
@@ -3463,6 +3503,45 @@ mod tests {
         assert_eq!(on(&v), (1, "DONOWT"));
         frames(&mut v, &mut w, 15 * 7);
         assert_eq!(v.doors[0].state, DoorState::Shut);
+    }
+
+    #[test]
+    fn older_checkpoint_adds_its_gate_once_and_keeps_the_existing_door_handle() {
+        let mut v = vm("1 (10,10,3) DOOR 0 11 7\n2 (30,30,3) BARRIER 0 4 0\n-1\n\
+            0 CLOSE_DOOR 2 0 -1 0 5\n1 DONOWT 0 0 0 0 0\n-1\n");
+        v.doors.truncate(1);
+        v.decls[1].handle = -1;
+        let mut w = Fake::default();
+        v.restore_gate_records(&mut w);
+        let builds = w.doors.clone();
+        v.restore_gate_records(&mut w);
+        assert_eq!(w.doors, builds);
+        assert_eq!(v.doors.len(), 2);
+        assert_eq!((v.decls[0].handle, v.decls[1].handle), (0, 1));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.doors[1].state, DoorState::Closing);
+        assert_eq!(v.doors[0].state, DoorState::Shut);
+        assert_eq!(w.paid, vec![5]);
+    }
+
+    #[test]
+    fn close_door_uses_the_gate_animation_and_branches_on_a_missing_door() {
+        let mut v = vm("3872 1 (61,195,3) BARRIER 2 4 0\n\
+            117 1 (65,155,3) SPECIFIC_DOOR 2 4 8 116 -1\n\
+            50 (10,10,3) COUNTER 0 0\n-1\n\
+            0 CLOSE_DOOR 3872 1 -1 0 10\n1 CLOSE_DOOR 117 2 -1 0 20\n\
+            2 CLOSE_DOOR 50 -1 3 0 40\n3 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        let gate = &v.doors[0];
+        assert_eq!((gate.first, gate.frame, gate.place.lid), (0, 3, 0));
+        let garage = &v.doors[1];
+        assert_eq!((garage.first, garage.frame, garage.place.lid), (4, 7, 8));
+        assert_eq!(w.paid, vec![10, 20]);
+        assert_eq!(on(&v), (3, "DONOWT"));
+        frames(&mut v, &mut w, 3 * usize::from(DOOR_FRAME_DELAY));
+        assert_eq!((v.doors[0].state, v.doors[0].frame), (DoorState::Shut, 0));
+        assert_eq!(v.doors[1].state, DoorState::Closing);
     }
 
     #[test]

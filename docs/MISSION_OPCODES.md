@@ -123,6 +123,7 @@ them.
   - crates: `POWERUP_ON`, `POWERUP_OFF`, `IS_POWERUP_DONE`;
   - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `SPEECH_BRIEF`,
     `ARROW_OFF`. Their texts go to the HUD's brief box;
+  - doors: `CLOSE_DOOR` closes garage doors and barriers;
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
 - **Commands it carries out in part:**
   - `ENABLE`: it waits when the declaration is a door or a watch trigger.
@@ -131,8 +132,8 @@ them.
   - `GENERAL_ONSCREEN`: it waits when the target is something that moves.
     It tests the original's view rectangle, built from gfa-sim's model of
     the camera.
-  - `DOOR_ON`, `DOOR_OFF`, `CLOSE_DOOR` and `PARK`: they wait on the
-    gates and specific doors, whose loaders have not been read. `PARK`
+  - `DOOR_ON`, `DOOR_OFF` and `PARK`: they wait on the
+    gates and specific doors. `PARK`
     stands him outside the door at once, where the original has him get
     out and walk there.
   - `MPHONE`: it waits on its one use whose labels name no `TELEPHONE`.
@@ -173,9 +174,9 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 29 of them, 10904 of the 20130 lines (54.1%), and 14 more in part (3886 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 30 of them, 10935 of the 20130 lines (54.3%), and 13 more in part (3855 lines).
 
-Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 16 of them, 2936 of the 4568 lines (64.2%).
+Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 21 of them, 2987 of the 4568 lines (65.3%).
 
 | No. | Command                    | Lines | [1] | [2] | [102] | [103] | [202] | [203] | gfa-sim |
 | --: | -------------------------- | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
@@ -247,7 +248,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 139 | `KF_BRIEF_GENERAL`         |    32 |   0 |   0 |     0 |     0 |    15 |    17 |         |
 | 140 | `KF_CANCEL_GENERAL`        |    32 |   0 |   0 |     0 |     0 |    15 |    17 |         |
 | 100 | `POWERUP_OFF`              |    32 |   0 |   0 |     0 |     0 |    15 |    17 | yes     |
-|  74 | `CLOSE_DOOR`               |    31 |   3 |  14 |     3 |     4 |     6 |     1 | part    |
+|  74 | `CLOSE_DOOR`               |    31 |   3 |  14 |     3 |     4 |     6 |     1 | yes     |
 | 120 | `IS_PED_ARRESTED`          |    27 |   4 |   6 |     1 |     4 |     6 |     6 |         |
 |  28 | `UNLOCK_DOOR`              |    27 |   0 |   3 |     6 |     5 |     3 |    10 |         |
 |  66 | `CHANGE_BLOCK`             |    26 |   0 |   0 |     7 |     1 |     9 |     9 |         |
@@ -331,13 +332,13 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |   1 | `PED`                    |    39 |   0 |   0 |     1 |     1 |    14 |    23 |         |
 |  20 | `BOMBSHOP`               |    28 |   7 |   7 |     3 |     3 |     4 |     4 | yes     |
 |  11 | `FUTURE`                 |    25 |   3 |   4 |    10 |     2 |     5 |     1 |         |
-|  17 | `BARRIER`                |    24 |   0 |   8 |     8 |     8 |     0 |     0 |         |
+|  17 | `BARRIER`                |    24 |   0 |   8 |     8 |     8 |     0 |     0 | yes     |
 |  13 | `CRANE`                  |    24 |   4 |   4 |     4 |     4 |     4 |     4 |         |
 |  59 | `CARDESTROY_TRIG`        |    23 |   0 |   0 |     1 |     4 |     9 |     9 |         |
 |  58 | `GUN_SCREEN_TRIG`        |    23 |   0 |   0 |     3 |     6 |     2 |    12 |         |
 |  60 | `CARWAIT_TRIG`           |    22 |   0 |   0 |     6 |     8 |     2 |     6 |         |
 |  57 | `GUN_TRIG`               |    20 |   3 |   3 |     0 |     0 |     5 |     9 |         |
-|  40 | `SPECIFIC_DOOR`          |    19 |   0 |   0 |     4 |     2 |    11 |     2 |         |
+|  40 | `SPECIFIC_DOOR`          |    19 |   0 |   0 |     4 |     2 |    11 |     2 | yes     |
 |  53 | `MOVING_TRIG_HIRED`      |    14 |   0 |   0 |     3 |     5 |     4 |     2 |         |
 |  34 | `MPHONES`                |    12 |   1 |   1 |     2 |     2 |     3 |     3 | yes     |
 |  39 | `PHONE_TOGG`             |    12 |   1 |   1 |     2 |     2 |     3 |     3 | yes     |
@@ -351,15 +352,15 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |  67 | `SECRET_MISSION_COUNTER` |     6 |   1 |   1 |     1 |     1 |     1 |     1 | yes     |
 |  41 | `TARGET_SCORE`           |     6 |   1 |   1 |     1 |     1 |     1 |     1 |         |
 |  69 | `CARSTUCK_TRIG`          |     5 |   0 |   0 |     0 |     0 |     3 |     2 |         |
-|  70 | `BASIC_BARRIER`          |     4 |   0 |   0 |     0 |     4 |     0 |     0 |         |
+|  70 | `BASIC_BARRIER`          |     4 |   0 |   0 |     0 |     4 |     0 |     0 | yes     |
 |  64 | `PARKED_PIXELS`          |     4 |   0 |   0 |     0 |     0 |     2 |     2 |         |
 |  63 | `DUM_PED_BLOCK_TRIG`     |     3 |   0 |   0 |     0 |     3 |     0 |     0 |         |
 |  65 | `CHOPPER_ENDPOINT`       |     2 |   0 |   0 |     0 |     0 |     1 |     1 |         |
 |  43 | `CORRECT_MOD_TRIG`       |     2 |   0 |   0 |     1 |     0 |     0 |     1 |         |
 |  56 | `DAMAGE_TRIG`            |     2 |   0 |   0 |     0 |     2 |     0 |     0 |         |
-|  31 | `MODEL_BARRIER`          |     2 |   0 |   0 |     2 |     0 |     0 |     0 |         |
+|  31 | `MODEL_BARRIER`          |     2 |   0 |   0 |     2 |     0 |     0 |     0 | yes     |
 |  61 | `PEDCAR_TRIG`            |     2 |   0 |   0 |     1 |     0 |     0 |     1 |         |
-|  33 | `SPECIFIC_BARR`          |     2 |   0 |   0 |     2 |     0 |     0 |     0 |         |
+|  33 | `SPECIFIC_BARR`          |     2 |   0 |   0 |     2 |     0 |     0 |     0 | yes     |
 |  71 | `ALT_DAMAGE_TRIG`        |     1 |   0 |   0 |     1 |     0 |     0 |     0 |         |
 |  38 | `BOMBSHOP_COST`          |     1 |   0 |   1 |     0 |     0 |     0 |     0 | yes     |
 |   2 | `OBJECT`                 |     1 |   1 |   0 |     0 |     0 |     0 |     0 |         |

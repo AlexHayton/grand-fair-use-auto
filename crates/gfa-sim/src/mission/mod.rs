@@ -346,6 +346,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::MessageBrief,
     Op::CancelBriefing,
     Op::Answer,
+    Op::CloseDoor,
     Op::ParkedOn,
     Op::ArrowOff,
     Op::PowerupOn,
@@ -360,8 +361,8 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 ///   `GENERAL_ONSCREEN` waits on moving targets. Both use the original's
 ///   view rectangle, built from gfa-sim's model of the camera.
 /// - `MPHONE` waits on its one use whose labels name no `TELEPHONE`.
-/// - `DOOR_ON`, `DOOR_OFF`, `CLOSE_DOOR` and `PARK` wait on the gates and
-///   specific doors, whose loaders are not read. `PARK` stands him outside
+/// - `DOOR_ON`, `DOOR_OFF` and `PARK` wait on the gates and
+///   specific doors. `PARK` stands him outside
 ///   the door at once where the original walks him there.
 /// - `ARROWCAR`, `STEAL`, `CHECK_CAR` and `IS_GOAL_DEAD` wait on the cars
 ///   and people the section's loader makes (`PARKED`, `HELLS`, `PED`),
@@ -379,7 +380,6 @@ pub const PARTIAL_OPS: &[Op] = &[
     Op::Mphone,
     Op::DoorOn,
     Op::DoorOff,
-    Op::CloseDoor,
     Op::Park,
     Op::Reset,
     Op::Arrowcar,
@@ -400,6 +400,11 @@ pub const PARTIAL_OPS: &[Op] = &[
 pub const READ_DECLS: &[DeclKind] = &[
     DeclKind::Player,
     DeclKind::Door,
+    DeclKind::SpecificDoor,
+    DeclKind::Barrier,
+    DeclKind::BasicBarrier,
+    DeclKind::ModelBarrier,
+    DeclKind::SpecificBarr,
     DeclKind::Powerup,
     DeclKind::Spray,
     DeclKind::Bombshop,

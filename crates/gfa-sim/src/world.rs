@@ -366,6 +366,10 @@ macro_rules! checkpoint_fields {
                     || self.arms.weapon >= self.arms.ammo.len() {
                     return Err(bincode::ErrorKind::Custom("invalid checkpoint".into()).into());
                 }
+                if let Some(mut vm) = self.mission.take() {
+                    vm.restore_gate_records(self);
+                    self.mission = Some(vm);
+                }
                 self.log.clear();
                 self.audio.clear();
                 Ok(())

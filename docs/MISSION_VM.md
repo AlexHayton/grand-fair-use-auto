@@ -217,7 +217,8 @@ data. Which commands pay is to be read case by case as each is ported.
     loaders have not been read.
 - **`CLOSE_DOOR`** (0xa2aa4): p1's door starts to shut, whatever it was
   doing (0xe8580); then it pays and takes p2. With a handle of -1 it takes
-  p3.
+  p3. The VM loads the gate animation fields as in AmiGTA1. Specific
+  doors use eight frames, while barriers specify their own frame count.
 - **`GENERAL_ONSCREEN`** (0xa583b):
   - It tests p1's position (0x7acf0, in whole pixels) against the root
     player's view rectangle (0xcd760, see _The view rectangle_), edges
