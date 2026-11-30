@@ -200,8 +200,9 @@ data. Which commands pay is to be read case by case as each is ported.
   - Otherwise it points the arrow at p1's position (0x7acf0, in the
     original's pixels). A position exactly on a block corner is nudged to
     the block's centre. For a `TELEPHONE` that is its block's centre, the
-    same as the phone itself. For a script-created car, gfa-sim reads its
-    current position and records a fixed target; other moving targets wait.
+    same as the phone itself. The VM records the current position of the
+    player or a live script-created car. Other targets use their mission
+    declaration coordinates, as in AmiGTA1. The marker stays at that point.
   - 0xfee50 sets the target and starts the easing again from 0 (see _The
     arrow_).
   - It pays and moves on by p2.

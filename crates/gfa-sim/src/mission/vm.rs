@@ -1665,23 +1665,23 @@ impl Vm {
             // sets the target and starts the easing again from 0; the arrow
             // stands where it stood until the frame places it.
             Op::Arrow => {
-                if p1 == -1 {
-                    self.arrow = None;
-                } else {
-                    let d = &self.decls[self.decl_index(p1)];
-                    let [mut x, mut y, z] = if d.kind == Some(DeclKind::Car) {
-                        let Ok(Some(i)) = self.script_car(self.decl_index(p1)) else {
-                            return Step::Wait("ARROW at a car that is not available");
-                        };
-                        let Some((x, y)) = w.car_pos(self.cars[i]) else {
-                            return Step::Wait("ARROW at a car that is not available");
-                        };
-                        [x >> 16, y >> 16, original_pixels(d)[2]]
-                    } else if d.kind.is_some_and(moves) {
-                        return Step::Wait("ARROW at something that moves: not ported");
-                    } else {
-                        original_pixels(d)
+                let index = self.decl_index(p1);
+                if let Some(d) = self.decls.get(index).filter(|_| p1 != -1) {
+                    // ARROW marks a point. Use the declaration's position
+                    // (AmiGTA1's gta_script_decl_pos) when it has no live entity.
+                    let [mut x, mut y, z] = original_pixels(d);
+                    let live = match d.kind {
+                        Some(DeclKind::Player) => Some(w.player_view().at),
+                        Some(DeclKind::Car) => self
+                            .script_car(index)
+                            .ok()
+                            .flatten()
+                            .and_then(|i| w.car_pos(self.cars[i])),
+                        _ => None,
                     };
+                    if let Some((cx, cy)) = live {
+                        (x, y) = (cx >> 16, cy >> 16);
+                    }
                     if x % 64 == 0 && y % 64 == 0 {
                         x += 32;
                         y += 32;
@@ -1695,6 +1695,8 @@ impl Vm {
                         from,
                     });
                     self.log.push(format!("mission: arrow at {p1}"));
+                } else {
+                    self.arrow = None;
                 }
                 self.paid(slot, w)
             }
@@ -3356,18 +3358,41 @@ mod tests {
     }
 
     #[test]
+    fn arrow_marks_unspawned_targets_in_their_declared_units() {
+        for (declaration, target) in [
+            ("(385,703,256) FUTUREPED 0 0", [385, 703, 256]),
+            ("(384,704,256) FUTUREPED 0 0", [416, 736, 256]),
+            ("(6,11,4) DUMMY 0 0", [416, 736, 256]),
+            ("(6,11,4) FUTURECAR 18 256", [416, 736, 256]),
+        ] {
+            let mut v = vm(&format!(
+                "12 {declaration}\n-1\n0 ARROW 12 2 0 0 30\n1 END 0 0 0 0 0\n\
+                 2 ARROW -1 3 0 0 10\n3 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 1);
+            let arrow = v.arrow.unwrap();
+            assert_eq!(arrow.follows, Follows::Point);
+            assert_eq!(arrow.target, target.map(|p| p << 16));
+            assert_eq!(on(&v), (2, "ARROW"));
+            frames(&mut v, &mut w, 1);
+            assert!(v.arrow.is_none());
+            assert_eq!(w.paid, [30, 10]);
+        }
+    }
+
+    #[test]
     fn arrow_at_mission_tanker_uses_its_position_and_continues() {
         let mut v = vm("230 (159,133,4) FUTURECAR 44 512\n-1\n\
             0 PARKED_ON 230 0 0 0 0\n1 ARROW 230 0 0 0 0\n\
             2 STEAL 230 0 0 0 5000\n-1\n");
         let mut w = Fake::default();
-        frames(&mut v, &mut w, 2);
+        frames(&mut v, &mut w, 1);
+        w.made[0].at = (10001 << 16, 8501 << 16);
+        frames(&mut v, &mut w, 1);
         let a = v.arrow.unwrap();
         assert_eq!(a.follows, Follows::Point);
-        assert_eq!(
-            a.target,
-            [(159 * 64 + 32) << 16, (133 * 64 + 32) << 16, 256 << 16]
-        );
+        assert_eq!(a.target, [10001 << 16, 8501 << 16, 256 << 16]);
         assert!(a.at.is_some());
         frames(&mut v, &mut w, 1);
         assert_eq!(on(&v), (2, "STEAL"));

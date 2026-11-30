@@ -123,14 +123,14 @@ them.
   - crates: `POWERUP_ON`, `POWERUP_OFF`, `IS_POWERUP_DONE`;
   - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `SPEECH_BRIEF`,
     `ARROW_OFF`. Their texts go to the HUD's brief box;
+  - `ARROW` marks a fixed position, including the declared position of an
+    unspawned mission target;
   - doors: `DOOR_ON` enables automatic operation for garage doors and barriers,
     including their vehicle checks. `DOOR_OFF` disables it.
     `CLOSE_DOOR` closes them;
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
 - **Commands it carries out in part:**
   - `ENABLE`: it waits when the declaration is a door or a watch trigger.
-  - `ARROW`: it handles script-created cars but waits on other moving targets. The arrow
-    is placed each frame as the original places it, and drawn.
   - `GENERAL_ONSCREEN`: it waits when the target is something that moves.
     It tests the original's view rectangle, built from gfa-sim's model of
     the camera.
@@ -175,7 +175,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 32 of them, 11090 of the 20130 lines (55.0%), and 11 more in part (3700 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 33 of them, 11483 of the 20130 lines (57.0%), and 10 more in part (3307 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 21 of them, 2987 of the 4568 lines (65.3%).
 
@@ -195,7 +195,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |   1 | `DESTROY`                  |   452 |   4 |   6 |    67 |    58 |   130 |   187 |         |
 |  20 | `DECCOUNT`                 |   435 |  39 |  35 |    59 |    62 |    87 |   153 | yes     |
 | 101 | `KILL_SPEC_PROC`           |   418 |  16 |  20 |    85 |    47 |   160 |    90 |         |
-|  26 | `ARROW`                    |   393 |  72 |  93 |    91 |    62 |    39 |    36 | part    |
+|  26 | `ARROW`                    |   393 |  72 |  93 |    91 |    62 |    39 |    36 | yes     |
 |  31 | `PED_ON`                   |   392 |  23 |  39 |    54 |    98 |    85 |    93 |         |
 | 128 | `COMPARE`                  |   331 |  64 |  67 |    11 |    12 |    65 |   112 | yes     |
 | 110 | `SPEECH_BRIEF`             |   313 |  36 |  54 |    49 |    30 |    57 |    87 | yes     |
