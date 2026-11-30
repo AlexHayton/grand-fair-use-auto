@@ -134,15 +134,16 @@ them.
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
     `PARK` accepts a delivery at a garage door or barrier, places the player
     outside, closes the door, and pays the reward.
+    `STEAL` waits for the player to take the named car. Its timeout also runs
+    while the target has no car.
     `CHECK_CAR` checks which car the player is driving and, when
     requested, its current paint. An unspawned target takes p3.
 - **Commands it carries out in part:**
   - `ENABLE`: it waits when the declaration is a door or a watch trigger.
   - `MPHONE`: it waits on its one use whose labels name no `TELEPHONE`.
-  - `STEAL` and `IS_GOAL_DEAD`: they wait on
+  - `IS_GOAL_DEAD`: it waits on
     the cars and people the section's loader makes (`HELLS`,
-    `PED`), which gfa-sim does not make yet. `STEAL` also
-    waits on declarations that are not cars (`DUMMY`, `TARGET`).
+    `PED`), which gfa-sim does not make yet.
   - `IS_PED_IN_CAR`: it waits on people other than the player.
   - `RESET` and `MPHONE`: their clean-ups skip the mission's own cars
     (which `PARKED_ON` makes), peds and objects.
@@ -176,7 +177,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 37 of them, 12085 of the 20130 lines (60.0%), and 6 more in part (2705 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 38 of them, 12340 of the 20130 lines (61.3%), and 5 more in part (2450 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 22 of them, 3061 of the 4568 lines (67.0%).
 
@@ -201,7 +202,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 128 | `COMPARE`                  |   331 |  64 |  67 |    11 |    12 |    65 |   112 | yes     |
 | 110 | `SPEECH_BRIEF`             |   313 |  36 |  54 |    49 |    30 |    57 |    87 | yes     |
 | 142 | `RESET_KF`                 |   280 |  21 |  21 |    34 |    34 |    80 |    90 |         |
-|   3 | `STEAL`                    |   255 |  21 |  35 |    59 |    24 |    90 |    26 | part    |
+|   3 | `STEAL`                    |   255 |  21 |  35 |    59 |    24 |    90 |    26 | yes     |
 | 106 | `GENERAL_ONSCREEN`         |   247 |  23 |  18 |     9 |    16 |    50 |   131 | yes     |
 |  52 | `ARROWCAR`                 |   245 |  35 |  57 |    31 |    33 |    60 |    29 | yes     |
 |  67 | `CHANGE_TYPE`              |   242 |   0 |   0 |     9 |     1 |   205 |    27 |         |

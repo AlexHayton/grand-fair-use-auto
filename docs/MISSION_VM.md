@@ -296,7 +296,7 @@ data. Which commands pay is to be read case by case as each is ported.
     sprite (+0x17) is 0 or 127 and up. In the probe (see _In a car_) that
     held from when the door shut behind him.
   - Until then, with p4 > 0 it takes p3 p4 frames after arriving (that
-    frame included). With p4 ≤ 0 it waits for good, where
+    frame included), even while the declaration has no bound car. With p4 ≤ 0 it waits for good, where
     `IS_POWERUP_DONE` takes p3 at once.
   - GTA's scripts give it `FUTURECAR`s, `PARKED` and `HELLS` cars, and
     `DUMMY`s; p4 is 0, 100, 200 or 3000.

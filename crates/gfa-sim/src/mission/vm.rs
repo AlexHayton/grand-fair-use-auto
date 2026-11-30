@@ -1307,7 +1307,7 @@ impl Vm {
         let decl = &self.decls[d];
         match decl.kind {
             Some(K::Player) => Ok(w.player_health()),
-            Some(K::Car) => match self.script_car(d)? {
+            Some(K::Car) => match self.bound_car(d) {
                 Some(i) => Ok(w.car_health(self.cars[i])),
                 None => Err("a car the section's loader makes, which gfa-sim does not yet"),
             },
@@ -1328,23 +1328,6 @@ impl Vm {
         usize::try_from(d.handle)
             .ok()
             .filter(|&i| i < self.cars.len())
-    }
-
-    fn script_car(&self, index: usize) -> Result<Option<usize>, &'static str> {
-        if let Some(i) = self.bound_car(index) {
-            return Ok(Some(i));
-        }
-        let d = &self.decls[index];
-        match d.kind {
-            Some(DeclKind::Futurecar) => {
-                Err("a FUTURECAR before its PARKED_ON: the original reads its model as a car")
-            }
-            Some(k) if moves(k) => {
-                Err("a car or person the section's loader makes, which gfa-sim does not yet")
-            }
-            _ if d.handle <= -1 => Ok(None),
-            _ => Err("a declaration that is not a car: the original reads its handle as one"),
-        }
     }
 
     /// One command for one process: GTA8.EXE's live cases (table 0xa1234).
@@ -1676,19 +1659,17 @@ impl Vm {
             },
             // 0x7bea0. Arriving, the state becomes p4 + 5 (0 when p4 is not
             // above 0). Once he is at the wheel of p1's car (0xee930), it
-            // plays sound 17 (M8's), pays and takes p2. Until then, with p4
+            // plays sound 17, pays and takes p2. Until then, with p4
             // above 0 it takes p3 p4 frames after arriving; with none it
             // waits for good.
             Op::Steal => {
-                let car = match self.script_car(self.decl_index(p1)) {
-                    Ok(car) => car,
-                    Err(why) => return Step::Wait(why),
-                };
                 self.arm_timeout(slot, p4);
-                if car.is_some_and(|i| w.player_car() == Some(self.cars[i])) {
-                    self.log.push(format!(
-                        "mission: he has car {p1} (STEAL's sound 17 waits for M8)"
-                    ));
+                let car = self.bound_car(self.decl_index(p1));
+                if car.is_some_and(|i| w.player_car() == Some(self.cars[i]))
+                    && w.player_health() > 0
+                {
+                    w.steal_sound();
+                    self.log.push(format!("mission: he has car {p1}"));
                     return self.paid(slot, w);
                 }
                 if self.timeout_over(slot) {
@@ -2341,32 +2322,6 @@ fn enable_has_routine(k: DeclKind) -> bool {
     ) || (45..=58).contains(&n)
 }
 
-/// Kinds whose position is a thing that moves (a car, a person), which the
-/// original reads live.
-fn moves(k: DeclKind) -> bool {
-    use DeclKind as K;
-    matches!(
-        k,
-        K::Car
-            | K::Ped
-            | K::Player
-            | K::Driver
-            | K::Parked
-            | K::Model
-            | K::Dummy
-            | K::Futureped
-            | K::Futurecar
-            | K::Hells
-            | K::DriverPark
-            | K::Escort
-            | K::Escorted
-            | K::Stopped
-            | K::Carbomb
-            | K::MyModel
-            | K::ParkedPixels
-    )
-}
-
 /// A declaration's position in the original's pixels (64 to a block):
 /// most kinds are written in blocks; these few in pixels (AmiGTA1's
 /// `gta_script_is_block`). A `TELEPHONE`'s the loader moves to its block's
@@ -2406,6 +2361,7 @@ mod tests {
         at: Option<(i32, i32)>,
         car: Option<u8>,
         paid: Vec<i32>,
+        steal_sounds: usize,
         target: bool,
         score: i64,
         wanted: bool,
@@ -2552,6 +2508,9 @@ mod tests {
         }
         fn door_field(&mut self, _: &DoorPlace) {
             self.doors.push("field".into());
+        }
+        fn steal_sound(&mut self) {
+            self.steal_sounds += 1;
         }
         fn door_sound(&mut self, _: &DoorPlace) {
             self.doors.push("sound".into());
@@ -3479,8 +3438,15 @@ mod tests {
         frames(&mut v, &mut w, 1);
         assert_eq!(on(&v), (1, "STEAL"), "some other car");
         w.driving = Some(7000);
+        w.health = Some(0);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "STEAL"));
+        assert!(w.paid.is_empty());
+        assert_eq!(w.steal_sounds, 0);
+        w.health = Some(100);
         frames(&mut v, &mut w, 1);
         assert_eq!(on(&v), (2, "DONOWT"));
+        assert_eq!(w.steal_sounds, 1);
         assert_eq!(w.paid, vec![5000]);
     }
 
@@ -3519,12 +3485,24 @@ mod tests {
     }
 
     #[test]
-    fn steal_waits_on_cars_the_loader_has_not_made() {
-        let mut w = Fake::default();
-        let mut v = vm("293 1 (106,119,4) MODEL 31 0\n-1\n0 STEAL 293 0 0 0 0\n-1\n");
-        frames(&mut v, &mut w, 2);
-        assert_eq!(on(&v), (0, "STEAL"));
-        assert!(v.drain_log().iter().any(|l| l.contains("loader makes")));
+    fn steal_times_out_on_an_unbound_target_while_driving_another_car() {
+        for kind in ["FUTURECAR", "HELLS", "DUMMY", "TARGET"] {
+            let mut v = vm(&format!(
+                "189 (12,10,4) FUTURECAR 18 0\n293 (106,119,4) {kind} 0 0\n-1\n\
+                 0 PARKED_ON 189 0 0 0 0\n1 STEAL 293 2 3 2 5000\n\
+                 2 END 0 0 0 0 0\n3 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake {
+                driving: Some(7000),
+                ..Fake::default()
+            };
+            frames(&mut v, &mut w, 2);
+            assert_eq!(on(&v), (1, "STEAL"));
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (3, "DONOWT"), "{kind}");
+            assert!(w.paid.is_empty());
+            assert_eq!(w.steal_sounds, 0);
+        }
     }
 
     /// Liberty City's player: `294 PLAYER`, beside car 293.

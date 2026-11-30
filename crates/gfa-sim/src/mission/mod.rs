@@ -351,6 +351,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::DoorOff,
     Op::Park,
     Op::ParkedOn,
+    Op::Steal,
     Op::CheckCar,
     Op::GeneralOnscreen,
     Op::Arrow,
@@ -365,10 +366,9 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 /// - `ENABLE` waits on the doors and the watch triggers, whose own routine
 ///   is not ported.
 /// - `MPHONE` waits on its one use whose labels name no `TELEPHONE`.
-/// - `STEAL` and `IS_GOAL_DEAD` wait on the cars
+/// - `IS_GOAL_DEAD` waits on the cars
 ///   and people the section's loader makes (`HELLS`, `PED`),
-///   which gfa-sim does not make yet. `STEAL` also waits on
-///   declarations that are not cars (`DUMMY`, `TARGET`).
+///   which gfa-sim does not make yet.
 /// - `IS_PED_IN_CAR` waits on the people other than the player
 ///   (`FUTUREPED`s), which no ported command makes.
 /// - `RESET` and `MPHONE` skip the clean-ups for the mission's own cars
@@ -377,7 +377,6 @@ pub const PARTIAL_OPS: &[Op] = &[
     Op::Enable,
     Op::Mphone,
     Op::Reset,
-    Op::Steal,
     Op::IsPedInCar,
     Op::IsGoalDead,
 ];

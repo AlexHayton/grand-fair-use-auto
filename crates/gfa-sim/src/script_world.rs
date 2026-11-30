@@ -227,6 +227,9 @@ pub trait ScriptWorld {
     /// with 0x26).
     fn door_sound(&mut self, _door: &DoorPlace) {}
 
+    /// Completion cue when the player takes the requested car.
+    fn steal_sound(&mut self) {}
+
     /// A payphone's ring at its declared block (0xf1dd0, `snd::PHONE` / `0x1c`).
     fn phone_sound(&mut self, _block: [i32; 3]) {}
 
@@ -588,6 +591,10 @@ impl ScriptWorld for World {
         let (x, y, z, _) = door.face();
         let centre = |b: i32| (b * 32 + 16) << 16;
         self.emit_sfx(crate::audio::snd::GARAGE_DOOR, centre(x), centre(y), z);
+    }
+
+    fn steal_sound(&mut self) {
+        self.emit_voice(crate::audio::voice::POWERUP_DONE, None, true);
     }
 
     fn phone_sound(&mut self, block: [i32; 3]) {

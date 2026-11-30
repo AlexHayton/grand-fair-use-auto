@@ -610,7 +610,7 @@ impl World {
             .push(crate::audio::AudioEvent::Sfx { id, x, y, layer });
     }
 
-    fn emit_voice(&mut self, line: u8, pos: Option<(i32, i32, i32)>, cut: bool) {
+    pub(crate) fn emit_voice(&mut self, line: u8, pos: Option<(i32, i32, i32)>, cut: bool) {
         self.audio
             .push(crate::audio::AudioEvent::Voice { line, pos, cut });
     }
