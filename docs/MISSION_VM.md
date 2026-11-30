@@ -213,8 +213,8 @@ data. Which commands pay is to be read case by case as each is ported.
     the process stays on the command.
   - Otherwise the door is turned on or off (see _Doors_), and the command
     pays and moves on by p2.
-  - GTA's scripts give them gates and specific doors 20 times, whose
-    loaders have not been read.
+  - `DOOR_OFF` also disables specific doors and barriers, leaving their
+    open or shut state intact. `DOOR_ON` still waits on those kinds.
 - **`CLOSE_DOOR`** (0xa2aa4): p1's door starts to shut, whatever it was
   doing (0xe8580); then it pays and takes p2. With a handle of -1 it takes
   p3. The VM loads the gate animation fields as in AmiGTA1. Specific

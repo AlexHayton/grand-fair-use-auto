@@ -347,6 +347,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::CancelBriefing,
     Op::Answer,
     Op::CloseDoor,
+    Op::DoorOff,
     Op::ParkedOn,
     Op::ArrowOff,
     Op::PowerupOn,
@@ -361,7 +362,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 ///   `GENERAL_ONSCREEN` waits on moving targets. Both use the original's
 ///   view rectangle, built from gfa-sim's model of the camera.
 /// - `MPHONE` waits on its one use whose labels name no `TELEPHONE`.
-/// - `DOOR_ON`, `DOOR_OFF` and `PARK` wait on the gates and
+/// - `DOOR_ON` and `PARK` wait on the gates and
 ///   specific doors. `PARK` stands him outside
 ///   the door at once where the original walks him there.
 /// - `ARROWCAR`, `STEAL`, `CHECK_CAR` and `IS_GOAL_DEAD` wait on the cars
@@ -379,7 +380,6 @@ pub const PARTIAL_OPS: &[Op] = &[
     Op::GeneralOnscreen,
     Op::Mphone,
     Op::DoorOn,
-    Op::DoorOff,
     Op::Park,
     Op::Reset,
     Op::Arrowcar,

@@ -1719,16 +1719,13 @@ impl Vm {
             // (0xe87a0), then pay and move on. While the door is opening or
             // closing it is refused and the process stays on the command.
             Op::DoorOn | Op::DoorOff => {
-                let d = &self.decls[self.decl_index(p1)];
-                if d.kind != Some(DeclKind::Door) {
+                let decl = self.decl_index(p1);
+                let Some(door) = self.doors.iter_mut().find(|door| door.decl == decl) else {
+                    return Step::Wait("a door command with no door record");
+                };
+                if op == Op::DoorOn && self.decls[decl].kind != Some(DeclKind::Door) {
                     return Step::Wait("automatic operation of this gate is not implemented");
                 }
-                let Some(door) = usize::try_from(d.handle)
-                    .ok()
-                    .and_then(|i| self.doors.get_mut(i))
-                else {
-                    return Step::Wait("a DOOR that got no record");
-                };
                 if matches!(door.state, DoorState::Opening | DoorState::Closing) {
                     return Step::Stay;
                 }
@@ -2810,7 +2807,27 @@ mod tests {
     }
 
     #[test]
-    fn door_on_waits_while_the_door_moves() {
+    fn door_off_disables_specific_doors_and_barriers_without_closing_them() {
+        for kind in ["SPECIFIC_DOOR", "MODEL_BARRIER", "SPECIFIC_BARR"] {
+            let mut v = vm(&format!(
+                "5 (10,10,3) DOOR 0 11 7\n6 (20,20,3) {kind} 2 4 8 5 -1\n-1\n\
+                0 DOOR_OFF 6 2 -1 0 30\n1 END 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            v.doors[0].on = true;
+            v.doors[1].on = true;
+            v.doors[1].state = DoorState::Open;
+            frames(&mut v, &mut w, 1);
+            assert!(v.doors[0].on);
+            assert!(!v.doors[1].on);
+            assert_eq!(v.doors[1].state, DoorState::Open);
+            assert_eq!(w.paid, vec![30]);
+            assert_eq!(on(&v), (2, "DONOWT"));
+        }
+    }
+
+    #[test]
+    fn door_off_waits_while_the_door_moves() {
         let mut v = vm("5 1 (10,10,3) DOOR 0 11 7\n-1\n\
             0 DOOR_OFF 5 0 0 0 0\n1 DONOWT 0 0 0 0 0\n-1\n");
         let mut w = Fake::default();

@@ -123,7 +123,8 @@ them.
   - crates: `POWERUP_ON`, `POWERUP_OFF`, `IS_POWERUP_DONE`;
   - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `SPEECH_BRIEF`,
     `ARROW_OFF`. Their texts go to the HUD's brief box;
-  - doors: `CLOSE_DOOR` closes garage doors and barriers;
+  - doors: `DOOR_OFF` disables automatic operation for garage doors and barriers.
+    `CLOSE_DOOR` closes them;
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
 - **Commands it carries out in part:**
   - `ENABLE`: it waits when the declaration is a door or a watch trigger.
@@ -132,7 +133,7 @@ them.
   - `GENERAL_ONSCREEN`: it waits when the target is something that moves.
     It tests the original's view rectangle, built from gfa-sim's model of
     the camera.
-  - `DOOR_ON`, `DOOR_OFF` and `PARK`: they wait on the
+  - `DOOR_ON` and `PARK`: they wait on the
     gates and specific doors. `PARK`
     stands him outside the door at once, where the original has him get
     out and walk there.
@@ -174,7 +175,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 30 of them, 10935 of the 20130 lines (54.3%), and 13 more in part (3855 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 31 of them, 10989 of the 20130 lines (54.5%), and 12 more in part (3801 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 21 of them, 2987 of the 4568 lines (65.3%).
 
@@ -229,7 +230,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  85 | `CHECK_CAR`                |    59 |  22 |  31 |     4 |     1 |     0 |     1 | part    |
 |   8 | `DUMMYON`                  |    55 |   0 |   8 |     6 |    17 |     9 |    15 |         |
 | 109 | `LOCATE`                   |    55 |   0 |   0 |    21 |    18 |    15 |     1 |         |
-|  71 | `DOOR_OFF`                 |    54 |   2 |  12 |     6 |     4 |    15 |    15 | part    |
+|  71 | `DOOR_OFF`                 |    54 |   2 |  12 |     6 |     4 |    15 |    15 | yes     |
 | 138 | `KF_CANCEL_BRIEFING`       |    54 |   0 |   0 |    12 |    12 |    15 |    15 |         |
 |  79 | `KILL_PED`                 |    54 |  10 |  12 |     1 |     3 |    12 |    16 |         |
 |  23 | `PARK`                     |    51 |   7 |  18 |     6 |     6 |    12 |     2 | part    |
