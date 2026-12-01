@@ -427,8 +427,8 @@ mod tests {
         assert_eq!(r.odd_lines, vec![(1, 10, 4)]);
         assert_eq!(
             r.cmd_coverage(),
-            (1, 3, 1, 4),
-            "IS_GOAL_DEAD is implemented"
+            (2, 3, 3, 4),
+            "IS_GOAL_DEAD and BANK_ALARM_ON are implemented"
         );
         assert_eq!(r.cmd_partial(), (0, 0));
         assert_eq!(

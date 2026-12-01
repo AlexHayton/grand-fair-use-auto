@@ -74,6 +74,7 @@ struct Backend {
     horn: Option<LoopingVoice>,
     skid: Option<LoopingVoice>,
     wreck: Option<LoopingVoice>,
+    bank_alarm: Option<LoopingVoice>,
 }
 
 impl Backend {
@@ -119,6 +120,7 @@ impl Backend {
             horn: None,
             skid: None,
             wreck: None,
+            bank_alarm: None,
         })
     }
 
@@ -139,6 +141,7 @@ impl Backend {
             &mut self.horn,
             &mut self.skid,
             &mut self.wreck,
+            &mut self.bank_alarm,
         ] {
             if let Some(mut v) = slot.take() {
                 v.handle.stop(LOOP_STOP_TWEEN);
@@ -521,6 +524,11 @@ impl Audio {
         self.update_loop(LoopKind::Skid, sample, Some(rate_hz), gain, 0.0);
     }
 
+    /// Update the nearest audible bank bell.
+    pub fn set_bank_alarm(&mut self, sample: Option<u8>, gain: f32, pan: f32) {
+        self.update_loop(LoopKind::BankAlarm, sample, None, gain, pan);
+    }
+
     /// Update the continuous burning-wreck crackle.
     pub fn set_wreck_fire(&mut self, sample: Option<u8>, gain: f32, pan: f32) {
         self.update_loop(LoopKind::Wreck, sample, None, gain, pan);
@@ -546,6 +554,7 @@ impl Audio {
             LoopKind::Horn => &mut backend.horn,
             LoopKind::Skid => &mut backend.skid,
             LoopKind::Wreck => &mut backend.wreck,
+            LoopKind::BankAlarm => &mut backend.bank_alarm,
         };
         let Some(id) = sample.filter(|_| gain > 0.01) else {
             if let Some(mut v) = slot.take() {
@@ -664,6 +673,7 @@ enum LoopKind {
     Horn,
     Skid,
     Wreck,
+    BankAlarm,
 }
 
 /// Map GTA's `0..=7` volume setting to decibels.

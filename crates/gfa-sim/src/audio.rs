@@ -43,6 +43,7 @@ pub mod snd {
     pub const SKID: u8 = 0x41;
     pub const SIREN_YELP: u8 = 0x42;
     pub const SIREN: u8 = 0x43;
+    pub const BANK_ALARM: u8 = 0x46;
     pub const WRECK_FIRE: u8 = 0x4b;
     pub const FOOT_SHOUT_BASE: u8 = 0x4c;
     pub const RADIO_BASE: u8 = 0x7e;

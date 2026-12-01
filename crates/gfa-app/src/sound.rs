@@ -306,6 +306,29 @@ pub fn tick(
         None => audio.set_wreck_fire(None, 0.0, 0.0),
     }
 
+    // Bank bells carry 32 blocks. Positions in the mission VM use 64 pixels
+    // per block, while the listener uses 32 pixels per block in 16.16.
+    let listener = [lx >> 15, ly >> 15];
+    let bell = world
+        .mission
+        .iter()
+        .flat_map(|vm| vm.bank_alarms.iter().flatten())
+        .map(|&[x, y, _]| {
+            let dx = i64::from(x) - i64::from(listener[0]);
+            let dy = i64::from(y) - i64::from(listener[1]);
+            (dx.abs() + dy.abs(), dx)
+        })
+        .min_by_key(|&(distance, _)| distance);
+    if let Some((distance, dx)) = bell.filter(|&(distance, _)| distance < 2048) {
+        audio.set_bank_alarm(
+            Some(snd::BANK_ALARM),
+            1.0 - distance as f32 / 2048.0,
+            (dx as f32 / 512.0).clamp(-0.85, 0.85),
+        );
+    } else {
+        audio.set_bank_alarm(None, 0.0, 0.0);
+    }
+
     // 5. Clock-based CD-audio radio.
     audio.radio.advance(dt_secs);
     if let Some(src) = src {

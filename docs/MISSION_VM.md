@@ -219,6 +219,15 @@ data. Which commands pay is to be read case by case as each is ported.
   - 0xfee50 sets the target and starts the easing again from 0 (see _The
     arrow_).
   - It pays and moves on by p2.
+- **`BANK_ALARM_ON`** allocates the first free one of five sound sources at
+  p4's position plus 32 original pixels in x and y. A DOSBox-X probe at
+  0x143f44 showed two consecutive 13-byte records for two calls on the
+  same declaration. For Liberty City's dummy at (128,141,3), both held
+  (8224,9056,192) in 16.16 and an active byte of 1. With a full table,
+  the sixth call left the sources in place. The process took p2 in both
+  cases, and only the following command's reward appeared in the score. A subsequent `RESET`
+  cleared every active byte.
+  The audio layer loops level sample 0x46 at the nearest audible bell.
 - **`ARROWPED`** reads the pedestrian slot named by p1 and resets the
   arrow's easing. With a handle of -1 it leaves the previous marker in
   place. Both cases pay p5 and take p2. In DOSBox-X, an unspawned
@@ -982,7 +991,7 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
     with 18 seconds, and `210 ANSWER` rings phone 72 for him. If he picks
     it up, `211 CANCEL_BRIEFING` takes the pager down, `212 POWERUP_ON`
     puts out a kill frenzy crate, and `230 SPEECH_BRIEF` shows 1005. The
-    run then spawns pedestrian 252, parks car 253 and waits at `278 BANK_ALARM_ON`.
+    run then spawns pedestrian 252, parks car 253 and starts the bank bell at declaration 241. It then points the arrow at car 253 and waits for the player to steal it.
     If it rings out, `422 MESSAGE_BRIEF` shows 2501 and `475 RESET` puts the phones back for another go.
   - **The train.** At the station, 6120 waits for the player to board and
     saves the train in declaration 506. After mobile brief 1126 and the
@@ -992,7 +1001,7 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
     `mission_crates.txt`, `mission_phones.txt`, `mission_job1.txt`,
     `mission_job2.txt`, `mission_job2_missed.txt` and `mission_train.txt` check this.
 - **Next:** the second job's pedestrian boarding (`PED_BACK`) and its bank
-  (`BANK_ALARM_ON`, `BANK_ROBBERY`, `BANK_ALARM_OFF`), and its side processes (`IS_PED_ARRESTED`).
+  (`BANK_ROBBERY`, `BANK_ALARM_OFF`), and its side processes (`IS_PED_ARRESTED`).
 - **Still to read:**
   - the other trigger types;
   - the brief clean-ups (0x102260, 0x1029a0), kinds 0 and 2 of the brief

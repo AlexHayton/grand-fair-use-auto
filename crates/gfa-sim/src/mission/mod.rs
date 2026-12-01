@@ -355,6 +355,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::DoorOff,
     Op::Park,
     Op::ParkedOn,
+    Op::BankAlarmOn,
     Op::Steal,
     Op::Mphone,
     Op::Reset,

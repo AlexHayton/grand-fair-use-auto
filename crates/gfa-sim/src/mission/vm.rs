@@ -404,6 +404,9 @@ pub struct Vm {
     // Stored after the v2 checkpoint fields so older VM records still decode.
     #[serde(skip)]
     pub(crate) temporary_peds: Vec<u64>,
+    /// Five positional sound sources in original game pixels, in allocation order.
+    #[serde(skip)]
+    pub bank_alarms: [Option<[i32; 3]>; 5],
     /// The car the player is parking (`PARK`, 0x26d6cc), from the first
     /// frame he sits in one with the command running.
     park_car: Option<u64>,
@@ -452,6 +455,7 @@ impl Vm {
             phone_lock: false,
             phones: Vec::new(),
             cars: Vec::new(),
+            bank_alarms: [None; 5],
             temporary_peds: Vec::new(),
             park_car: None,
             clock: 0,
@@ -1259,6 +1263,7 @@ impl Vm {
     /// Release temporary mission cars to traffic, including a car the player
     /// has taken. Fleet serials remain stable for scheduled removal events.
     fn clean_up(&mut self, w: &mut dyn ScriptWorld) {
+        self.bank_alarms.fill(None);
         for serial in self.temporary_peds.drain(..) {
             w.ped_remove(serial);
         }
@@ -1698,6 +1703,15 @@ impl Vm {
                 self.decls[d].kind = Some(DeclKind::Car);
                 self.log.push(format!("mission: car {p1} parked"));
                 self.paid(slot, w)
+            }
+            Op::BankAlarmOn => {
+                if let Some([x, y, z]) = self.target_pixels(p4, w)
+                    && let Some(source) = self.bank_alarms.iter_mut().find(|s| s.is_none())
+                {
+                    *source = Some([x + 32, y + 32, z]);
+                    self.log.push(format!("mission: bank alarm at {p4}"));
+                }
+                self.success(slot)
             }
             Op::PedOn => {
                 let index = self.decl_index(p1);
@@ -2353,6 +2367,14 @@ impl Vm {
         for r in &self.kicks {
             for v in r {
                 h.i32(*v);
+            }
+        }
+        for (slot, source) in self.bank_alarms.iter().enumerate() {
+            if let Some(position) = source {
+                h.u8(slot as u8);
+                for &pixel in position {
+                    h.i32(pixel);
+                }
             }
         }
         for &serial in &self.temporary_peds {
@@ -3755,6 +3777,25 @@ mod tests {
         assert_eq!(on(&v), (1, "STEAL"));
         frames(&mut v, &mut w, 1);
         assert_eq!(on(&v), (3, "DONOWT"), "p3, unpaid");
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn bank_alarm_uses_p4_and_advances_without_pay_even_when_full() {
+        let mut v = vm("241 (128,141,3) DUMMY 0 0\n242 (35,61,4) DUMMY 0 0\n-1\n\
+             0 BANK_ALARM_ON 242 20 99 241 37\n10 DONOWT 0 0 0 0 0\n\
+             20 BANK_ALARM_ON 0 0 99 241 51\n21 BANK_ALARM_ON 0 0 99 242 73\n\
+             22 BANK_ALARM_ON 0 0 99 242 73\n23 BANK_ALARM_ON 0 0 99 242 73\n\
+             24 BANK_ALARM_ON 0 -1 99 241 37\n99 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (20, "BANK_ALARM_ON"));
+        assert_eq!(v.bank_alarms[0], Some([8224, 9056, 192]));
+        frames(&mut v, &mut w, 5);
+        let first = Some([8224, 9056, 192]);
+        let second = Some([2272, 3936, 256]);
+        assert_eq!(v.bank_alarms, [first, first, second, second, second]);
+        assert!(!v.procs[0].in_use);
         assert!(w.paid.is_empty());
     }
 

@@ -23,7 +23,9 @@
 # expect: mission: brief 1005 (speech)
 # expect: mission: pedestrian 252 spawned
 # expect: mission: car 253 parked
-# expect: 278 BANK_ALARM_ON waits
+# expect: mission: bank alarm at 241
+# expect: mission: arrow at car 253
+# reject: 278 BANK_ALARM_ON waits
 # reject: rang out
 # reject: P_BRIEF_TIMED waits
 # reject: 210 ANSWER waits

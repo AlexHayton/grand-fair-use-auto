@@ -357,6 +357,10 @@ macro_rules! checkpoint_fields {
                 if let Some(vm) = &self.mission {
                     bytes.extend_from_slice(b"PED1");
                     bincode::options().serialize_into(&mut bytes, &vm.temporary_peds)?;
+                    if vm.bank_alarms.iter().any(Option::is_some) {
+                        bytes.extend_from_slice(b"ALM1");
+                        bincode::options().serialize_into(&mut bytes, &vm.bank_alarms)?;
+                    }
                 }
                 Ok(bytes)
             }
@@ -370,6 +374,10 @@ macro_rules! checkpoint_fields {
                     if let Some(mut tail) = input.strip_prefix(b"PED1") {
                         vm.temporary_peds = codec.deserialize_from(&mut tail)?;
                         input = tail;
+                        if let Some(mut alarms) = input.strip_prefix(b"ALM1") {
+                            vm.bank_alarms = codec.deserialize_from(&mut alarms)?;
+                            input = alarms;
+                        }
                     } else if input.is_empty() {
                         // Older VMs loaded FUTUREPED with an empty handle.
                         for d in &mut vm.decls {

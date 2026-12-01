@@ -390,6 +390,28 @@ fn liberty_city_arrowped_tracks_the_ped_after_the_script_moves_on() {
 }
 
 #[test]
+fn bank_alarms_survive_a_checkpoint_until_mission_reset() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n241 (128,141,3) DUMMY 0 0\n-1\n\
+        0 BANK_ALARM_ON 0 0 -1 241 0\n1 RESET 0 -1 -1 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut w = world(&CmpBuilder::new(1), south(128, 141));
+    let mut vm = gfa_sim::mission::Vm::new(section);
+    vm.run_frame(&mut w);
+    w.mission = Some(Box::new(vm));
+    let saved = w.checkpoint().unwrap();
+    let mut restored = world(&CmpBuilder::new(1), south(128, 141));
+    restored.restore_checkpoint(&saved).unwrap();
+    assert_eq!(restored.hash(), w.hash());
+    let mut vm = restored.mission.take().unwrap();
+    assert_eq!(
+        vm.bank_alarms,
+        [Some([8224, 9056, 192]), None, None, None, None]
+    );
+    vm.run_frame(&mut restored);
+    assert_eq!(vm.bank_alarms, [None; 5]);
+}
+
+#[test]
 fn checkpoints_from_before_arrowped_restore_the_unspawned_slot() {
     let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n252 (6800,7790,256) FUTUREPED 0 512\n-1\n\
         0 ARROWPED 252 0 -1 0 37\n1 DONOWT 0 0 0 0 0\n-1\n";
