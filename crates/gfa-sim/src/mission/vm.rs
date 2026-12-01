@@ -1871,6 +1871,24 @@ impl Vm {
                 door.on = op == Op::DoorOn;
                 self.paid(slot, w)
             }
+            Op::OpenDoor => {
+                let Some(&decl) = self.decl_labels.get(&p1) else {
+                    return Step::Wait("OPEN_DOOR names no declaration");
+                };
+                let handle = self.decls[decl].handle;
+                if handle == -1 {
+                    return self.failure(slot);
+                }
+                let k = handle as usize;
+                if k >= MAX_DOORS {
+                    return Step::Wait("OPEN_DOOR handle outside the door table");
+                }
+                // DOS also pays for an unused slot in its fixed door table.
+                if k < self.doors.len() {
+                    self.door_open(k, w);
+                }
+                self.paid(slot, w)
+            }
             // 0xa2aa4: p1's door starts to shut, whatever it was doing
             // (0xe8580); then pay and take p2. With no door (a handle of
             // -1) it takes p3.
@@ -3944,6 +3962,68 @@ mod tests {
         assert_eq!(w.doors.last().map(String::as_str), Some("wall true"));
         frames(&mut v, &mut w, 15 * 7);
         assert_eq!((v.doors[0].state, v.doors[0].frame), (DoorState::Shut, 0));
+    }
+
+    #[test]
+    fn liberty_city_opens_door_267_and_starts_survive_while_it_moves() {
+        let mut v = vm("267 (40,76,3) DOOR 0 11 7\n-1\n\
+            2548 DOOR_ON 267 0 0 0 0\n2549 OPEN_DOOR 267 0 0 0 0\n\
+            2550 SURVIVE 0 0 0 5 0\n2551 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert!(v.doors[0].on);
+        assert!(w.doors.is_empty());
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.doors, ["field", "wall false"]);
+        assert_eq!(on(&v), (2550, "SURVIVE"));
+        frames(&mut v, &mut w, 6);
+        assert_eq!(on(&v), (2551, "DONOWT"));
+        assert_eq!(v.doors[0].state, DoorState::Opening);
+    }
+
+    #[test]
+    fn open_door_restarts_from_every_state_and_leaves_automatic_operation_off() {
+        for state in [
+            DoorState::Shut,
+            DoorState::Opening,
+            DoorState::Open,
+            DoorState::Closing,
+        ] {
+            let mut v = vm("1 (40,76,3) DOOR 0 11 7\n2 (10,10,3) BARRIER 2 4 0\n\
+                3 (0,0,0) COUNTER 1 0\n-1\n0 OPEN_DOOR 3 2 -1 0 30\n\
+                1 END 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n");
+            let mut w = Fake::default();
+            v.doors[1].state = state;
+            v.doors[1].frame = 2;
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (2, "DONOWT"));
+            assert_eq!(w.paid, [30]);
+            assert_eq!(w.doors, ["field", "wall false"]);
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            assert!(!v.doors[1].on);
+            assert_eq!(
+                (v.doors[1].state, v.doors[1].frame),
+                (DoorState::Opening, 0)
+            );
+            frames(&mut v, &mut w, 3 * usize::from(DOOR_FRAME_DELAY));
+            assert_eq!((v.doors[1].state, v.doors[1].frame), (DoorState::Open, 3));
+            assert_eq!(w.paid, [30]);
+        }
+    }
+
+    #[test]
+    fn open_door_branches_on_the_handle_and_stops_at_an_absent_label() {
+        let mut v = vm("267 (40,76,3) DOOR 0 11 7\n1 (0,0,0) COUNTER -1 0\n\
+            2 (0,0,0) COUNTER 18 0\n-1\n0 OPEN_DOOR 1 -1 2 0 10\n\
+            2 OPEN_DOOR 2 3 -1 0 20\n3 OPEN_DOOR 999 -1 -1 0 40\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "OPEN_DOOR"));
+        assert!(w.paid.is_empty());
+        frames(&mut v, &mut w, 3);
+        assert_eq!(on(&v), (3, "OPEN_DOOR"));
+        assert_eq!(w.paid, [20]);
+        assert!(w.doors.is_empty());
     }
 
     #[test]

@@ -228,6 +228,16 @@ data. Which commands pay is to be read case by case as each is ported.
     the declared paint colour when supplied.
   - Following AmiGTA1, `DOOR_ON` advances past the two `DUMMY` declarations
     used in Liberty City section [2], leaving nearby barriers alone.
+- **`OPEN_DOOR`** (DOSBox-X probe): p1's declaration holds a door index.
+  Opening starts from the first frame even if the door is already opening,
+  open, or closing. The command pays p5 and takes p2 in the same frame.
+  It works with automatic operation on or off and leaves that setting alone.
+  - A probe with one door and a `COUNTER` of 0 opened that door. A counter
+    of 18 selected an unused slot and still took p2 and paid. A handle of
+    -1 took p3 without pay.
+  - An absent declaration label ended the DOS run with a DOS/4GW error.
+    The VM logs the command and waits there. It also waits on handles outside
+    the 64-slot table other than -1.
 - **`CLOSE_DOOR`** (0xa2aa4): p1's door starts to shut, whatever it was
   doing (0xe8580); then it pays and takes p2. With a handle of -1 it takes
   p3. The VM loads the gate animation fields as in AmiGTA1. Specific

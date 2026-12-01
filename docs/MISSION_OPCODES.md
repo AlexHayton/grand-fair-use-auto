@@ -130,7 +130,7 @@ them.
     leaves the current marker alone when its target has no car;
   - doors: `DOOR_ON` enables automatic operation for garage doors and barriers,
     including their vehicle checks. `DOOR_OFF` disables it.
-    `CLOSE_DOOR` closes them;
+    `OPEN_DOOR` starts opening them immediately, and `CLOSE_DOOR` closes them.
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
     `PARK` accepts a delivery at a garage door or barrier, places the player
     outside, closes the door, and pays the reward.
@@ -177,7 +177,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 44 of them, 15208 of the 20130 lines (75.5%), and 0 more in part (0 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 45 of them, 15229 of the 20130 lines (75.6%), and 0 more in part (0 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 22 of them, 3061 of the 4568 lines (67.0%).
 
@@ -263,7 +263,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 137 | `KF_BRIEF_TIMED`           |    22 |   0 |   0 |     6 |     6 |     5 |     5 |         |
 |  46 | `EXPLODE_CAR`              |    21 |   0 |   2 |     9 |     4 |     0 |     6 |         |
 |  43 | `KILL_OBJ`                 |    21 |   1 |   4 |    10 |     2 |     4 |     0 |         |
-|  73 | `OPEN_DOOR`                |    21 |   0 |   6 |     8 |     7 |     0 |     0 |         |
+|  73 | `OPEN_DOOR`                |    21 |   0 |   6 |     8 |     7 |     0 |     0 | yes     |
 | 124 | `SET_PED_SPEED`            |    20 |   2 |   2 |     5 |     1 |     2 |     8 |         |
 | 118 | `PED_POLICE`               |    19 |   0 |   0 |     6 |    10 |     3 |     0 |         |
 |  40 | `PED_BACK`                 |    18 |   4 |   4 |     2 |     0 |     4 |     4 |         |

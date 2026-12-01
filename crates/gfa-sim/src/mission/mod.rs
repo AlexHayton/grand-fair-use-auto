@@ -348,6 +348,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::MessageBrief,
     Op::CancelBriefing,
     Op::Answer,
+    Op::OpenDoor,
     Op::CloseDoor,
     Op::DoorOn,
     Op::DoorOff,
