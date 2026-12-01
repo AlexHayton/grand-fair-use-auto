@@ -1,5 +1,8 @@
 //! DOS front-end art drawn in the original 640 × 480 coordinate space.
-use egui::{Align, Color32, ColorImage, Rect, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2};
+use egui::{
+    Align, Color32, ColorImage, CornerRadius, Rect, Stroke, StrokeKind, TextureHandle,
+    TextureOptions, Ui, Vec2, pos2, vec2,
+};
 use gfa_assets::AssetSource;
 use gfa_formats::{fon::Font, screen};
 use std::collections::HashMap;
@@ -9,12 +12,17 @@ pub struct Art {
     fonts: HashMap<String, Font>,
     reflections: HashMap<String, TextureHandle>,
     textures: HashMap<String, Option<TextureHandle>>,
+    last_hovered: Option<egui::Id>,
+    pending_hover_tick: bool,
 }
 
 impl Art {
     #[cfg(test)]
     pub fn all_loaded(&self) -> bool {
         self.textures.values().all(Option::is_some) && self.fonts.len() == 7
+    }
+    pub fn take_hover_tick(&mut self) -> bool {
+        std::mem::take(&mut self.pending_hover_tick)
     }
     pub fn load(src: &dyn AssetSource) -> Self {
         let palette = src
@@ -36,6 +44,8 @@ impl Art {
             fonts,
             reflections: HashMap::new(),
             textures: HashMap::new(),
+            last_hovered: None,
+            pending_hover_tick: false,
         }
     }
 }
@@ -46,6 +56,17 @@ pub struct Canvas<'a> {
     src: &'a dyn AssetSource,
     scale: f32,
     origin: egui::Pos2,
+    hovered_this_frame: Option<egui::Id>,
+    hover_ticked: bool,
+}
+
+impl Drop for Canvas<'_> {
+    fn drop(&mut self) {
+        self.art.last_hovered = self.hovered_this_frame;
+        if self.hover_ticked {
+            self.art.pending_hover_tick = true;
+        }
+    }
 }
 
 impl<'a> Canvas<'a> {
@@ -70,6 +91,8 @@ impl<'a> Canvas<'a> {
             src,
             scale,
             origin: area.center() - vec2(320., 240.) * scale,
+            hovered_this_frame: None,
+            hover_ticked: false,
         }
     }
     pub fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
@@ -162,7 +185,7 @@ impl<'a> Canvas<'a> {
         });
         t.as_ref().map(|t| (t.id(), t.size()))
     }
-    pub fn text(&mut self, font: &str, text: &str, x: f32, y: f32, align: Align) -> Rect {
+    fn prepare_text(&mut self, font: &str, text: &str) -> Option<(egui::TextureId, Vec2)> {
         let key = format!("{font}/{text}");
         let texture = self.art.textures.entry(key.clone()).or_insert_with(|| {
             let f = self.art.fonts.get(font)?;
@@ -201,7 +224,10 @@ impl<'a> Canvas<'a> {
                     .load_texture(key, img, TextureOptions::NEAREST),
             )
         });
-        if let Some((id, Vec2 { x: w, y: h })) = texture.as_ref().map(|t| (t.id(), t.size_vec2())) {
+        texture.as_ref().map(|t| (t.id(), t.size_vec2()))
+    }
+    pub fn text(&mut self, font: &str, text: &str, x: f32, y: f32, align: Align) -> Rect {
+        if let Some((id, Vec2 { x: w, y: h })) = self.prepare_text(font, text) {
             let rect = self.rect(x - w * align.to_factor(), y, w, h);
             self.paint(id, rect);
             rect
@@ -228,14 +254,97 @@ impl<'a> Canvas<'a> {
         y: f32,
         align: Align,
     ) -> egui::Response {
-        let rect = self.text(font, text, x, y, align);
-        self.ui
-            .interact(
-                rect,
-                self.ui.scope_id().with((font, text, x as i32, y as i32)),
-                egui::Sense::click(),
-            )
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
+        let prepared = self.prepare_text(font, text);
+        let (rect, fallback_galley) = if let Some((_, Vec2 { x: w, y: h })) = prepared {
+            (self.rect(x - w * align.to_factor(), y, w, h), None)
+        } else {
+            let size = match font {
+                "MHEAD" => 32.,
+                "MMISS" => 12.,
+                _ => 21.,
+            };
+            let galley = self.ui.painter().layout_no_wrap(
+                text.to_owned(),
+                egui::FontId::proportional(size * self.scale),
+                Color32::GOLD,
+            );
+            let anchor = self.rect(x, y, 0., 0.).min;
+            let min = pos2(anchor.x - galley.size().x * align.to_factor(), anchor.y);
+            (Rect::from_min_size(min, galley.size()), Some(galley))
+        };
+        let hit_rect = rect.expand2(vec2(8.0, 3.0) * self.scale);
+        let id = self
+            .ui
+            .scope_id()
+            .with((font, align as u8, x as i32, y as i32));
+        let resp = self
+            .ui
+            .interact(hit_rect, id, egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let hovered = resp.hovered();
+        if hovered {
+            self.hovered_this_frame = Some(id);
+            let pointer_moved = self.ui.input(|i| i.pointer.delta().length_sq() > 0.0);
+            if self.art.last_hovered != Some(id) && pointer_moved {
+                self.hover_ticked = true;
+            }
+            let painter = self.ui.painter();
+            let gold = Color32::from_rgb(255, 214, 96);
+            // Soft outer gold halo.
+            painter.rect_filled(
+                hit_rect.expand(2.5 * self.scale),
+                CornerRadius::same(5),
+                Color32::from_rgba_unmultiplied(242, 193, 78, 42),
+            );
+            // Dark-tinted plate with crisp gold border.
+            painter.rect(
+                hit_rect,
+                CornerRadius::same(4),
+                Color32::from_rgba_unmultiplied(26, 20, 8, 185),
+                Stroke::new((1.8 * self.scale).max(1.5), gold),
+                StrokeKind::Inside,
+            );
+            // Bright left accent bar + subtle top sheen.
+            let bar_w = (3.5 * self.scale).max(2.5);
+            let left_bar =
+                Rect::from_min_max(hit_rect.min, pos2(hit_rect.min.x + bar_w, hit_rect.max.y));
+            painter.rect_filled(
+                left_bar,
+                CornerRadius::same(2),
+                Color32::from_rgb(255, 232, 138),
+            );
+            painter.line_segment(
+                [
+                    pos2(hit_rect.min.x + bar_w, hit_rect.min.y + 1.5),
+                    pos2(hit_rect.max.x - 2.0, hit_rect.min.y + 1.5),
+                ],
+                Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 246, 204, 110)),
+            );
+        }
+        let draw_rect = if hovered {
+            rect.translate(vec2(0.0, -self.scale))
+        } else {
+            rect
+        };
+        if let Some((tex_id, _)) = prepared {
+            if hovered {
+                self.ui.painter().image(
+                    tex_id,
+                    draw_rect.translate(vec2(1.5, 2.0) * self.scale),
+                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                    Color32::from_black_alpha(165),
+                );
+            }
+            self.paint(tex_id, draw_rect);
+        } else if let Some(galley) = fallback_galley {
+            let color = if hovered {
+                Color32::from_rgb(255, 248, 210)
+            } else {
+                Color32::GOLD
+            };
+            self.ui.painter().galley(draw_rect.min, galley, color);
+        }
+        resp
     }
     pub fn icon(&mut self, font: &str, frame: usize, x: f32, y: f32) {
         let count = self.art.fonts.get(font).map_or(0, |f| f.glyphs.len());
@@ -320,5 +429,40 @@ mod tests {
             assert_eq!(mesh.calc_bounds(), area);
             assert_eq!(mesh.vertices[0].uv, uv_min);
         }
+    }
+
+    #[test]
+    fn hover_ticks_once_per_entered_action() {
+        let src = gfa_assets::MemSource::new();
+        let mut art = Art::load(&src);
+        let ctx = egui::Context::default();
+        let area = Rect::from_min_size(egui::Pos2::ZERO, vec2(640., 480.));
+
+        let mut step = |pointer: Option<egui::Pos2>| -> bool {
+            let events = pointer
+                .map(|p| vec![egui::Event::PointerMoved(p)])
+                .unwrap_or_default();
+            let input = egui::RawInput {
+                screen_rect: Some(area),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let mut c = Canvas::new(ui, &mut art, &src);
+                c.action("MHEAD", "Play", 196., 216., Align::Min);
+                c.action("MHEAD", "Options", 196., 256., Align::Min);
+            });
+            output.textures_delta.clear();
+            art.take_hover_tick()
+        };
+
+        // Prime pointer away from menu items.
+        assert!(!step(Some(pos2(10., 10.))));
+        // Moving onto "Play" triggers one tick.
+        assert!(step(Some(pos2(210., 228.))));
+        // Staying on "Play" does not re-trigger.
+        assert!(!step(Some(pos2(212., 228.))));
+        // Moving onto "Options" triggers a new tick.
+        assert!(step(Some(pos2(210., 268.))));
     }
 }

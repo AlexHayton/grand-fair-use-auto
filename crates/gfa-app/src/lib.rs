@@ -216,6 +216,7 @@ impl App {
                 return;
             }
         };
+        window.set_cursor_visible(false);
         let size = window.inner_size();
         let init = Gpu::new(Gpu::instance(), window.clone(), size.width, size.height);
         self.window = Some(window);
@@ -871,6 +872,7 @@ impl App {
                     mesh: scene.as_ref().map(|s| s.city.mesh_stats),
                     inspect,
                     reticle,
+                    cursor: self.controls.cursor.map(|p| p.to_array()),
                     gamepad_nav: gp_nav,
                 };
                 let pause_draw = match (pause_art.as_mut(), source, game, scene.as_ref()) {
@@ -1261,6 +1263,9 @@ impl ApplicationHandler<UserEvent> for App {
             } | WindowEvent::Touch(_)
         ) {
             self.audio.unlock();
+        }
+        if matches!(event, WindowEvent::CursorLeft { .. }) {
+            self.controls.cursor = None;
         }
         let setup = self.needs_setup();
         #[cfg(not(target_arch = "wasm32"))]

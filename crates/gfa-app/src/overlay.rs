@@ -46,6 +46,8 @@ pub struct OverlayInfo<'a> {
     pub mesh: Option<gfa_render::city_mesh::MeshStats>,
     pub inspect: Option<String>,
     pub reticle: Option<crate::controls::Reticle>,
+    /// Last mouse cursor position in physical window pixels (fallback when opening a menu via keyboard).
+    pub cursor: Option<[f32; 2]>,
     pub gamepad_nav: crate::gamepad::GamepadNav,
 }
 
@@ -154,8 +156,12 @@ impl Overlay {
         let mut debug_view = self.debug_view;
         let mut hud_filter = self.hud_filter;
         let show_debug = self.visible;
-        let output = self.ctx.run_ui(input, |ui| {
-            if draw_reticle && let Some(reticle) = info.reticle {
+        let show_ui_cursor = info.needs_setup || menu.is_some() || pause_open || show_debug;
+        let mut output = self.ctx.run_ui(input, |ui| {
+            if draw_reticle
+                && !show_debug
+                && let Some(reticle) = info.reticle
+            {
                 draw_aim_reticle(ui.ctx(), reticle);
             }
             if info.show_notice {
@@ -193,38 +199,52 @@ impl Overlay {
                             ui.label(info.status);
                         }
                     });
-                return;
-            }
-            if let Some(menu) = menu.as_deref_mut() {
+            } else if let Some(menu) = menu.as_deref_mut() {
                 actions.launch = menu.draw(ui, info.status);
-                return;
+            } else {
+                if let Some(p) = pause.as_mut()
+                    && p.pause.open
+                {
+                    actions.pause = p.pause.draw(
+                        ui,
+                        p.art,
+                        p.source,
+                        p.world,
+                        p.style,
+                        p.level_name,
+                        p.bindings,
+                        p.can_return_to_title,
+                    );
+                }
+                if show_debug {
+                    let ctx = ui.ctx().clone();
+                    egui::Window::new("debug")
+                        .default_pos([12.0, 12.0])
+                        .resizable(false)
+                        .show(&ctx, |ui| {
+                            panel(ui, info, &mut debug_view, &mut hud_filter, &mut actions)
+                        });
+                }
             }
-            if let Some(p) = pause.as_mut()
-                && p.pause.open
-            {
-                actions.pause = p.pause.draw(
-                    ui,
-                    p.art,
-                    p.source,
-                    p.world,
-                    p.style,
-                    p.level_name,
-                    p.bindings,
-                    p.can_return_to_title,
-                );
-            }
-            if show_debug {
-                let ctx = ui.ctx().clone();
-                egui::Window::new("debug")
-                    .default_pos([12.0, 12.0])
-                    .resizable(false)
-                    .show(&ctx, |ui| {
-                        panel(ui, info, &mut debug_view, &mut hud_filter, &mut actions)
-                    });
+            if show_ui_cursor {
+                let (hover_pos, primary_down) = ui
+                    .ctx()
+                    .input(|i| (i.pointer.hover_pos(), i.pointer.primary_down()));
+                let cursor_pos = hover_pos.or_else(|| {
+                    info.cursor.map(|p| {
+                        let ppp = ui.ctx().pixels_per_point().max(1.0);
+                        egui::pos2(p[0] / ppp, p[1] / ppp)
+                    })
+                });
+                if let Some(pos) = cursor_pos {
+                    draw_custom_cursor(ui.ctx(), pos, primary_down);
+                }
             }
         });
         self.debug_view = debug_view;
         self.hud_filter = hud_filter;
+        // Keep the OS cursor hidden over our window; we render our own cursor / aim reticle.
+        output.platform_output.cursor_icon = egui::CursorIcon::None;
         self.state
             .handle_platform_output(window, output.platform_output);
 
@@ -333,6 +353,71 @@ fn draw_aim_reticle(ctx: &egui::Context, reticle: crate::controls::Reticle) {
     }
     painter.circle_filled(center, 2.2, egui::Color32::from_black_alpha(180));
     painter.circle_filled(center, 1.4, color);
+}
+
+/// Custom GTA-styled pointer cursor drawn on top of menus, pause screens, maps, and debug UI.
+fn draw_custom_cursor(ctx: &egui::Context, pos: egui::Pos2, primary_down: bool) {
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Debug,
+        egui::Id::unique("custom-cursor"),
+    ));
+    let scale = if primary_down { 0.92 } else { 1.0 };
+    let fill = if primary_down {
+        egui::Color32::from_rgb(255, 168, 66)
+    } else {
+        egui::Color32::from_rgb(242, 193, 78)
+    };
+    let pt = |dx: f32, dy: f32| pos + egui::vec2(dx, dy) * scale;
+    let p0 = pt(0.0, 0.0);
+    let p1 = pt(13.0, 11.5);
+    let p2 = pt(7.2, 12.2);
+    let p3 = pt(10.2, 18.8);
+    let p4 = pt(7.4, 20.0);
+    let p5 = pt(4.4, 13.4);
+    let p6 = pt(0.0, 16.8);
+
+    // Subtle drop shadow for contrast over bright menu/map pixels.
+    let shadow_off = egui::vec2(1.5, 2.0);
+    let shadow_color = egui::Color32::from_black_alpha(130);
+    let shadow_parts = [
+        vec![p0 + shadow_off, p1 + shadow_off, p2 + shadow_off],
+        vec![p0 + shadow_off, p5 + shadow_off, p6 + shadow_off],
+        vec![
+            p0 + shadow_off,
+            p2 + shadow_off,
+            p3 + shadow_off,
+            p4 + shadow_off,
+            p5 + shadow_off,
+        ],
+    ];
+    for pts in shadow_parts {
+        painter.add(egui::Shape::convex_polygon(
+            pts,
+            shadow_color,
+            egui::Stroke::NONE,
+        ));
+    }
+
+    // Main arrow body composed of 3 strictly convex polygons.
+    let body_parts = [vec![p0, p1, p2], vec![p0, p5, p6], vec![p0, p2, p3, p4, p5]];
+    for pts in body_parts {
+        painter.add(egui::Shape::convex_polygon(pts, fill, egui::Stroke::NONE));
+    }
+
+    // Crisp black outline around the entire arrow.
+    painter.add(egui::Shape::closed_line(
+        vec![p0, p1, p2, p3, p4, p5, p6],
+        egui::Stroke::new(1.8, egui::Color32::BLACK),
+    ));
+
+    // Subtle warm highlight along the inner spine.
+    painter.line_segment(
+        [pt(2.4, 3.6), pt(5.5, 10.6)],
+        egui::Stroke::new(
+            1.2,
+            egui::Color32::from_rgba_unmultiplied(255, 248, 214, 190),
+        ),
+    );
 }
 
 fn panel(

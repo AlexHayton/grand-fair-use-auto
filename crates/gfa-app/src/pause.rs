@@ -213,6 +213,34 @@ impl PauseMenu {
         bindings: &mut Bindings,
         can_return_to_title: bool,
     ) -> PauseAction {
+        let action = self.draw_inner(
+            ui,
+            art,
+            src,
+            world,
+            style,
+            level_name,
+            bindings,
+            can_return_to_title,
+        );
+        if art.take_hover_tick() {
+            self.sounds.push(MenuSfx::NavDown);
+        }
+        action
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_inner(
+        &mut self,
+        ui: &mut Ui,
+        art: &mut Art,
+        src: &dyn AssetSource,
+        world: &World,
+        style: &Style,
+        level_name: &str,
+        bindings: &mut Bindings,
+        can_return_to_title: bool,
+    ) -> PauseAction {
         if !self.open {
             return PauseAction::None;
         }
@@ -289,11 +317,12 @@ impl PauseMenu {
                     None => "Load checkpoint",
                 };
                 c.text("MHEAD", title, 320., 108., Align::Center);
-                let (dy, enter) = ui.input(|i| {
+                let (dy, enter, pointer_moved) = ui.input(|i| {
                     (
                         i32::from(i.key_pressed(Key::ArrowDown))
                             - i32::from(i.key_pressed(Key::ArrowUp)),
                         i.key_pressed(Key::Enter),
+                        i.pointer.delta().length_sq() > 0.0,
                     )
                 });
                 let count = if confirm.is_some() { 2 } else { 3 };
@@ -312,7 +341,11 @@ impl PauseMenu {
                         )
                     };
                     let y = 190. + 70. * i as f32;
-                    let clicked = c.action("MTEXT", label, 180., y, Align::Min).clicked();
+                    let resp = c.action("MTEXT", label, 180., y, Align::Min);
+                    if resp.hovered() && pointer_moved {
+                        self.row = i;
+                    }
+                    let clicked = resp.clicked();
                     if confirm.is_none() && i < 2 {
                         let desc = meta.map_or_else(
                             || "Empty".into(),

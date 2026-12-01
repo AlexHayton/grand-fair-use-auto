@@ -180,10 +180,18 @@ impl Menu {
     }
 
     pub fn draw(&mut self, ui: &mut egui::Ui, status: &str) -> Option<u32> {
+        let launch = self.draw_inner(ui, status);
+        if self.art.take_hover_tick() {
+            self.sounds.push(MenuSfx::NavDown);
+        }
+        launch
+    }
+
+    fn draw_inner(&mut self, ui: &mut egui::Ui, status: &str) -> Option<u32> {
         use Align::{Center, Max, Min};
         let name = self.name();
         let mut c = Canvas::new(ui, &mut self.art, self.source.as_ref());
-        let (frame, enter, esc, dx, dy) = ui.input(|i| {
+        let (frame, enter, esc, dx, dy, pointer_moved) = ui.input(|i| {
             (
                 (i.time * 9.1) as usize,
                 i.key_pressed(Key::Enter),
@@ -191,6 +199,7 @@ impl Menu {
                 i32::from(i.key_pressed(Key::ArrowRight))
                     - i32::from(i.key_pressed(Key::ArrowLeft)),
                 i32::from(i.key_pressed(Key::ArrowDown)) - i32::from(i.key_pressed(Key::ArrowUp)),
+                i.pointer.delta().length_sq() > 0.0,
             )
         });
         c.background(
@@ -208,6 +217,9 @@ impl Menu {
                 let mut choose = enter;
                 for (row, label) in ["Play", "Options"].iter().enumerate() {
                     let r = c.action("MHEAD", label, 196., 216. + 40. * row as f32, Min);
+                    if r.hovered() && pointer_moved {
+                        self.title_row = row;
+                    }
                     if r.clicked() {
                         self.title_row = row;
                         choose = true;
@@ -263,9 +275,11 @@ impl Menu {
                 ];
                 let mut adjust = dx;
                 for (row, label) in labels.iter().enumerate() {
-                    if c.action("MTEXT", label, 196., 214. + row as f32 * 26., Min)
-                        .clicked()
-                    {
+                    let r = c.action("MTEXT", label, 196., 214. + row as f32 * 26., Min);
+                    if r.hovered() && pointer_moved {
+                        self.option_row = row;
+                    }
+                    if r.clicked() {
                         self.option_row = row;
                         adjust = 1;
                     }
@@ -378,9 +392,11 @@ impl Menu {
                 self.reset_row = cycle(self.reset_row, dy, 2);
                 let mut confirm = enter;
                 for (row, label) in ["Cancel", "Reset"].iter().enumerate() {
-                    if c.action("MHEAD", label, 196., 216. + row as f32 * 40., Min)
-                        .clicked()
-                    {
+                    let r = c.action("MHEAD", label, 196., 216. + row as f32 * 40., Min);
+                    if r.hovered() && pointer_moved {
+                        self.reset_row = row;
+                    }
+                    if r.clicked() {
                         self.reset_row = row;
                         confirm = true;
                     }
@@ -542,7 +558,11 @@ impl Menu {
                     } else {
                         None
                     };
-                    let click = c.action("MTEXT", label, 180., y, Min).clicked();
+                    let resp = c.action("MTEXT", label, 180., y, Min);
+                    if resp.hovered() && pointer_moved {
+                        self.option_row = i;
+                    }
+                    let click = resp.clicked();
                     if (chooser && i < 2) || (!chooser && i == 0) {
                         let detail = meta.map_or_else(
                             || "Empty".into(),
