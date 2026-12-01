@@ -412,6 +412,42 @@ fn bank_alarms_survive_a_checkpoint_until_mission_reset() {
 }
 
 #[test]
+fn legacy_checkpoint_restores_the_latest_alarm_slot_for_a_bank() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n241 (128,141,3) DUMMY 0 0\n\
+        242 (35,61,4) DUMMY 0 0\n-1\n0 BANK_ALARM_ON 0 0 0 241 0\n\
+        1 BANK_ALARM_ON 0 0 0 242 0\n2 BANK_ALARM_ON 0 0 0 241 0\n\
+        365 BANK_ALARM_OFF 241 0 0 0 0\n370 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut vm = gfa_sim::mission::Vm::new(section);
+    let mut w = world(&CmpBuilder::new(1), south(128, 141));
+    for _ in 0..3 {
+        vm.run_frame(&mut w);
+    }
+    // Old checkpoints stored the alarm positions and left both DUMMY fields at zero.
+    for d in &mut vm.decls {
+        d.second = 0;
+    }
+    w.mission = Some(Box::new(vm));
+    let mut saved = w.checkpoint().unwrap();
+    let tag = saved.windows(4).rposition(|s| s == b"PED2").unwrap();
+    saved[tag..tag + 4].copy_from_slice(b"PED1");
+    let mut restored = world(&CmpBuilder::new(1), south(128, 141));
+    restored.restore_checkpoint(&saved).unwrap();
+    let mut vm = restored.mission.take().unwrap();
+    vm.run_frame(&mut restored);
+    assert_eq!(
+        vm.bank_alarms,
+        [
+            Some([8224, 9056, 192]),
+            Some([2272, 3936, 256]),
+            None,
+            None,
+            None
+        ]
+    );
+}
+
+#[test]
 fn checkpoints_from_before_arrowped_restore_the_unspawned_slot() {
     let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n252 (6800,7790,256) FUTUREPED 0 512\n-1\n\
         0 ARROWPED 252 0 -1 0 37\n1 DONOWT 0 0 0 0 0\n-1\n";
@@ -422,7 +458,7 @@ fn checkpoints_from_before_arrowped_restore_the_unspawned_slot() {
     let mut w = world(&CmpBuilder::new(1), south(106, 122));
     w.mission = Some(Box::new(vm));
     let saved = w.checkpoint().unwrap();
-    let legacy = saved.strip_suffix(b"PED1\0").unwrap();
+    let legacy = saved.strip_suffix(b"PED2\0").unwrap();
     let mut w = world(&CmpBuilder::new(1), south(106, 122));
     w.restore_checkpoint(legacy).unwrap();
     let mut vm = w.mission.take().unwrap();

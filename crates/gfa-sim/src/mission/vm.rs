@@ -543,6 +543,7 @@ impl Vm {
                 decl.handle = a;
                 decl.second = a;
             }
+            Some(DeclKind::Dummy) => decl.second = -1,
             // 0x79bb9: a door record, shut and off, its index in +4.
             Some(DeclKind::Door) => decl.handle = self.make_door(index, &decl),
             _ if decl.is_gate() => decl.handle = self.make_door(index, &decl),
@@ -892,6 +893,34 @@ impl Vm {
             _ => None,
         };
         Some(live.map_or([x, y, z], |(cx, cy)| [cx >> 16, cy >> 16, z]))
+    }
+
+    /// Older checkpoints saved alarm positions but did not store the slot on
+    /// the declaration. Before OFF was implemented, allocation was sequential.
+    pub(crate) fn restore_legacy_alarm_slots(&mut self) {
+        for d in &mut self.decls {
+            if d.kind == Some(DeclKind::Dummy) {
+                d.second = -1;
+            }
+        }
+        if self.bank_alarms.iter().all(Option::is_none) {
+            return;
+        }
+        for cmd in &self.cmds {
+            if cmd.op == Some(Op::BankAlarmOn) {
+                let index = self.decl_index(cmd.p[3]);
+                if let Some(d) = self.decls.get_mut(index) {
+                    let [x, y, z] = original_pixels(d);
+                    if let Some(i) = self
+                        .bank_alarms
+                        .iter()
+                        .rposition(|s| *s == Some([x + 32, y + 32, z]))
+                    {
+                        d.second = i as i32;
+                    }
+                }
+            }
+        }
     }
 
     /// The crate declaration used by POWERUP_OFF and IS_POWERUP_DONE.
@@ -1705,13 +1734,24 @@ impl Vm {
                 self.paid(slot, w)
             }
             Op::BankAlarmOn => {
-                if let Some([x, y, z]) = self.target_pixels(p4, w)
-                    && let Some(source) = self.bank_alarms.iter_mut().find(|s| s.is_none())
-                {
-                    *source = Some([x + 32, y + 32, z]);
-                    self.log.push(format!("mission: bank alarm at {p4}"));
+                if let Some([x, y, z]) = self.target_pixels(p4, w) {
+                    let d = self.decl_index(p4);
+                    let free = self.bank_alarms.iter().position(Option::is_none);
+                    self.decls[d].second = free.map_or(-1, |i| i as i32);
+                    if let Some(i) = free {
+                        self.bank_alarms[i] = Some([x + 32, y + 32, z]);
+                        self.log.push(format!("mission: bank alarm at {p4}"));
+                    }
                 }
                 self.success(slot)
+            }
+            Op::BankAlarmOff => {
+                if let Some(d) = self.decls.get(self.decl_index(p1))
+                    && let Some(source) = self.bank_alarms.get_mut(d.second as usize)
+                {
+                    *source = None;
+                }
+                self.paid(slot, w)
             }
             Op::PedOn => {
                 let index = self.decl_index(p1);
@@ -2358,6 +2398,7 @@ impl Vm {
         }
         for d in &self.decls {
             h.i32(d.handle);
+            h.i32(d.second);
         }
         for c in &self.cmds {
             for v in c.p {
@@ -3795,8 +3836,35 @@ mod tests {
         let first = Some([8224, 9056, 192]);
         let second = Some([2272, 3936, 256]);
         assert_eq!(v.bank_alarms, [first, first, second, second, second]);
+        assert_eq!(v.decls[v.decl_index(241)].second, -1);
         assert!(!v.procs[0].in_use);
         assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn bank_alarm_off_uses_the_remembered_slot_and_pays_even_when_silent() {
+        let mut v = vm("241 (128,141,3) DUMMY 0 0\n242 (35,61,4) DUMMY 0 0\n\
+            243 (128,141,3) DUMMY 0 0\n-1\n0 BANK_ALARM_ON 0 0 0 241 0\n\
+            1 BANK_ALARM_ON 0 0 0 242 0\n2 BANK_ALARM_ON 0 0 0 241 0\n\
+            3 BANK_ALARM_OFF 243 365 99 242 37\n99 DONOWT 0 0 0 0 0\n\
+            365 BANK_ALARM_OFF 241 0 0 0 0\n370 BANK_ALARM_OFF 241 0 99 0 53\n\
+            371 BANK_ALARM_ON 0 0 0 242 0\n372 BANK_ALARM_OFF 241 -1 99 0 7\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 4);
+        let first = Some([8224, 9056, 192]);
+        let second = Some([2272, 3936, 256]);
+        assert_eq!(on(&v), (365, "BANK_ALARM_OFF"));
+        assert_eq!(v.bank_alarms, [first, second, first, None, None]);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (370, "BANK_ALARM_OFF"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.bank_alarms, [first, second, None, None, None]);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.bank_alarms[2], second);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.bank_alarms, [first, second, None, None, None]);
+        assert!(!v.procs[0].in_use);
+        assert_eq!(w.paid, [37, 53, 7]);
     }
 
     #[test]

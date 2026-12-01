@@ -355,7 +355,7 @@ macro_rules! checkpoint_fields {
                 bincode::options().serialize_into(&mut bytes, &self.map.edits())?;
                 $(bincode::options().serialize_into(&mut bytes, &self.$field)?;)+
                 if let Some(vm) = &self.mission {
-                    bytes.extend_from_slice(b"PED1");
+                    bytes.extend_from_slice(b"PED2");
                     bincode::options().serialize_into(&mut bytes, &vm.temporary_peds)?;
                     if vm.bank_alarms.iter().any(Option::is_some) {
                         bytes.extend_from_slice(b"ALM1");
@@ -371,7 +371,8 @@ macro_rules! checkpoint_fields {
                 self.map.apply_edits(edits);
                 $(self.$field = codec.deserialize_from(&mut input)?;)+
                 if let Some(vm) = &mut self.mission {
-                    if let Some(mut tail) = input.strip_prefix(b"PED1") {
+                    let legacy_alarms = !input.starts_with(b"PED2");
+                    if let Some(mut tail) = input.strip_prefix(b"PED2").or_else(|| input.strip_prefix(b"PED1")) {
                         vm.temporary_peds = codec.deserialize_from(&mut tail)?;
                         input = tail;
                         if let Some(mut alarms) = input.strip_prefix(b"ALM1") {
@@ -386,6 +387,9 @@ macro_rules! checkpoint_fields {
                                 d.second = d.nums.get(1).copied().unwrap_or(0);
                             }
                         }
+                    }
+                    if legacy_alarms {
+                        vm.restore_legacy_alarm_slots();
                     }
                 }
                 if !input.is_empty() || self.traffic.n > self.traffic.cars.len()

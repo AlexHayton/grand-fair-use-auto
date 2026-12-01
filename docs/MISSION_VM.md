@@ -228,6 +228,14 @@ data. Which commands pay is to be read case by case as each is ported.
   cases, and only the following command's reward appeared in the score. A subsequent `RESET`
   cleared every active byte.
   The audio layer loops level sample 0x46 at the nearest audible bell.
+- **`BANK_ALARM_OFF`** silences the slot recorded at +8 of p1's
+  declaration. `BANK_ALARM_ON` writes the allocated index there on p4,
+  or -1 when full. In DOSBox-X, starting alarms at A, B and A allocated
+  slots 0, 1 and 2. Liberty City's `365 BANK_ALARM_OFF 241 0 0 0 0`
+  cleared only slot 2. A separate declaration at A's coordinates left
+  all three active. The slot number survives OFF: after B reused slot 2,
+  another OFF on A silenced it again. OFF pays p5 and takes p2 even
+  with no active alarm.
 - **`ARROWPED`** reads the pedestrian slot named by p1 and resets the
   arrow's easing. With a handle of -1 it leaves the previous marker in
   place. Both cases pay p5 and take p2. In DOSBox-X, an unspawned
@@ -1001,7 +1009,7 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
     `mission_crates.txt`, `mission_phones.txt`, `mission_job1.txt`,
     `mission_job2.txt`, `mission_job2_missed.txt` and `mission_train.txt` check this.
 - **Next:** the second job's pedestrian boarding (`PED_BACK`) and its bank
-  (`BANK_ROBBERY`, `BANK_ALARM_OFF`), and its side processes (`IS_PED_ARRESTED`).
+  (`BANK_ROBBERY`), and its side processes (`IS_PED_ARRESTED`).
 - **Still to read:**
   - the other trigger types;
   - the brief clean-ups (0x102260, 0x1029a0), kinds 0 and 2 of the brief
