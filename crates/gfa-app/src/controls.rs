@@ -38,9 +38,45 @@ use std::collections::HashSet;
 use gfa_render::camera::{Camera, FollowCamera};
 use gfa_render::city_mesh::BLOCK_PX;
 use gfa_render::glam::{Vec2, Vec3};
-use gfa_sim::input::{Buttons, TickInput};
+use gfa_sim::input::{Buttons, TickInput, TwinStick};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
+
+use crate::gamepad::GamepadState;
+
+/// Most recently used input device, used to coordinate mouse aim and reticle display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InputDevice {
+    #[default]
+    KeyboardMouse,
+    Gamepad,
+    Touch,
+}
+
+/// Context from the simulation needed to translate modern controls into a [`TickInput`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PlayContext {
+    pub driving: bool,
+    pub driving_tank: bool,
+}
+
+/// On-screen aiming reticle drawn over gameplay in Modern mode.
+#[derive(Debug, Clone, Copy)]
+pub struct Reticle {
+    /// Physical window pixel coordinates.
+    pub pos: [f32; 2],
+    pub firing: bool,
+}
+
+/// Convert a world/screen vector (`+x` east/right, `+y` south/down) to a
+/// `0..256` GTA heading (`0` north, clockwise).
+pub fn vec_to_angle256(dx: f32, dy: f32) -> u8 {
+    let rad = dx.atan2(-dy);
+    let steps = (rad * (256.0 / std::f32::consts::TAU))
+        .round()
+        .rem_euclid(256.0);
+    (steps as i32 & 255) as u8
+}
 
 const PX: f32 = BLOCK_PX as f32;
 /// Top of the tallest column: the eye never goes below the rooftops.
@@ -350,6 +386,8 @@ pub fn assign_binding(bindings: &mut Bindings, action: Action, key: KeyCode) -> 
 pub struct Controls {
     held: HashSet<KeyCode>,
     pub bindings: Bindings,
+    /// When true, uses authentic 1997 tank controls on foot and classic touch D-pad.
+    pub classic_controls: bool,
     pub follow: FollowCamera,
     /// What the camera looks at, map pixels: the player, or in fly mode a
     /// point moved with the keys.
@@ -371,8 +409,19 @@ pub struct Controls {
     pub yaw: f32,
     dragging: bool,
     last_cursor: Option<Vec2>,
-    /// Cursor in window pixels, for the inspector.
+    /// Cursor in window pixels, for the inspector and mouse aiming.
     pub cursor: Option<Vec2>,
+    /// Left mouse button held during gameplay (fires in modern mouse+keyboard mode).
+    mouse_fire: bool,
+    /// World-space aim angle (`0..256`, 0 north, clockwise) computed from the mouse cursor.
+    pub mouse_aim_angle: Option<u8>,
+    /// Latest polled gamepad state.
+    pub gamepad: GamepadState,
+    /// Virtual twin-stick axes from the mobile touch overlay (`-1..=1`, `+x` right, `+y` down).
+    touch_move: [f32; 2],
+    touch_aim: [f32; 2],
+    /// Which input device was used most recently.
+    pub last_device: InputDevice,
     /// Buttons pressed from the debug menu, held until a tick has run
     /// with them, so they reach the simulation (and its recording) as a
     /// key press would.
@@ -411,6 +460,7 @@ impl Controls {
         Controls {
             held: HashSet::new(),
             bindings: Bindings::new(),
+            classic_controls: false,
             follow,
             target,
             free_look: false,
@@ -426,6 +476,12 @@ impl Controls {
             dragging: false,
             last_cursor: None,
             cursor: None,
+            mouse_fire: false,
+            mouse_aim_angle: None,
+            gamepad: GamepadState::default(),
+            touch_move: [0.0, 0.0],
+            touch_aim: [0.0, 0.0],
+            last_device: InputDevice::KeyboardMouse,
             queued: Buttons::NONE,
             touched: Buttons::NONE,
         }
@@ -439,8 +495,61 @@ impl Controls {
         self.radio_next = false;
         let _ = self.take_hud_keys();
         self.touched = Buttons::NONE;
+        self.touch_move = [0.0, 0.0];
+        self.touch_aim = [0.0, 0.0];
+        self.mouse_fire = false;
         self.dragging = false;
         self.last_cursor = None;
+    }
+
+    /// Update the virtual thumbsticks from the mobile touch overlay.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub fn touch_stick(&mut self, right: bool, x: f32, y: f32) {
+        let clamped = [x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0)];
+        if right {
+            self.touch_aim = clamped;
+        } else {
+            self.touch_move = clamped;
+        }
+        if clamped[0].abs() > 0.05 || clamped[1].abs() > 0.05 {
+            self.last_device = InputDevice::Touch;
+        }
+    }
+
+    /// Feed the latest polled gamepad snapshot.
+    pub fn set_gamepad(&mut self, gp: GamepadState) {
+        if gp.any_input() {
+            self.last_device = InputDevice::Gamepad;
+        }
+        self.gamepad = gp;
+    }
+
+    /// Compute the mouse aim angle (`0..256`, 0 north, clockwise) by casting
+    /// the cursor onto the player's horizontal plane.
+    pub fn update_mouse_aim(&mut self, camera: &Camera, size: (u32, u32), player_pos: Vec3) {
+        let Some(cursor) = self.cursor else {
+            self.mouse_aim_angle = None;
+            return;
+        };
+        let [x, y, w, h] = gfa_render::camera::pillarbox(size.0, size.1);
+        let (w, h) = (w as f32, h.max(1) as f32);
+        let (px, py) = (cursor.x - x as f32, cursor.y - y as f32);
+        if !(0.0..w).contains(&px) || !(0.0..h).contains(&py) {
+            self.mouse_aim_angle = None;
+            return;
+        }
+        let aspect = w / h;
+        let ndc = [px / w * 2.0 - 1.0, 1.0 - py / h * 2.0];
+        let Some(hit) = camera.ray_to_plane(aspect, ndc, player_pos.z) else {
+            self.mouse_aim_angle = None;
+            return;
+        };
+        let dx = hit.x - player_pos.x;
+        let dy = hit.y - player_pos.y;
+        if dx * dx + dy * dy < 16.0 {
+            return;
+        }
+        self.mouse_aim_angle = Some(vec_to_angle256(dx, dy));
     }
 
     /// Consume a pending map-screen hotkey press (`M` by default).
@@ -451,6 +560,9 @@ impl Controls {
     /// A finger went down on (`down`) or came off an on-screen button.
     pub fn touch(&mut self, b: Buttons, down: bool) {
         self.touched.set(b, down);
+        if down {
+            self.last_device = InputDevice::Touch;
+        }
     }
 
     /// Press `b` for the next tick that runs (a debug menu button).
@@ -497,6 +609,7 @@ impl Controls {
                 };
                 match event.state {
                     ElementState::Pressed => {
+                        self.last_device = InputDevice::KeyboardMouse;
                         let first = self.held.insert(code);
                         if first {
                             self.pressed(code);
@@ -518,6 +631,18 @@ impl Controls {
             }
             WindowEvent::MouseInput {
                 state,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let pressed = *state == ElementState::Pressed;
+                if pressed {
+                    self.last_device = InputDevice::KeyboardMouse;
+                }
+                self.mouse_fire = pressed;
+                true
+            }
+            WindowEvent::MouseInput {
+                state,
                 button: MouseButton::Right,
                 ..
             } => {
@@ -527,6 +652,12 @@ impl Controls {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let p = Vec2::new(position.x as f32, position.y as f32);
+                if self
+                    .cursor
+                    .is_none_or(|prev| prev.distance_squared(p) > 4.0)
+                {
+                    self.last_device = InputDevice::KeyboardMouse;
+                }
                 self.cursor = Some(p);
                 if self.dragging {
                     if let Some(last) = self.last_cursor {
@@ -540,11 +671,15 @@ impl Controls {
             }
             WindowEvent::CursorLeft { .. } => {
                 self.cursor = None;
+                self.mouse_fire = false;
                 false
             }
             WindowEvent::Focused(false) => {
                 self.held.clear();
                 self.touched = Buttons::NONE;
+                self.touch_move = [0.0, 0.0];
+                self.touch_aim = [0.0, 0.0];
+                self.mouse_fire = false;
                 self.dragging = false;
                 false
             }
@@ -594,7 +729,14 @@ impl Controls {
 
     /// The player's buttons this tick. Nothing but the debug menu's while
     /// the camera flies.
+    #[allow(dead_code)]
     pub fn input(&self) -> TickInput {
+        self.input_for(PlayContext::default())
+    }
+
+    /// The player's full input for one tick, taking into account whether the
+    /// player is on foot, driving a car, or driving a tank.
+    pub fn input_for(&self, ctx: PlayContext) -> TickInput {
         if self.flying {
             return TickInput::new(self.queued);
         }
@@ -602,8 +744,250 @@ impl Controls {
         for action in Action::SIM {
             b.set(action.layout().1, self.any(action.keys(&self.bindings)));
         }
+
+        // In Modern controls, also allow `E` for Enter/Exit Car (unless bound elsewhere)
+        // and Left Mouse Button for Fire.
+        if !self.classic_controls {
+            let e_used = self.bindings.values().any(|&k| k == KeyCode::KeyE);
+            if !e_used && self.held.contains(&KeyCode::KeyE) {
+                b.set(Buttons::ENTER, true);
+            }
+            if self.mouse_fire && (!ctx.driving || ctx.driving_tank) {
+                b.set(Buttons::FIRE, true);
+            }
+        }
+
+        let gp = self.gamepad;
+        if gp.connected {
+            b.set(Buttons::ENTER, b.contains(Buttons::ENTER) || gp.north);
+            b.set(
+                Buttons::SPECIAL,
+                b.contains(Buttons::SPECIAL) || gp.east || gp.l3,
+            );
+            b.set(
+                Buttons::WEAPON_PREV,
+                b.contains(Buttons::WEAPON_PREV) || gp.lb,
+            );
+            b.set(
+                Buttons::WEAPON_NEXT,
+                b.contains(Buttons::WEAPON_NEXT) || (gp.rb && !ctx.driving),
+            );
+            if self.classic_controls {
+                b.set(
+                    Buttons::UP,
+                    b.contains(Buttons::UP)
+                        || gp.dpad_up
+                        || gp.left_stick[1] < -0.35
+                        || gp.right_trigger > 0.25,
+                );
+                b.set(
+                    Buttons::DOWN,
+                    b.contains(Buttons::DOWN)
+                        || gp.dpad_down
+                        || gp.left_stick[1] > 0.35
+                        || gp.left_trigger > 0.25,
+                );
+                b.set(
+                    Buttons::LEFT,
+                    b.contains(Buttons::LEFT) || gp.dpad_left || gp.left_stick[0] < -0.35,
+                );
+                b.set(
+                    Buttons::RIGHT,
+                    b.contains(Buttons::RIGHT) || gp.dpad_right || gp.left_stick[0] > 0.35,
+                );
+                b.set(
+                    Buttons::HANDBRAKE,
+                    b.contains(Buttons::HANDBRAKE) || gp.south,
+                );
+                b.set(
+                    Buttons::FIRE,
+                    b.contains(Buttons::FIRE)
+                        || gp.west
+                        || (!ctx.driving && gp.right_trigger > 0.35),
+                );
+            } else if ctx.driving {
+                // Modern driving: car-relative steering, RT accelerate, LT brake/reverse, A/RB handbrake.
+                b.set(
+                    Buttons::UP,
+                    b.contains(Buttons::UP) || gp.right_trigger > 0.2,
+                );
+                b.set(
+                    Buttons::DOWN,
+                    b.contains(Buttons::DOWN) || gp.left_trigger > 0.2,
+                );
+                b.set(
+                    Buttons::LEFT,
+                    b.contains(Buttons::LEFT) || gp.left_stick[0] < -0.25 || gp.dpad_left,
+                );
+                b.set(
+                    Buttons::RIGHT,
+                    b.contains(Buttons::RIGHT) || gp.left_stick[0] > 0.25 || gp.dpad_right,
+                );
+                b.set(
+                    Buttons::HANDBRAKE,
+                    b.contains(Buttons::HANDBRAKE) || gp.south || gp.rb,
+                );
+                if ctx.driving_tank {
+                    let r_len_sq = gp.right_stick[0] * gp.right_stick[0]
+                        + gp.right_stick[1] * gp.right_stick[1];
+                    b.set(
+                        Buttons::FIRE,
+                        b.contains(Buttons::FIRE) || gp.west || r_len_sq > 0.78 * 0.78,
+                    );
+                }
+            } else {
+                // Modern on-foot gamepad buttons.
+                b.set(
+                    Buttons::HANDBRAKE,
+                    b.contains(Buttons::HANDBRAKE) || gp.south,
+                );
+                let r_len_sq =
+                    gp.right_stick[0] * gp.right_stick[0] + gp.right_stick[1] * gp.right_stick[1];
+                b.set(
+                    Buttons::FIRE,
+                    b.contains(Buttons::FIRE)
+                        || gp.right_trigger > 0.35
+                        || gp.west
+                        || r_len_sq > 0.78 * 0.78,
+                );
+                b.set(
+                    Buttons::WEAPON_PREV,
+                    b.contains(Buttons::WEAPON_PREV) || gp.dpad_left,
+                );
+                b.set(
+                    Buttons::WEAPON_NEXT,
+                    b.contains(Buttons::WEAPON_NEXT) || gp.dpad_right,
+                );
+            }
+        }
+
+        // Mobile touch sticks when driving in modern mode: left stick steers left/right.
+        if !self.classic_controls && ctx.driving {
+            if self.touch_move[0] < -0.25 {
+                b.set(Buttons::LEFT, true);
+            } else if self.touch_move[0] > 0.25 {
+                b.set(Buttons::RIGHT, true);
+            }
+            if ctx.driving_tank {
+                let t_len_sq =
+                    self.touch_aim[0] * self.touch_aim[0] + self.touch_aim[1] * self.touch_aim[1];
+                if t_len_sq > 0.65 * 0.65 {
+                    b.set(Buttons::FIRE, true);
+                }
+            }
+        } else if !self.classic_controls && !ctx.driving {
+            // On-foot mobile right stick auto-fires when pushed to the outer rim.
+            let t_len_sq =
+                self.touch_aim[0] * self.touch_aim[0] + self.touch_aim[1] * self.touch_aim[1];
+            if t_len_sq > 0.65 * 0.65 {
+                b.set(Buttons::FIRE, true);
+            }
+        }
+
         let b = Buttons(b.0 | self.queued.0 | self.touched.0);
-        TickInput::new(b)
+
+        if self.classic_controls {
+            return TickInput::new(b);
+        }
+
+        // Compute modern twin-stick movement & aim.
+        let mut mx = 0.0f32;
+        let mut my = 0.0f32;
+        if !ctx.driving {
+            // Keyboard world-space movement from Forward/Back/Left/Right bindings.
+            let kx = f32::from(u8::from(self.any(Action::Right.keys(&self.bindings))))
+                - f32::from(u8::from(self.any(Action::Left.keys(&self.bindings))));
+            let ky = f32::from(u8::from(self.any(Action::Back.keys(&self.bindings))))
+                - f32::from(u8::from(self.any(Action::Forward.keys(&self.bindings))));
+            if kx != 0.0 || ky != 0.0 {
+                let v = Vec2::new(kx, ky).normalize_or_zero();
+                mx = v.x;
+                my = v.y;
+            }
+            // Gamepad left stick overrides if deflected.
+            if gp.connected && (gp.left_stick[0] != 0.0 || gp.left_stick[1] != 0.0) {
+                mx = gp.left_stick[0];
+                my = gp.left_stick[1];
+            }
+            // Touch left stick overrides if deflected.
+            if self.touch_move[0].abs() > 0.05 || self.touch_move[1].abs() > 0.05 {
+                mx = self.touch_move[0];
+                my = self.touch_move[1];
+            }
+            // Rotate screen-space movement by free-look camera yaw if tilted/rotated.
+            if (mx != 0.0 || my != 0.0) && self.yaw != 0.0 {
+                let (s, c) = self.yaw.sin_cos();
+                let rx = mx * c - my * s;
+                let ry = mx * s + my * c;
+                mx = rx;
+                my = ry;
+            }
+        }
+
+        // Aim angle: priority is touch right stick > gamepad right stick > mouse cursor (when KBM active).
+        let mut aim_angle = None;
+        if !ctx.driving || ctx.driving_tank {
+            let touch_aim_sq =
+                self.touch_aim[0] * self.touch_aim[0] + self.touch_aim[1] * self.touch_aim[1];
+            let gp_aim_sq =
+                gp.right_stick[0] * gp.right_stick[0] + gp.right_stick[1] * gp.right_stick[1];
+            if touch_aim_sq > 0.2 * 0.2 {
+                let (ax, ay) = self.rotate_by_yaw(self.touch_aim[0], self.touch_aim[1]);
+                aim_angle = Some(vec_to_angle256(ax, ay));
+            } else if gp.connected && gp_aim_sq > 0.22 * 0.22 {
+                let (ax, ay) = self.rotate_by_yaw(gp.right_stick[0], gp.right_stick[1]);
+                aim_angle = Some(vec_to_angle256(ax, ay));
+            } else if self.last_device == InputDevice::KeyboardMouse && !self.dragging {
+                aim_angle = self.mouse_aim_angle;
+            }
+        }
+
+        let twin = TwinStick {
+            move_x: (mx * 127.0).round().clamp(-127.0, 127.0) as i8,
+            move_y: (my * 127.0).round().clamp(-127.0, 127.0) as i8,
+            aim_angle,
+        };
+        TickInput::new(b).with_twin_stick(twin)
+    }
+
+    fn rotate_by_yaw(&self, x: f32, y: f32) -> (f32, f32) {
+        if self.yaw == 0.0 {
+            return (x, y);
+        }
+        let (s, c) = self.yaw.sin_cos();
+        (x * c - y * s, x * s + y * c)
+    }
+
+    /// Screen-space reticle descriptor for the overlay, when aiming in Modern mode.
+    pub fn reticle(&self, ctx: PlayContext, size: (u32, u32)) -> Option<Reticle> {
+        if self.classic_controls || self.flying || (ctx.driving && !ctx.driving_tank) {
+            return None;
+        }
+        let firing = self.mouse_fire
+            || self.gamepad.right_trigger > 0.35
+            || self.gamepad.west
+            || (self.gamepad.right_stick[0].hypot(self.gamepad.right_stick[1]) > 0.78);
+        if self.last_device == InputDevice::KeyboardMouse && !self.dragging {
+            let cursor = self.cursor?;
+            return Some(Reticle {
+                pos: [cursor.x, cursor.y],
+                firing,
+            });
+        }
+        if self.last_device == InputDevice::Gamepad && self.gamepad.connected {
+            let [rx, ry] = self.gamepad.right_stick;
+            let len = rx.hypot(ry);
+            if len > 0.22 {
+                let cx = size.0 as f32 * 0.5;
+                let cy = size.1 as f32 * 0.5;
+                let radius = (size.0.min(size.1) as f32 * 0.14).clamp(64.0, 140.0);
+                return Some(Reticle {
+                    pos: [cx + (rx / len) * radius, cy + (ry / len) * radius],
+                    firing,
+                });
+            }
+        }
+        None
     }
 
     /// Advance the camera by `dt` seconds, following `player` (the point
@@ -730,5 +1114,62 @@ mod tests {
         assert!(!c.input().held(Buttons::UP) && c.input().held(Buttons::FIRE));
         assert_eq!(touch_button("jump"), Some(Buttons::HANDBRAKE));
         assert_eq!(touch_button("nope"), None);
+    }
+
+    #[test]
+    fn modern_and_classic_controls_produce_expected_inputs() {
+        let mut c = Controls::new(Vec3::ZERO);
+        // Classic controls never emit TwinStick data.
+        c.classic_controls = true;
+        c.held.insert(KeyCode::KeyW);
+        let classic = c.input_for(PlayContext::default());
+        assert!(classic.held(Buttons::UP));
+        assert!(classic.twin_stick.is_none());
+
+        // Modern controls on foot emit world-space movement and mouse aim + LMB fire.
+        c.classic_controls = false;
+        c.mouse_fire = true;
+        c.mouse_aim_angle = Some(64);
+        let modern = c.input_for(PlayContext::default());
+        assert!(modern.held(Buttons::FIRE));
+        let ts = modern.twin_stick.unwrap();
+        assert_eq!(ts.move_x, 0);
+        assert_eq!(ts.move_y, -127);
+        assert_eq!(ts.aim_angle, Some(64));
+
+        // Modern driving with gamepad: RT gas, left stick X steers, no on-foot move vector.
+        c.held.clear();
+        c.mouse_fire = false;
+        c.set_gamepad(GamepadState {
+            connected: true,
+            left_stick: [-0.8, 0.0],
+            right_trigger: 0.9,
+            south: true,
+            ..Default::default()
+        });
+        let drive = c.input_for(PlayContext {
+            driving: true,
+            driving_tank: false,
+        });
+        assert!(drive.held(Buttons::UP));
+        assert!(drive.held(Buttons::LEFT));
+        assert!(drive.held(Buttons::HANDBRAKE));
+        assert!(!drive.held(Buttons::FIRE));
+        assert_eq!(drive.twin_stick.unwrap().aim_angle, None);
+
+        // Tank driving with gamepad right stick aims turret and auto-fires past rim.
+        c.set_gamepad(GamepadState {
+            connected: true,
+            right_stick: [1.0, 0.0],
+            right_trigger: 0.9,
+            ..Default::default()
+        });
+        let tank = c.input_for(PlayContext {
+            driving: true,
+            driving_tank: true,
+        });
+        assert!(tank.held(Buttons::UP));
+        assert!(tank.held(Buttons::FIRE));
+        assert_eq!(tank.twin_stick.unwrap().aim_angle, Some(64));
     }
 }

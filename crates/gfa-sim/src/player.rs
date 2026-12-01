@@ -174,7 +174,41 @@ impl Player {
         // rounds differently from the x term: kept for bit-exactness.
         let dx = (sin(self.angle) * (speed >> 4)) >> 10;
         let dy = (-(cos(self.angle) * (speed >> 4))) >> 10;
+        self.apply_step(map, dx, dy, stick.walk);
+    }
 
+    /// One tick of modern twin-stick / directional movement.
+    /// `move_angle` is the world-space travel direction (`0..256`), if moving;
+    /// `facing_angle` is the independent aim/facing direction (`0..256`), if set.
+    pub fn update_directional(
+        &mut self,
+        map: &SimMap,
+        move_angle: Option<i32>,
+        facing_angle: Option<i32>,
+        walk: bool,
+    ) {
+        self.blocked_x = false;
+        self.blocked_y = false;
+
+        if let Some(a) = facing_angle {
+            self.angle = a & 255;
+        }
+
+        let Some(dir) = move_angle else {
+            self.anim = Anim::Stand;
+            self.frame = 0;
+            self.frame_tick = 0;
+            self.ground = self.ground_here(map);
+            return;
+        };
+
+        let speed = if walk { WALK_SPEED } else { RUN_SPEED };
+        let dx = (sin(dir & 255) * (speed >> 4)) >> 10;
+        let dy = (-(cos(dir & 255) * (speed >> 4))) >> 10;
+        self.apply_step(map, dx, dy, walk);
+    }
+
+    fn apply_step(&mut self, map: &SimMap, dx: i32, dy: i32, walk: bool) {
         let (nx, ny) = (self.x + dx, self.y + dy);
         let (fx, fy) = self.block();
         let z = resolve_layer_moving(map, fx, fy, self.layer, blk(nx), blk(ny), dx, dy);
@@ -210,9 +244,9 @@ impl Player {
             // against a wall reads as a crash.
         }
 
-        self.anim = if stick.walk { Anim::Walk } else { Anim::Run };
+        self.anim = if walk { Anim::Walk } else { Anim::Run };
         self.frame_tick += 1;
-        if self.frame_tick >= if stick.walk { WALK_TICKS } else { RUN_TICKS } {
+        if self.frame_tick >= if walk { WALK_TICKS } else { RUN_TICKS } {
             self.frame_tick = 0;
             self.frame += 1;
             if self.frame >= CYCLE_FRAMES {

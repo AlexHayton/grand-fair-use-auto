@@ -66,13 +66,14 @@
       #corner button:hover { opacity: 1; }
       #corner button[hidden] { display: none; }
 
-      /* Touch screens: the keys as buttons along the bottom. */
+      /* Touch screens: classic D-pad or modern context-aware twin-stick overlay. */
       #touch { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between;
         align-items: flex-end; pointer-events: none; box-sizing: border-box;
         padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
         user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
       #touch[hidden], html:not([data-playing="true"]) #touch { display: none; }
-      #touch .pad, #touch .acts { pointer-events: auto; display: grid; gap: 8px; }
+      #touch .pad, #touch .acts, #touch .modern-left, #touch .modern-right { pointer-events: auto; }
+      #touch .pad, #touch .acts { display: grid; gap: 8px; }
       #touch .pad { grid-template-columns: repeat(3, var(--key)); grid-template-rows: repeat(3, var(--key)); }
       #touch .acts { grid-template-columns: repeat(2, var(--key)); grid-auto-rows: var(--key); }
       #touch button { width: var(--key); height: var(--key); padding: 0; border-radius: 50%;
@@ -86,6 +87,40 @@
       #touch [data-key="down"] { grid-area: 3 / 2; }
       #pause-game { position: fixed; right: 12px; top: 64px; pointer-events: auto; }
       #touch .gun { font-size: 12px; }
+
+      /* Switch between Classic D-pad and Modern twin-stick overlay */
+      html:not([data-classic-controls="true"]) #touch .classic-only { display: none; }
+      html[data-classic-controls="true"] #touch .modern-only { display: none; }
+
+      /* Virtual thumbsticks */
+      .modern-left, .modern-right { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+      .modern-right { align-items: flex-end; }
+      .mini-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+      #touch .mini-acts button { width: clamp(44px, 11vw, 54px); height: clamp(44px, 11vw, 54px); font-size: 12px; }
+      .stick { position: relative; width: clamp(120px, 28vw, 152px); height: clamp(120px, 28vw, 152px);
+        border-radius: 50%; background: rgba(20, 22, 28, .38);
+        border: 2px solid rgba(255, 255, 255, .24); touch-action: none;
+        display: grid; place-items: center; box-sizing: border-box; }
+      .stick.firing { border-color: rgba(255, 120, 70, .85); box-shadow: 0 0 18px rgba(255, 120, 70, .35) inset; }
+      .stick .stick-label { position: absolute; bottom: 10px; font-size: 11px; letter-spacing: .04em;
+        text-transform: uppercase; color: rgba(255, 255, 255, .45); pointer-events: none; }
+      .stick .knob { width: 46%; height: 46%; border-radius: 50%;
+        background: rgba(242, 193, 78, .55); border: 2px solid rgba(255, 255, 255, .55);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, .45); pointer-events: none; will-change: transform; }
+      .stick.firing .knob { background: rgba(255, 120, 70, .85); }
+
+      /* Context-aware driving pedals in Modern mode */
+      .pedals { display: none; gap: 10px; align-items: flex-end; }
+      #touch .pedals button { width: clamp(58px, 15vw, 76px); height: clamp(58px, 15vw, 76px); border-radius: 16px; }
+      #touch .pedals button[data-key="up"] { height: clamp(78px, 20vw, 102px); background: rgba(74, 180, 108, .42); }
+      #touch .pedals button[data-key="down"] { background: rgba(220, 82, 74, .42); }
+      #touch .pedals button.down { background: rgba(242, 193, 78, .75); color: #111; }
+      html[data-control-mode="car"] #touch .foot-only { display: none; }
+      html[data-control-mode="car"] #touch .car-only { display: flex; }
+      html[data-control-mode="tank"] #touch .car-only { display: flex; }
+      html[data-control-mode="tank"] #touch .foot-only { display: flex; }
+      html[data-control-mode="tank"] #touch .pedals button { width: clamp(48px, 12vw, 60px); height: clamp(48px, 12vw, 60px); }
+      .tank-row { display: flex; gap: 10px; align-items: flex-end; }
 
       /* Desktop native downloads and Linux instructions. */
       #desktop-downloads { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -171,19 +206,48 @@
 
     <div id="touch" hidden aria-label="Touch controls">
       <button id="pause-game" type="button" aria-label="Pause game">Pause</button>
-      <div class="pad">
+      <!-- Classic Controls overlay -->
+      <div class="pad classic-only">
         <button type="button" data-key="up" aria-label="Forward">▲</button>
         <button type="button" data-key="left" aria-label="Turn left">◀</button>
         <button type="button" data-key="right" aria-label="Turn right">▶</button>
         <button type="button" data-key="down" aria-label="Back">▼</button>
       </div>
-      <div class="acts">
+      <div class="acts classic-only">
         <button type="button" class="gun" data-key="prev" aria-label="Previous weapon">◀ Gun</button>
         <button type="button" class="gun" data-key="next" aria-label="Next weapon">Gun ▶</button>
         <button type="button" data-key="special" aria-label="Horn">Horn</button>
         <button type="button" data-key="enter" aria-label="Get in or out of a car">Car</button>
         <button type="button" data-key="jump" aria-label="Jump or handbrake">Jump</button>
         <button type="button" data-key="fire" aria-label="Fire">Fire</button>
+      </div>
+
+      <!-- Modern Twin-Stick & Context-Aware Driving overlay -->
+      <div class="modern-left modern-only">
+        <div id="stick-left" class="stick" data-stick="left" aria-label="Move or steer">
+          <div class="knob"></div>
+          <span class="stick-label">Move</span>
+        </div>
+      </div>
+      <div class="modern-right modern-only">
+        <div class="mini-acts">
+          <button type="button" class="gun foot-only" data-key="prev" aria-label="Previous weapon">◀ Gun</button>
+          <button type="button" class="gun foot-only" data-key="next" aria-label="Next weapon">Gun ▶</button>
+          <button type="button" data-key="special" aria-label="Horn or special">Horn</button>
+          <button type="button" class="foot-only" data-key="jump" aria-label="Jump">Jump</button>
+          <button type="button" data-key="enter" aria-label="Get in or out of a car">Car</button>
+        </div>
+        <div class="tank-row">
+          <div class="pedals car-only">
+            <button type="button" data-key="jump" aria-label="Handbrake">Drift</button>
+            <button type="button" data-key="down" aria-label="Brake or reverse">Brake</button>
+            <button type="button" data-key="up" aria-label="Accelerate">Gas</button>
+          </div>
+          <div id="stick-right" class="stick foot-only" data-stick="right" aria-label="Aim and fire">
+            <div class="knob"></div>
+            <span class="stick-label">Aim / Fire</span>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -499,8 +563,67 @@
         b.addEventListener("lostpointercapture", up);
         b.addEventListener("contextmenu", (e) => e.preventDefault());
       }
+      // Virtual twin-stick touch controls (left: move/steer, right: aim + auto-fire).
+      const sticks = new Map(); // element -> { pointerId, isRight, knob }
+      function updateStick(el, clientX, clientY) {
+        const info = sticks.get(el);
+        if (!info) return;
+        const rect = el.getBoundingClientRect();
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        const maxR = rect.width * 0.36;
+        let dx = clientX - cx;
+        let dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxR && dist > 0) {
+          dx = (dx / dist) * maxR;
+          dy = (dy / dist) * maxR;
+        }
+        info.knob.style.transform = `translate(${dx}px, ${dy}px)`;
+        const nx = maxR > 0 ? dx / maxR : 0;
+        const ny = maxR > 0 ? dy / maxR : 0;
+        el.classList.toggle("firing", info.isRight && Math.hypot(nx, ny) > 0.65);
+        if (wasm && wasm.gfa_touch_stick) wasm.gfa_touch_stick(info.isRight, nx, ny);
+      }
+      function releaseStick(el) {
+        const info = sticks.get(el);
+        if (!info) return;
+        sticks.delete(el);
+        info.knob.style.transform = "";
+        el.classList.remove("firing");
+        if (wasm && wasm.gfa_touch_stick) wasm.gfa_touch_stick(info.isRight, 0, 0);
+      }
+      for (const el of touchPad.querySelectorAll(".stick[data-stick]")) {
+        const isRight = el.dataset.stick === "right";
+        const knob = el.querySelector(".knob");
+        el.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          if (sticks.has(el)) return;
+          sticks.set(el, { pointerId: e.pointerId, isRight, knob });
+          try { el.setPointerCapture(e.pointerId); } catch (_) {}
+          updateStick(el, e.clientX, e.clientY);
+        });
+        el.addEventListener("pointermove", (e) => {
+          const info = sticks.get(el);
+          if (info && info.pointerId === e.pointerId) {
+            e.preventDefault();
+            updateStick(el, e.clientX, e.clientY);
+          }
+        });
+        const end = (e) => {
+          const info = sticks.get(el);
+          if (info && info.pointerId === e.pointerId) releaseStick(el);
+        };
+        el.addEventListener("pointerup", end);
+        el.addEventListener("pointercancel", end);
+        el.addEventListener("lostpointercapture", end);
+        el.addEventListener("contextmenu", (e) => e.preventDefault());
+      }
       document.addEventListener("visibilitychange", () => {
-        if (document.hidden) for (const b of [...pressed.keys()]) release(b);
+        if (document.hidden) {
+          for (const b of [...pressed.keys()]) release(b);
+          for (const el of [...sticks.keys()]) releaseStick(el);
+        }
       });
 
       // Phones may not offer .rar files when the picker filters by name.

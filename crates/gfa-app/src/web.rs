@@ -23,6 +23,7 @@ use winit::window::WindowAttributes;
 
 type Sink = Box<dyn Fn(Box<dyn AssetSource>)>;
 type TouchSink = Box<dyn Fn(Buttons, bool)>;
+type TouchStickSink = Box<dyn Fn(bool, f32, f32)>;
 
 thread_local! {
     static CANVAS_ID: RefCell<String> = RefCell::new(String::from("gfa-canvas"));
@@ -30,6 +31,7 @@ thread_local! {
     static SINK: RefCell<Option<Sink>> = RefCell::new(None);
     static PAUSE: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
     static TOUCH: RefCell<Option<TouchSink>> = RefCell::new(None);
+    static TOUCH_STICK: RefCell<Option<TouchStickSink>> = RefCell::new(None);
 }
 
 pub fn set_canvas_id(id: &str) {
@@ -44,6 +46,11 @@ pub fn set_data_sink(sink: impl Fn(Box<dyn AssetSource>) + 'static) {
 /// Where the touch buttons go: the event loop.
 pub fn set_touch_sink(sink: impl Fn(Buttons, bool) + 'static) {
     TOUCH.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
+}
+
+/// Where the virtual twin-stick axes go: the event loop.
+pub fn set_touch_stick_sink(sink: impl Fn(bool, f32, f32) + 'static) {
+    TOUCH_STICK.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
 }
 
 /// Options from the page's address: `?game=london69&level=2`.
@@ -125,6 +132,17 @@ pub fn gfa_touch(button: &str, down: bool) {
     TOUCH.with(|t| {
         if let Some(sink) = t.borrow().as_ref() {
             sink(b, down);
+        }
+    });
+}
+
+/// A virtual thumbstick moved: `right` is false for the left (movement/steer)
+/// stick and true for the right (aim/fire) stick; `x` and `y` are in `-1..=1`.
+#[wasm_bindgen]
+pub fn gfa_touch_stick(right: bool, x: f32, y: f32) {
+    TOUCH_STICK.with(|t| {
+        if let Some(sink) = t.borrow().as_ref() {
+            sink(right, x, y);
         }
     });
 }
@@ -234,11 +252,30 @@ pub async fn gfa_unpack(
 
 /// The page owns the touch controls. Show them once a chapter starts.
 pub fn set_playing(playing: bool) {
+    set_root_attr("data-playing", if playing { "true" } else { "false" });
+}
+
+/// Tell the page whether Classic Controls is active (classic D-pad vs modern twin-stick).
+pub fn set_classic_controls(classic: bool) {
+    set_root_attr(
+        "data-classic-controls",
+        if classic { "true" } else { "false" },
+    );
+}
+
+/// Tell the page whether the player is on foot, driving a car, or driving a tank.
+pub fn set_control_mode(mode: &str) {
+    set_root_attr("data-control-mode", mode);
+}
+
+fn set_root_attr(name: &str, value: &str) {
     if let Some(el) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.document_element())
     {
-        let _ = el.set_attribute("data-playing", if playing { "true" } else { "false" });
+        if el.get_attribute(name).as_deref() != Some(value) {
+            let _ = el.set_attribute(name, value);
+        }
     }
 }
 

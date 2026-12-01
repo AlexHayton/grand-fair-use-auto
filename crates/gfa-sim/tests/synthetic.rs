@@ -584,6 +584,48 @@ fn walking_into_water_drowns_him() {
 }
 
 #[test]
+fn fence_next_to_water_stops_walker_from_falling_in() {
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..15);
+    // Open water south of the street on layer 1 (with air on layer 2, like a quay),
+    // guarded by a fence along the north edge of row 15 on layer 2.
+    for x in 5..25 {
+        for y in 15..20 {
+            b.set(x, y, 1, block(0x10));
+        }
+        let mut fence = block(FLAT); // air ground on layer 2, flat fence on north edge
+        fence.faces = [0, 0, 46, 0, 0];
+        b.set(x, 15, 2, fence);
+    }
+
+    // 1. Modern twin-stick controls: walk south against the fence while rotating aim (mouse).
+    let mut w = world(&b, south(15, 13));
+    for tick in 0..120 {
+        let aim = ((tick * 7) & 255) as u8;
+        w.step(
+            TickInput::new(Buttons::NONE).with_twin_stick(gfa_sim::input::TwinStick {
+                move_x: 0,
+                move_y: 127,
+                aim_angle: Some(aim),
+            }),
+        );
+        assert_eq!(
+            w.doing,
+            Doing::OnFoot,
+            "tick {tick}: should not fall through fence into water"
+        );
+        assert!(w.player.block().1 <= 14, "tick {tick}: held north of fence");
+    }
+    assert_eq!(w.player.block().1, 14, "reached the fence");
+
+    // 2. Classic controls: walk south against the same fence.
+    let mut classic = world(&b, south(15, 13));
+    run(&mut classic, Buttons::UP, 120);
+    assert_eq!(classic.doing, Doing::OnFoot);
+    assert_eq!(classic.player.block().1, 14, "held north of fence");
+}
+
+#[test]
 fn drowning_player_can_fire() {
     let mut b = CmpBuilder::new(1);
     street(&mut b, 5..25, 5..15);

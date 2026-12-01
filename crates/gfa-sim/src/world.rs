@@ -8,7 +8,7 @@ use crate::cars::{
 };
 use crate::cones::Cones;
 use crate::hash::{SimHash, StateHasher};
-use crate::input::{Buttons, TickInput};
+use crate::input::{Buttons, TickInput, TwinStick};
 use crate::map::{SimMap, ground};
 use crate::marks::Marks;
 use crate::peds::{self, Peds, Punch, TickCtx};
@@ -22,7 +22,7 @@ use crate::vehicle::{CLASS_BIKE, Pedals, Veh};
 use crate::view::{SimCamera, SimView};
 use crate::weapons::{self, Arms, Cannon, Street, Target, Trigger, Weapons};
 use gfa_fixed::fx::{BLOCK_SHIFT, FP, block_centre};
-use gfa_fixed::trig::{cos, sin, step_dir};
+use gfa_fixed::trig::{cos, dir16, sin, step_dir};
 use gfa_formats::mission::Section;
 use gfa_formats::style::CarInfo;
 
@@ -627,17 +627,23 @@ impl World {
             .collect();
         let prev_kills = self.score.kills;
         let raw_fire = input.buttons.contains(Buttons::FIRE);
-        let b = if self.bust_timer > 0 || self.foot_arrest > 0 || self.game_over {
-            Buttons::NONE
+        let (b, twin_stick) = if self.bust_timer > 0 || self.foot_arrest > 0 || self.game_over {
+            (Buttons::NONE, None)
         } else {
-            input.buttons
+            (input.buttons, input.twin_stick)
         };
         let pressed = b.pressed_since(self.prev);
         let dos_frame = crate::clock::is_dos_frame(self.tick + 1);
         // In a tank the special key held turns the turret with left and
-        // right, on the game frames, and the hull does not steer.
+        // right, on the game frames, and the hull does not steer. In modern
+        // twin-stick / mouse mode, aim_angle aims the turret directly.
         let aiming = self.aiming(b);
-        if aiming
+        if let Some(aim) = twin_stick.and_then(|ts| ts.aim_angle)
+            && self.driving_tank()
+            && let Some(d) = self.driven.as_mut()
+        {
+            d.turret = (i32::from(aim) - d.veh.angle()) & 255;
+        } else if aiming
             && dos_frame
             && let Some(d) = self.driven.as_mut()
         {
@@ -716,7 +722,7 @@ impl World {
             self.pull_over();
         }
         match self.doing {
-            Doing::OnFoot => self.walk(b),
+            Doing::OnFoot => self.walk(b, twin_stick),
             Doing::Entering(e) => self.entering(e),
             Doing::Exiting(e) => self.exiting(e, dos_frame),
             Doing::Riding(t) => self.ride(t, b, pressed.contains(Buttons::FIRE)),
@@ -1634,7 +1640,7 @@ impl World {
         out
     }
 
-    fn walk(&mut self, b: Buttons) {
+    fn walk(&mut self, b: Buttons, twin_stick: Option<TwinStick>) {
         if self.knocked > 0 {
             // Flat on his back: no walking, no gun, until he gets up.
             self.knocked -= 1;
@@ -1645,6 +1651,49 @@ impl World {
         if let Some(w) = self.arms.step_endless() {
             self.say(format!("player: endless weapon ended -> weapon {w}"));
         }
+        let before = self.player.layer;
+        let (ox, oy) = (self.player.x, self.player.y);
+        if let Some(ts) = twin_stick {
+            let moving = ts.move_x != 0 || ts.move_y != 0;
+            let move_angle = moving.then(|| {
+                ((dir16(i32::from(ts.move_x), i32::from(ts.move_y)) + 0x8000) >> 16) & 255
+            });
+            let mag_sq = i32::from(ts.move_x) * i32::from(ts.move_x)
+                + i32::from(ts.move_y) * i32::from(ts.move_y);
+            let walk_pace = b.contains(Buttons::WALK) || mag_sq < 72 * 72;
+            let facing = ts.aim_angle.map(i32::from).or(move_angle);
+            if self.arms.punch_left > 0 && !moving {
+                let p = &mut self.player;
+                p.anim = Anim::Punch;
+                let thrown = weapons::PUNCH_TICKS * weapons::PUNCH_STATES - self.arms.punch_left;
+                p.frame = (thrown / weapons::PUNCH_TICKS) as u8;
+                if let Some(a) = facing {
+                    p.angle = a & 255;
+                }
+                return;
+            }
+            self.player
+                .update_directional(&self.map, move_angle, facing, walk_pace);
+            self.car_block(ox, oy);
+            if self.player_speed > 0 {
+                self.player_speed -= 1;
+                let (ox2, oy2) = (self.player.x, self.player.y);
+                self.player
+                    .update_directional(&self.map, move_angle, None, walk_pace);
+                self.car_block(ox2, oy2);
+            }
+            if self.player.layer != before {
+                let (bx, by) = self.player.block();
+                self.say(format!(
+                    "player: layer {before} -> {} at ({bx},{by})",
+                    self.player.layer
+                ));
+            }
+            if let Some(dir) = move_angle {
+                self.walk_into_water(dir);
+            }
+            return;
+        }
         let axis = |plus: Buttons, minus: Buttons| {
             i32::from(b.contains(plus)) - i32::from(b.contains(minus))
         };
@@ -1653,8 +1702,6 @@ impl World {
             forward: axis(Buttons::UP, Buttons::DOWN),
             walk: b.contains(Buttons::WALK),
         };
-        let before = self.player.layer;
-        let (ox, oy) = (self.player.x, self.player.y);
         if self.arms.punch_left > 0 && !b.contains(Buttons::UP) && !b.contains(Buttons::DOWN) {
             // The standing punch is a state of its own; he may still turn.
             let p = &mut self.player;
@@ -1689,18 +1736,21 @@ impl World {
         // The UP key itself, as AmiGTA1 asks, not the stick: UP and DOWN
         // together still probe.
         if b.contains(Buttons::UP) {
-            self.walk_into_water();
+            self.walk_into_water(self.player.angle);
         }
     }
 
     /// Water is not a wall to a man who walks into it: with water 10 px
     /// ahead, below him with only air between, he goes in (AmiGTA1's main
     /// loop).
-    fn walk_into_water(&mut self) {
+    fn walk_into_water(&mut self, angle: i32) {
         let p = &self.player;
         // A Q14 unit times 40 is 10 px.
-        let ax = p.x + sin(p.angle) * 40;
-        let ay = p.y - cos(p.angle) * 40;
+        let ax = p.x + sin(angle) * 40;
+        let ay = p.y - cos(angle) * 40;
+        if self.map.wall_cross(p.layer, p.x, p.y, ax, ay) {
+            return;
+        }
         let (bx, by) = (ax >> (FP + BLOCK_SHIFT), ay >> (FP + BLOCK_SHIFT));
         let Some(z) = self.water_below(bx, by, p.layer) else {
             return;

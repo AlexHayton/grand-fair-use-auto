@@ -1,0 +1,1 @@
+ALTER TABLE career ADD COLUMN classic_controls INTEGER NOT NULL DEFAULT 0;

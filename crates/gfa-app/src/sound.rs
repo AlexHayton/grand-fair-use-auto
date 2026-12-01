@@ -73,8 +73,9 @@ pub fn tick(
     dt_secs: f64,
     paused: bool,
     radio_next: bool,
-) {
+) -> crate::gamepad::Rumble {
     let [lx, ly, _] = world.player_pos();
+    let mut rumble = crate::gamepad::Rumble::default();
 
     // 1. Drain one-shot SFX and VOCALCOM speech emitted by the simulation.
     for ev in world.drain_audio() {
@@ -83,6 +84,9 @@ pub fn tick(
                 let cov = covered(&world.map, x, y, layer);
                 if let Some((gain, pan)) = positional(x, y, lx, ly, cov) {
                     audio.play_level_sfx(id, gain, pan, None);
+                    if !paused {
+                        rumble = rumble.merge(sfx_rumble(id, gain));
+                    }
                 }
             }
             AudioEvent::Voice { line, pos, cut } => match pos {
@@ -186,7 +190,7 @@ pub fn tick(
 
     if paused {
         audio.stop_loops();
-        return;
+        return rumble;
     }
 
     // 2. Continuous vehicle loops: engine note, tyre skid, bus air brake, horn.
@@ -338,6 +342,27 @@ pub fn tick(
         }
     }
     state.was_driving = driving;
+    rumble
+}
+
+fn sfx_rumble(id: u8, gain: f32) -> crate::gamepad::Rumble {
+    let g = gain.clamp(0.0, 1.0);
+    let (strong, weak, duration_ms) = match id {
+        snd::EXPLOSION => (0.85, 0.65, 260),
+        snd::ROCKET => (0.55, 0.35, 140),
+        snd::PISTOL => (0.25, 0.45, 70),
+        snd::MACHINEGUN => (0.18, 0.35, 55),
+        snd::FLAME => (0.12, 0.22, 65),
+        snd::CRASH | snd::IMPACT_HARD => (0.65, 0.40, 160),
+        snd::IMPACT_MED | snd::WALL => (0.38, 0.25, 110),
+        snd::IMPACT_LIGHT | snd::PUNCH | snd::BULLET_HIT => (0.15, 0.25, 60),
+        _ => return crate::gamepad::Rumble::default(),
+    };
+    crate::gamepad::Rumble {
+        strong: strong * g,
+        weak: weak * g,
+        duration_ms,
+    }
 }
 
 /// Drive GTA8.EXE's mission-brief chatter (`0xe4d20`) for spoken briefs

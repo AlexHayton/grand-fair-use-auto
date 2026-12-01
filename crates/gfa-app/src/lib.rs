@@ -9,6 +9,7 @@ mod career;
 mod checkpoint;
 mod controls;
 mod game;
+mod gamepad;
 mod hud;
 mod map_view;
 mod menu;
@@ -102,6 +103,9 @@ enum UserEvent {
     /// An on-screen button went down or up (the web page's touch buttons).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Touch(gfa_sim::input::Buttons, bool),
+    /// A virtual thumbstick moved on the web page's twin-stick touch overlay.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    TouchStick(bool, f32, f32),
     #[cfg(target_arch = "wasm32")]
     Pause,
 }
@@ -135,6 +139,7 @@ struct App {
     game: Option<Game>,
     hud: Option<hud::HudState>,
     controls: Controls,
+    gamepad: gamepad::GamepadInput,
     /// Shown in the overlay: why there is no city, for instance.
     status: String,
     started: Instant,
@@ -180,6 +185,7 @@ impl App {
             game: None,
             hud: None,
             controls: Controls::new(Vec3::new(centre, centre, 128.0)),
+            gamepad: gamepad::GamepadInput::new(),
             status: String::new(),
             started: Instant::now(),
             last_frame: Instant::now(),
@@ -259,6 +265,9 @@ impl App {
 
     fn apply_options(&mut self, options: &career::Options) {
         self.controls.bindings.clone_from(&options.keybindings);
+        self.controls.classic_controls = options.classic_controls;
+        #[cfg(target_arch = "wasm32")]
+        web::set_classic_controls(options.classic_controls);
         self.music_mode = options.music_mode;
         self.audio.radio.music_mode = options.music_mode;
         self.text_speed = options.text_speed;
@@ -624,8 +633,17 @@ impl App {
         let now = Instant::now();
         let elapsed = now - self.last_frame;
         self.last_frame = now;
-        // Direct Map hotkey (`M` by default): open the Map Screen straight from gameplay.
-        if self.controls.take_map_toggle()
+        let gp_nav = self.gamepad.poll();
+        if gp_nav.any() || self.gamepad.state.any_input() {
+            self.audio.unlock();
+        }
+        self.controls.set_gamepad(self.gamepad.state);
+        // Gamepad Start toggles pause during gameplay.
+        if gp_nav.pause && self.menu.is_none() && !self.pause.open && self.game.is_some() {
+            self.pause_game();
+        }
+        // Direct Map hotkey (`M` by default) or gamepad Select: open the Map Screen straight from gameplay.
+        if (self.controls.take_map_toggle() || gp_nav.map)
             && self.menu.is_none()
             && !self.pause.open
             && let Some(g) = &self.game
@@ -644,10 +662,37 @@ impl App {
         } else {
             elapsed.as_micros() as u64
         };
-        let input = self.controls.input();
-        let radio_next = self.controls.take_radio_next();
+        let play_ctx =
+            self.game
+                .as_ref()
+                .map_or_else(Default::default, |g| controls::PlayContext {
+                    driving: g.world.doing == gfa_sim::world::Doing::Driving,
+                    driving_tank: g.world.driving_tank(),
+                });
+        #[cfg(target_arch = "wasm32")]
+        if self.menu.is_none() && !pause_open && self.game.is_some() {
+            web::set_control_mode(if play_ctx.driving_tank {
+                "tank"
+            } else if play_ctx.driving {
+                "car"
+            } else {
+                "foot"
+            });
+        }
+        if let (Some(g), Some((_, surface))) = (self.game.as_ref(), self.gfx.as_ref()) {
+            let pos = gfa_render::sprites::from_sim(g.world.player_pos());
+            self.controls.update_mouse_aim(
+                &self.controls.camera(),
+                surface.size(),
+                Vec3::from(pos),
+            );
+        }
+        let input = self.controls.input_for(play_ctx);
+        let radio_next = self.controls.take_radio_next()
+            || (gp_nav.radio_next && self.menu.is_none() && !pause_open);
         let (rep_pager, show_area, rep_brief) = self.controls.take_hud_keys();
         let mut completed_job = None;
+        let mut frame_rumble = gamepad::Rumble::default();
         let frame = self.game.as_mut().map(|g| {
             let was_over = g.world.game_over;
             let ticks = if effective_paused {
@@ -686,7 +731,7 @@ impl App {
                 } else {
                     (None, false)
                 };
-            sound::tick(
+            frame_rumble = sound::tick(
                 &mut self.audio,
                 &mut self.sound_state,
                 &mut g.world,
@@ -704,6 +749,9 @@ impl App {
             );
             (g.frame(), g.floor_z(), ticks)
         });
+        if !effective_paused {
+            self.gamepad.rumble(frame_rumble);
+        }
         if let Some(job) = completed_job {
             self.capture(Some(job));
         }
@@ -782,6 +830,7 @@ impl App {
         let target = self.controls.target;
         let free_look = self.controls.free_look;
         let flying = self.controls.flying;
+        let reticle = self.controls.reticle(play_ctx, size);
         let hud = self.hud.as_ref();
         let game = self.game.as_ref();
         let pause = &mut self.pause;
@@ -821,6 +870,8 @@ impl App {
                     draw: scene.as_ref().map(|s| s.city.last_draw),
                     mesh: scene.as_ref().map(|s| s.city.mesh_stats),
                     inspect,
+                    reticle,
+                    gamepad_nav: gp_nav,
                 };
                 let pause_draw = match (pause_art.as_mut(), source, game, scene.as_ref()) {
                     (Some(art), Some(src), Some(g), Some(s)) if pause.open => {
@@ -1187,6 +1238,11 @@ impl ApplicationHandler<UserEvent> for App {
                     self.controls.touch(b, down)
                 }
             }
+            UserEvent::TouchStick(right, x, y) => {
+                if self.menu.is_none() && !self.pause.open {
+                    self.controls.touch_stick(right, x, y);
+                }
+            }
         }
     }
 
@@ -1437,6 +1493,10 @@ pub fn run_web(canvas_id: &str) {
     let proxy = event_loop.create_proxy();
     web::set_touch_sink(move |b, down| {
         let _ = proxy.send_event(UserEvent::Touch(b, down));
+    });
+    let proxy = event_loop.create_proxy();
+    web::set_touch_stick_sink(move |right, x, y| {
+        let _ = proxy.send_event(UserEvent::TouchStick(right, x, y));
     });
     let app = App::new(web::config_from_url(), event_loop.create_proxy());
     event_loop.spawn_app(app);

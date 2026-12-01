@@ -38,6 +38,7 @@ pub struct Menu {
     pub in_game: bool,
     pub options_done: bool,
     draft_filter: gfa_render::hud::HudFilter,
+    draft_classic_controls: bool,
     pub save: CareerSave,
     chapters: Vec<(u32, String)>,
     chapter: usize,
@@ -104,6 +105,7 @@ impl Menu {
             in_game: false,
             options_done: false,
             draft_filter: o.hud_filter,
+            draft_classic_controls: o.classic_controls,
             edit_name: String::new(),
             reset_row: 0,
             sounds: Vec::new(),
@@ -132,6 +134,7 @@ impl Menu {
         self.draft = self.settings;
         self.bindings = self.save.career.options.keybindings.clone();
         self.draft_filter = self.save.career.options.hud_filter;
+        self.draft_classic_controls = self.save.career.options.classic_controls;
     }
     pub fn name(&self) -> String {
         self.save.career.players[self.player].name.clone()
@@ -227,15 +230,16 @@ impl Menu {
                     self.draft = self.settings;
                     self.bindings = self.save.career.options.keybindings.clone();
                     self.draft_filter = self.save.career.options.hud_filter;
+                    self.draft_classic_controls = self.save.career.options.classic_controls;
                 } else if choose && !self.chapters.is_empty() {
                     self.sounds.push(MenuSfx::Confirm);
                     self.page = Page::Player;
                 }
             }
             Page::Options => {
-                c.text("MHEAD", "Options", 320., 176., Center);
+                c.text("MHEAD", "Options", 320., 172., Center);
                 push_nav(&mut self.sounds, dy);
-                self.option_row = cycle(self.option_row, dy, 5);
+                self.option_row = cycle(self.option_row, dy, 6);
                 let labels = [
                     format!("Sound: {}", self.draft[0]),
                     format!("Music: {}", self.draft[1]),
@@ -248,19 +252,32 @@ impl Menu {
                         ["Radio", "Constant"][usize::from(self.draft[3])]
                     ),
                     format!("HUD: {}", self.draft_filter.name()),
+                    format!(
+                        "Classic Controls: {}",
+                        if self.draft_classic_controls {
+                            "On"
+                        } else {
+                            "Off"
+                        }
+                    ),
                 ];
                 let mut adjust = dx;
                 for (row, label) in labels.iter().enumerate() {
-                    if c.action("MTEXT", label, 196., 224. + row as f32 * 30., Min)
+                    if c.action("MTEXT", label, 196., 214. + row as f32 * 26., Min)
                         .clicked()
                     {
                         self.option_row = row;
                         adjust = 1;
                     }
                 }
-                c.icon("KEY", frame, 114., 198. + self.option_row as f32 * 30.);
+                c.icon("KEY", frame, 114., 188. + self.option_row as f32 * 26.);
                 let row = self.option_row;
-                if row == 4 {
+                if row == 5 {
+                    if adjust != 0 {
+                        self.draft_classic_controls = !self.draft_classic_controls;
+                        self.sounds.push(MenuSfx::Confirm);
+                    }
+                } else if row == 4 {
                     use gfa_render::hud::HudFilter::*;
                     let filters = [Original, Epx, SmoothHd];
                     let i = filters
@@ -284,7 +301,7 @@ impl Menu {
                         }
                     }
                 }
-                if c.action("MTEXT", "K: Key bindings", 196., 389., Min)
+                if c.action("MTEXT", "K: Key bindings", 196., 386., Min)
                     .clicked()
                     || ui.input(|i| i.key_pressed(Key::K))
                 {
@@ -302,6 +319,7 @@ impl Menu {
                         options.music_mode,
                     ] = self.settings;
                     options.hud_filter = self.draft_filter;
+                    options.classic_controls = self.draft_classic_controls;
                     options.keybindings = self.bindings.clone();
                     self.save.commit();
                     self.options_done = self.in_game;

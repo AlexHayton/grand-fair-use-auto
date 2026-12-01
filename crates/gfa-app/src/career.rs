@@ -25,6 +25,7 @@ pub struct Options {
     pub music_mode: u8,
     pub keybindings: Bindings,
     pub hud_filter: gfa_render::hud::HudFilter,
+    pub classic_controls: bool,
 }
 
 #[derive(Clone)]
@@ -94,6 +95,7 @@ impl Career {
                 music_mode: original.map_or(0, |c| c.bytes[3].min(1)),
                 keybindings: Default::default(),
                 hud_filter: Default::default(),
+                classic_controls: false,
             },
         }
     }

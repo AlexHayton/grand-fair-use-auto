@@ -1,7 +1,7 @@
 //! Interactive top-down City Map screen: satellite tile rendering from the
 //! level's `.CMP` and `.G24`/`.GRY` style, pinch-to-zoom & mousewheel zoom,
 //! panning, district labels, and GTA world markers (player, respray, bomb
-//! shops, mission objective, payphones, cranes, and city services).
+//! shops, mission objective, cranes, and city services).
 
 use egui::{
     Align2, Color32, ColorImage, CornerRadius, FontId, Key, Pos2, Rect, Sense, Stroke, StrokeKind,
@@ -48,8 +48,6 @@ pub enum MarkerKind {
     SprayShop,
     /// Car bomb shop.
     BombShop,
-    /// Payphone (mission start). `ringing` highlights an active job phone.
-    Phone { ringing: bool },
     /// Export crane.
     Crane,
     /// Police station (`cmp.locations[0]`).
@@ -73,7 +71,6 @@ pub struct MapScreen {
     /// Layer visibility toggles.
     pub show_districts: bool,
     pub show_services: bool,
-    pub show_phones: bool,
     /// Lazily built top-down satellite texture for the current level.
     texture: Option<(String, TextureHandle)>,
     /// Pre-built CPU image ready to upload without stalling when the map opens.
@@ -95,7 +92,6 @@ impl MapScreen {
             pending_pinch: 0.0,
             show_districts: true,
             show_services: true,
-            show_phones: true,
             texture: None,
             pending_image: None,
         }
@@ -328,7 +324,7 @@ impl MapScreen {
             if gta_button(ui, back_label).clicked() {
                 go_back = true;
             }
-            if gta_button(ui, "Center").clicked() {
+            if center_on_player_button(ui).clicked() {
                 self.center_on_player(world);
                 self.clamp_center(map_rect);
             }
@@ -462,9 +458,16 @@ impl MapScreen {
         }
 
         // District labels.
-        if self.show_districts && self.zoom >= 2.2 {
-            let font_size = (self.zoom * 2.1).clamp(9.5, 16.0);
+        if self.show_districts {
+            let font_size = (self.zoom * 2.8).clamp(12.5, 22.0);
             let font = FontId::proportional(font_size);
+            let pad = vec2(
+                (font_size * 0.5).clamp(6.0, 11.0),
+                (font_size * 0.24).clamp(3.0, 5.5),
+            );
+            let label_bg = Color32::from_rgba_unmultiplied(10, 12, 18, 220);
+            let label_border = Stroke::new(1.5, GTA_GOLD.gamma_multiply(0.85));
+            let label_fg = Color32::from_rgb(255, 244, 204);
             for d in &world.map.cmp().districts {
                 if d.is_empty() || d.name.trim().is_empty() {
                     continue;
@@ -472,29 +475,28 @@ impl MapScreen {
                 let cx = f32::from(d.x) + f32::from(d.w) * 0.5;
                 let cy = f32::from(d.y) + f32::from(d.h) * 0.5;
                 let p = self.block_to_screen(cx, cy, map_rect);
-                if !map_rect.expand(80.0).contains(p) {
+                if !map_rect.expand(120.0).contains(p) {
                     continue;
                 }
                 let text = d.name.trim().to_uppercase();
-                painter.text(
-                    p + vec2(1.0, 1.0),
-                    Align2::CENTER_CENTER,
-                    &text,
-                    font.clone(),
-                    Color32::from_black_alpha(210),
+                let galley = painter.layout_no_wrap(text.clone(), font.clone(), label_fg);
+                let pill_rect = Rect::from_center_size(p, galley.size() + pad * 2.0);
+                painter.rect(
+                    pill_rect,
+                    CornerRadius::same(4),
+                    label_bg,
+                    label_border,
+                    StrokeKind::Inside,
                 );
-                painter.text(
-                    p,
-                    Align2::CENTER_CENTER,
-                    &text,
-                    font.clone(),
-                    Color32::from_rgba_unmultiplied(245, 236, 200, 185),
-                );
+                let text_pos = pill_rect.min + pad;
+                let shadow = painter.layout_no_wrap(text, font.clone(), Color32::BLACK);
+                painter.galley(text_pos + vec2(1.0, 1.0), shadow, Color32::BLACK);
+                painter.galley(text_pos, galley, label_fg);
             }
         }
 
         // Collect & draw markers.
-        let markers = collect_markers(world, self.show_phones, self.show_services);
+        let markers = collect_markers(world, self.show_services);
         let time = ui.input(|i| i.time) as f32;
         let mut hovered_marker: Option<(&MapMarker, Pos2)> = None;
         let mut best_dist_sq = 18.0_f32 * 18.0;
@@ -644,14 +646,6 @@ impl MapScreen {
                         .count(),
                 ),
                 (
-                    MarkerKind::Phone { ringing: true },
-                    "Payphone",
-                    markers
-                        .iter()
-                        .filter(|m| matches!(m.kind, MarkerKind::Phone { .. }))
-                        .count(),
-                ),
-                (
                     MarkerKind::Crane,
                     "Export Crane",
                     markers
@@ -715,12 +709,10 @@ impl MapScreen {
             );
             lui.add_space(4.0);
             lui.checkbox(&mut self.show_districts, "District Names");
-            lui.checkbox(&mut self.show_phones, "Payphones");
             lui.checkbox(&mut self.show_services, "Police / Hospital / Fire");
         } else {
             lui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut self.show_districts, "Districts");
-                ui.checkbox(&mut self.show_phones, "Phones");
                 ui.checkbox(&mut self.show_services, "Services");
             });
         }
@@ -738,6 +730,69 @@ pub(crate) fn gta_button(ui: &mut Ui, label: &str) -> egui::Response {
     .stroke(Stroke::new(1.0, PANEL_BORDER))
     .corner_radius(CornerRadius::same(4));
     ui.add(btn)
+}
+
+/// High-visibility gold primary button with a crosshair icon for centering on the player.
+fn center_on_player_button(ui: &mut Ui) -> egui::Response {
+    let ink = Color32::from_rgb(16, 18, 24);
+    let galley = ui.painter().layout_no_wrap(
+        "Center on Player".to_string(),
+        FontId::proportional(13.5),
+        ink,
+    );
+    let icon_w = 14.0;
+    let gap = 6.0;
+    let pad = vec2(10.0, 5.0);
+    let desired = vec2(
+        pad.x * 2.0 + icon_w + gap + galley.size().x,
+        (galley.size().y + pad.y * 2.0).max(26.0),
+    );
+    let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
+    let response = response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Center map on player [Space / C]");
+
+    if ui.is_rect_visible(rect) {
+        let fill = if response.is_pointer_button_down_on() {
+            Color32::from_rgb(218, 168, 54)
+        } else if response.hovered() {
+            Color32::from_rgb(255, 214, 102)
+        } else {
+            GTA_GOLD
+        };
+        let border = if response.hovered() {
+            Stroke::new(2.0, Color32::WHITE)
+        } else {
+            Stroke::new(1.5, Color32::from_rgb(255, 240, 180))
+        };
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            CornerRadius::same(5),
+            fill,
+            border,
+            StrokeKind::Inside,
+        );
+
+        // Crisp vector target/crosshair icon on the left.
+        let ic = pos2(rect.min.x + pad.x + icon_w * 0.5, rect.center().y);
+        let r = 4.6;
+        let stroke = Stroke::new(1.6, ink);
+        painter.circle_stroke(ic, r, stroke);
+        painter.circle_filled(ic, 1.5, ink);
+        painter.line_segment([ic + vec2(-r - 2.2, 0.0), ic + vec2(-r + 1.2, 0.0)], stroke);
+        painter.line_segment([ic + vec2(r - 1.2, 0.0), ic + vec2(r + 2.2, 0.0)], stroke);
+        painter.line_segment([ic + vec2(0.0, -r - 2.2), ic + vec2(0.0, -r + 1.2)], stroke);
+        painter.line_segment([ic + vec2(0.0, r - 1.2), ic + vec2(0.0, r + 2.2)], stroke);
+
+        let text_pos = pos2(
+            rect.min.x + pad.x + icon_w + gap,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        painter.galley(text_pos, galley, ink);
+    }
+
+    response
 }
 
 /// Player block coordinates `(bx, by)` in `0.0..256.0`.
@@ -765,11 +820,7 @@ pub fn district_at(cmp: &Cmp, bx: usize, by: usize) -> Option<&str> {
 }
 
 /// Collect all live markers from the simulation world.
-pub fn collect_markers(
-    world: &World,
-    include_phones: bool,
-    include_services: bool,
-) -> Vec<MapMarker> {
+pub fn collect_markers(world: &World, include_services: bool) -> Vec<MapMarker> {
     let mut out = Vec::new();
     let cmp = world.map.cmp();
 
@@ -819,28 +870,7 @@ pub fn collect_markers(
         }
     }
 
-    // 3. Payphones from the mission VM (ringing phones stand out).
-    if include_phones && let Some(vm) = &world.mission {
-        for phone in &vm.phones {
-            let ringing = phone.frame == 2 || phone.frame == 3;
-            let bx = phone.block[0] as f32 + 0.5;
-            let by = phone.block[1] as f32 + 0.5;
-            out.push(MapMarker {
-                bx,
-                by,
-                kind: MarkerKind::Phone { ringing },
-                label: if ringing {
-                    "Ringing Payphone".into()
-                } else {
-                    "Payphone".into()
-                },
-                detail: district_at(cmp, phone.block[0] as usize, phone.block[1] as usize)
-                    .map(|s| s.to_uppercase()),
-            });
-        }
-    }
-
-    // 4. Respray shops.
+    // 3. Respray shops.
     for sp in &world.sprays {
         out.push(MapMarker {
             bx: sp.bx as f32 + 0.5,
@@ -982,32 +1012,6 @@ fn draw_marker_icon(
                 center + vec2(4.4 * scale, -5.2 * scale),
                 1.8 * scale,
                 Color32::from_rgb(255, 240, 120),
-            );
-        }
-        MarkerKind::Phone { ringing } => {
-            let r = 6.8 * scale;
-            if ringing {
-                let pulse = 0.5 + 0.5 * (time * 7.0).sin();
-                painter.circle_stroke(
-                    center,
-                    (r + 2.0 + pulse * 3.5) * scale,
-                    Stroke::new(1.8 * scale, Color32::from_rgb(92, 240, 122)),
-                );
-            }
-            let bg = if ringing {
-                Color32::from_rgb(48, 208, 88)
-            } else {
-                Color32::from_rgb(38, 128, 68)
-            };
-            painter.circle_filled(center, r, bg);
-            painter.circle_stroke(center, r, Stroke::new(1.8 * scale, black));
-            // Stylized phone handset bar.
-            painter.line_segment(
-                [
-                    center + vec2(-3.2 * scale, -2.0 * scale),
-                    center + vec2(3.2 * scale, 2.0 * scale),
-                ],
-                Stroke::new(2.2 * scale, Color32::WHITE),
             );
         }
         MarkerKind::Crane => {
@@ -1338,7 +1342,7 @@ mod tests {
             used: false,
         });
 
-        let markers = collect_markers(&world, true, true);
+        let markers = collect_markers(&world, true);
         assert!(
             markers
                 .iter()

@@ -45,6 +45,8 @@ pub struct OverlayInfo<'a> {
     pub draw: Option<gfa_render::city::DrawStats>,
     pub mesh: Option<gfa_render::city_mesh::MeshStats>,
     pub inspect: Option<String>,
+    pub reticle: Option<crate::controls::Reticle>,
+    pub gamepad_nav: crate::gamepad::GamepadNav,
 }
 
 /// What the menu's buttons asked for this frame.
@@ -133,16 +135,29 @@ impl Overlay {
     ) -> OverlayActions {
         let mut actions = OverlayActions::default();
         let pause_open = pause.as_ref().is_some_and(|p| p.pause.open);
-        if !self.visible && menu.is_none() && !info.needs_setup && !pause_open && !info.show_notice
+        let draw_reticle =
+            info.reticle.is_some() && menu.is_none() && !pause_open && !info.needs_setup;
+        if !self.visible
+            && menu.is_none()
+            && !info.needs_setup
+            && !pause_open
+            && !info.show_notice
+            && !draw_reticle
         {
             return actions;
         }
         let (device, queue) = (&gpu.device, &gpu.queue);
-        let input = self.state.take_egui_input(window);
+        let mut input = self.state.take_egui_input(window);
+        if menu.is_some() || pause_open {
+            inject_gamepad_nav(&mut input.events, info.gamepad_nav);
+        }
         let mut debug_view = self.debug_view;
         let mut hud_filter = self.hud_filter;
         let show_debug = self.visible;
         let output = self.ctx.run_ui(input, |ui| {
+            if draw_reticle && let Some(reticle) = info.reticle {
+                draw_aim_reticle(ui.ctx(), reticle);
+            }
             if info.show_notice {
                 egui::Area::new(egui::Id::unique("checkpoint-status"))
                     .order(egui::Order::Tooltip)
@@ -253,6 +268,71 @@ impl Overlay {
         }
         actions
     }
+}
+
+fn inject_gamepad_nav(events: &mut Vec<egui::Event>, nav: crate::gamepad::GamepadNav) {
+    let mut tap = |key: egui::Key| {
+        for pressed in [true, false] {
+            events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+    };
+    if nav.dx < 0 {
+        tap(egui::Key::ArrowLeft);
+    } else if nav.dx > 0 {
+        tap(egui::Key::ArrowRight);
+    }
+    if nav.dy < 0 {
+        tap(egui::Key::ArrowUp);
+    } else if nav.dy > 0 {
+        tap(egui::Key::ArrowDown);
+    }
+    if nav.confirm {
+        tap(egui::Key::Enter);
+    }
+    if nav.cancel || nav.pause {
+        tap(egui::Key::Escape);
+    }
+}
+
+fn draw_aim_reticle(ctx: &egui::Context, reticle: crate::controls::Reticle) {
+    let ppp = ctx.pixels_per_point().max(1.0);
+    let center = egui::pos2(reticle.pos[0] / ppp, reticle.pos[1] / ppp);
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::unique("aim-reticle"),
+    ));
+    let (inner, outer) = if reticle.firing {
+        (6.0, 14.0)
+    } else {
+        (4.5, 11.5)
+    };
+    let color = if reticle.firing {
+        egui::Color32::from_rgb(255, 120, 70)
+    } else {
+        egui::Color32::from_rgb(242, 193, 78)
+    };
+    let shadow = egui::Stroke::new(3.0, egui::Color32::from_black_alpha(170));
+    let stroke = egui::Stroke::new(1.6, color);
+    let dirs = [
+        egui::vec2(1.0, 0.0),
+        egui::vec2(-1.0, 0.0),
+        egui::vec2(0.0, 1.0),
+        egui::vec2(0.0, -1.0),
+    ];
+    for d in dirs {
+        let a = center + d * inner;
+        let b = center + d * outer;
+        painter.line_segment([a, b], shadow);
+        painter.line_segment([a, b], stroke);
+    }
+    painter.circle_filled(center, 2.2, egui::Color32::from_black_alpha(180));
+    painter.circle_filled(center, 1.4, color);
 }
 
 fn panel(

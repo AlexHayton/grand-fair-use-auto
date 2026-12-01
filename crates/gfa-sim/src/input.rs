@@ -61,15 +61,36 @@ impl Buttons {
     }
 }
 
+/// Modern twin-stick / mouse-aim input for one tick (`None` in Classic controls).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct TwinStick {
+    /// World-space movement vector in `-127..=127` (`+x` east, `+y` south).
+    /// `(0, 0)` stands still.
+    pub move_x: i8,
+    pub move_y: i8,
+    /// Independent aim heading in `0..256` (`0` north, clockwise).
+    /// Used on foot (right stick / mouse cursor) and for tank turret aiming.
+    pub aim_angle: Option<u8>,
+}
+
 /// Everything the player does on one tick.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TickInput {
     pub buttons: Buttons,
+    pub twin_stick: Option<TwinStick>,
 }
 
 impl TickInput {
     pub fn new(buttons: Buttons) -> Self {
-        TickInput { buttons }
+        TickInput {
+            buttons,
+            twin_stick: None,
+        }
+    }
+
+    pub fn with_twin_stick(mut self, twin_stick: TwinStick) -> Self {
+        self.twin_stick = Some(twin_stick);
+        self
     }
 
     pub fn held(&self, b: Buttons) -> bool {
@@ -80,6 +101,18 @@ impl TickInput {
 impl SimHash for TickInput {
     fn sim_hash(&self, h: &mut StateHasher) {
         h.bytes(&self.buttons.0.to_le_bytes());
+        if let Some(ts) = self.twin_stick {
+            h.u8(1);
+            h.u8(ts.move_x as u8);
+            h.u8(ts.move_y as u8);
+            match ts.aim_angle {
+                Some(a) => {
+                    h.u8(1);
+                    h.u8(a);
+                }
+                None => h.u8(0),
+            }
+        }
     }
 }
 
@@ -118,12 +151,32 @@ impl InputLog {
         &self.changes
     }
 
-    /// `gfa-input 1`, then one `tick buttons-in-hex` line per change.
+    /// `gfa-input 1`, then one `tick buttons-in-hex [mx my aim|-]` line per change.
     pub fn to_text(&self) -> String {
         let mut s = String::from(LOG_MAGIC);
         s.push('\n');
         for (tick, input) in &self.changes {
-            let _ = writeln!(s, "{tick} {:04x}", input.buttons.0);
+            match input.twin_stick {
+                None => {
+                    let _ = writeln!(s, "{tick} {:04x}", input.buttons.0);
+                }
+                Some(ts) => match ts.aim_angle {
+                    Some(a) => {
+                        let _ = writeln!(
+                            s,
+                            "{tick} {:04x} {} {} {a}",
+                            input.buttons.0, ts.move_x, ts.move_y
+                        );
+                    }
+                    None => {
+                        let _ = writeln!(
+                            s,
+                            "{tick} {:04x} {} {} -",
+                            input.buttons.0, ts.move_x, ts.move_y
+                        );
+                    }
+                },
+            }
         }
         s
     }
@@ -142,13 +195,38 @@ impl InputLog {
                 continue;
             }
             let bad = || format!("input log line {}: `{line}`", n + 2);
-            let (tick, bits) = line.split_once(' ').ok_or_else(bad)?;
-            let tick: u32 = tick.parse().map_err(|_| bad())?;
-            let bits = u16::from_str_radix(bits.trim(), 16).map_err(|_| bad())?;
+            let mut parts = line.split_whitespace();
+            let tick: u32 = parts.next().ok_or_else(bad)?.parse().map_err(|_| bad())?;
+            let bits = u16::from_str_radix(parts.next().ok_or_else(bad)?, 16).map_err(|_| bad())?;
+            let twin_stick = match parts.next() {
+                None => None,
+                Some(mx_s) => {
+                    let move_x: i8 = mx_s.parse().map_err(|_| bad())?;
+                    let move_y: i8 = parts.next().ok_or_else(bad)?.parse().map_err(|_| bad())?;
+                    let aim_s = parts.next().ok_or_else(bad)?;
+                    let aim_angle = if aim_s == "-" {
+                        None
+                    } else {
+                        Some(aim_s.parse::<u8>().map_err(|_| bad())?)
+                    };
+                    if parts.next().is_some() {
+                        return Err(bad());
+                    }
+                    Some(TwinStick {
+                        move_x,
+                        move_y,
+                        aim_angle,
+                    })
+                }
+            };
             if log.changes.last().is_some_and(|c| c.0 >= tick) {
                 return Err(bad());
             }
-            log.changes.push((tick, TickInput::new(Buttons(bits))));
+            let input = match twin_stick {
+                Some(ts) => TickInput::new(Buttons(bits)).with_twin_stick(ts),
+                None => TickInput::new(Buttons(bits)),
+            };
+            log.changes.push((tick, input));
         }
         Ok(log)
     }
@@ -181,5 +259,25 @@ mod tests {
     fn edges() {
         let now = Buttons::UP.with(Buttons::ENTER, true);
         assert_eq!(now.pressed_since(Buttons::UP), Buttons::ENTER);
+    }
+
+    #[test]
+    fn twin_stick_log_round_trip() {
+        let mut log = InputLog::default();
+        let move_only = TickInput::new(Buttons::NONE).with_twin_stick(TwinStick {
+            move_x: 100,
+            move_y: -50,
+            aim_angle: None,
+        });
+        let move_and_aim = TickInput::new(Buttons::FIRE).with_twin_stick(TwinStick {
+            move_x: -127,
+            move_y: 64,
+            aim_angle: Some(192),
+        });
+        log.record(1, move_only);
+        log.record(5, move_and_aim);
+        log.record(9, TickInput::new(Buttons::UP));
+        let text = log.to_text();
+        assert_eq!(InputLog::from_text(&text).unwrap(), log);
     }
 }
