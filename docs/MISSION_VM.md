@@ -190,10 +190,17 @@ data. Which commands pay is to be read case by case as each is ported.
   briefs), and it skips 0xf20f0. AmiGTA1 treats the two as one.
 - **`KEEP_THIS_PROC`**: it sets the keep class to 1, then pays and moves
   on by p2.
-- **`KILL_PROCESS`** and **`KILL_SPEC_PROC`**: both work through the same
-  `KICKSTART` record. `KILL_SPEC_PROC` ends the one child that p4 (1 to 4)
-  picks, and pays. The record's slots are, in order, its +0x10, +0x14,
-  +0x18, +4 and +8; `KICKSTART`'s own child is in the first.
+- **`KILL_PROCESS`** also works through a `KICKSTART` record.
+- **`KILL_SPEC_PROC`** selects a child from the `KICKSTART` at p1.
+  Selector 1 targets its direct child. Selectors 2–4 address additional
+  entries, which a plain `KICKSTART` leaves empty. All 36 Liberty City
+  calls use selector 0. For example, child 1361 continues to the job-failure
+  message after referencing its own `1333 KICKSTART`.
+  In a headless original-game run, independent parent/child pairs stayed
+  live for selectors 0 and 2–4. Selector 1 ended only the child, even
+  when it issued the command itself. Further score and branch checks showed
+  that selector -1 and a never-run target both pay p5 and take p2. A child
+  selecting itself with 1 also pays before it stops.
 - **`ARROW`**:
   - p1 of -1 puts the arrow out (0xfef50).
   - Otherwise it points the arrow at p1's position (0x7acf0, in the

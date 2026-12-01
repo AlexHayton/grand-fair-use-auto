@@ -463,12 +463,17 @@ impl Vm {
             for (k, v) in p.iter_mut().enumerate() {
                 *v = c.p(k + 1);
             }
+            let op = Op::from_name(&c.name);
+            if op == Some(Op::Kickstart) {
+                // Its input p4 is unused. Only a KICKSTART that has run owns a record.
+                p[3] = -1;
+            }
             // The loader writes each label's index; a later line with the same
             // label wins, as it does there.
             vm.cmd_labels.insert(c.id, i);
             vm.cmds.push(Cmd {
                 label: c.id,
-                op: Op::from_name(&c.name),
+                op,
                 name: c.name.clone(),
                 p,
                 source_line: c.source_line,
@@ -1143,6 +1148,15 @@ impl Vm {
             self.trigger_set(trigger, TriggerState::Started);
         }
         let slot = (FIRST_SCRIPT_SLOT..SLOTS).find(|&s| !self.procs[s].in_use)?;
+        // A child can leave its slot through several paths (including a phone
+        // going out of reach). An old KICKSTART must never target its successor.
+        for record in &mut self.kicks {
+            for child in record {
+                if *child == slot as i32 {
+                    *child = -1;
+                }
+            }
+        }
         let Proc { keep, x2, .. } = self.procs[slot];
         self.procs[slot] = Proc {
             in_use: true,
@@ -1172,6 +1186,21 @@ impl Vm {
             }
             None => false,
         }
+    }
+
+    /// Take one child from the named KICKSTART. Its first child is selector 1.
+    fn take_kick_child(&mut self, label: i32, selector: i32) -> Option<usize> {
+        if !(1..=4).contains(&selector) {
+            return None;
+        }
+        let cmd = &self.cmds[*self.cmd_labels.get(&label)?];
+        if cmd.op != Some(Op::Kickstart) {
+            return None;
+        }
+        let record = self.kicks.get_mut(usize::try_from(cmd.p[3]).ok()?)?;
+        let child = std::mem::replace(&mut record[(selector - 1) as usize], -1);
+        let slot = usize::try_from(child).ok()?;
+        self.procs.get(slot)?.in_use.then_some(slot)
     }
 
     /// 0x7a7c0: end a process, re-arming its trigger.
@@ -1468,6 +1497,19 @@ impl Vm {
                     }
                 }
                 self.success(slot)
+            }
+            Op::KillSpecProc => {
+                // Selectors 1–4 pick one recorded child. Liberty City's selector
+                // zero leaves the child running its failure or completion script.
+                if let Some(target) = self.take_kick_child(p1, p4) {
+                    if target == slot {
+                        self.pay(slot, w);
+                        self.kill(slot);
+                        return Step::Moved;
+                    }
+                    self.kill(target);
+                }
+                self.paid(slot, w)
             }
             // 0xa1a98: p1's trigger disabled, whatever the declaration's kind;
             // this process forgets its own trigger, then pays and moves on.
@@ -2739,6 +2781,46 @@ mod tests {
         assert_eq!((v.cmds[1].p[3], v.cmds[1].p[4]), (0, 4), "record 0, slot 4");
         frames(&mut v, &mut w, 4);
         assert_eq!(jobs(&v), vec![(4, 104, "DONOWT")], "the child is gone");
+    }
+
+    #[test]
+    fn kill_spec_proc_self_target_pays_and_only_selector_one_ends_the_child() {
+        for selector in [-1, 0, 1, 2, 3, 4] {
+            let mut v = vm(&format!(
+                "-1\n1333 KICKSTART 1361 1500 0 0 0\n\
+                1361 KILL_SPEC_PROC 1333 1362 1399 {selector} 100\n\
+                1362 DONOWT 0 0 0 0 0\n1399 DONOWT 0 0 0 0 0\n1500 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 2);
+            assert_eq!(on(&v), (1500, "DONOWT"));
+            if selector == 1 {
+                assert!(jobs(&v).is_empty());
+            } else {
+                assert_eq!(jobs(&v), [(4, 1362, "DONOWT")]);
+            }
+            assert_eq!(w.paid, [100]);
+        }
+    }
+
+    #[test]
+    fn kill_spec_proc_leaves_unrelated_and_reused_slots_running() {
+        let mut v = vm("-1\n0 KICKSTART 100 1 0 0 0\n1 KICKSTART 101 2 0 0 0\n\
+            2 KILL_SPEC_PROC 90 3 -1 1 10\n3 KILL_SPEC_PROC 0 4 -1 1 20\n\
+            4 KICKSTART 102 5 0 -1 0\n5 KILL_SPEC_PROC 0 6 -1 1 30\n\
+            6 KILL_SPEC_PROC 4 7 -1 1 40\n7 KICKSTART 103 8 0 -1 0\n\
+            8 KICKSTART 100 9 0 -1 0\n9 KILL_SPEC_PROC 7 10 -1 1 50\n10 DONOWT 0 0 0 0 0\n\
+            90 KICKSTART 100 0 0 0 0\n100 DONOWT 0 0 0 0 0\n101 DONOWT 0 0 0 0 0\n\
+            102 DONOWT 0 0 0 0 0\n103 ARROW_OFF 0 -1 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert_eq!(jobs(&v), [(4, 100, "DONOWT"), (5, 101, "DONOWT")]);
+        frames(&mut v, &mut w, 3);
+        assert_eq!(jobs(&v), [(4, 102, "DONOWT"), (5, 101, "DONOWT")]);
+        frames(&mut v, &mut w, 4);
+        assert_eq!(on(&v), (10, "DONOWT"));
+        assert_eq!(jobs(&v), [(4, 100, "DONOWT"), (5, 101, "DONOWT")]);
+        assert_eq!(w.paid, [10, 20, 30, 40, 50]);
     }
 
     #[test]
