@@ -1625,6 +1625,10 @@ impl Vm {
                     self.failure(slot)
                 }
             }
+            Op::IncHeads => {
+                w.inc_heads(p1);
+                self.paid(slot, w)
+            }
             Op::DropWantedLevel => {
                 w.drop_wanted_level();
                 self.paid(slot, w)
@@ -2601,6 +2605,7 @@ mod tests {
         target: bool,
         score: i64,
         wanted: bool,
+        head_increments: Vec<i32>,
         train: Option<usize>,
         wrecks: Vec<usize>,
         crates: Vec<([i32; 3], i32, i32)>,
@@ -2679,6 +2684,9 @@ mod tests {
         }
         fn add_life(&mut self) {
             self.lives += 1;
+        }
+        fn inc_heads(&mut self, count: i32) {
+            self.head_increments.push(count);
         }
         fn drop_wanted_level(&mut self) {
             self.wanted = false;
@@ -2894,6 +2902,21 @@ mod tests {
         assert_eq!(jobs(&v), vec![(4, 120, "DONOWT")]);
         assert_eq!(w.paid, vec![40]);
         assert_eq!(v.decls[1].handle, 2);
+    }
+
+    #[test]
+    fn inc_heads_advances_and_pays_once() {
+        let mut v = vm("-1\n6181 INC_HEADS 2 0 0 -1 0\n6190 ARROW_OFF 0 0 0 0 0\n\
+            6200 INC_HEADS 1 30 99 -1 37\n99 DONOWT 0 -1 0 0 0\n30 DONOWT 0 -1 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (6190, "ARROW_OFF"));
+        assert_eq!(w.head_increments, [2]);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (30, "DONOWT"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.head_increments, [2, 1]);
+        assert_eq!(w.paid, [37]);
     }
 
     #[test]

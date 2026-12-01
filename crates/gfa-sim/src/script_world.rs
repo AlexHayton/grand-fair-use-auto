@@ -142,6 +142,7 @@ pub trait ScriptWorld {
     /// times his multiplier.
     fn pay(&mut self, points: i32);
     fn score(&self) -> i64;
+    fn inc_heads(&mut self, count: i32);
     fn drop_wanted_level(&mut self);
     fn add_life(&mut self);
     fn player_train(&self) -> Option<usize>;
@@ -347,6 +348,12 @@ impl ScriptWorld for World {
         let lives = self.lives as u8;
         if !matches!(lives, 99 | 255) {
             self.lives = i32::from(lives.wrapping_add(1));
+        }
+    }
+
+    fn inc_heads(&mut self, count: i32) {
+        if let Some(line) = self.score.inc_heads(count) {
+            self.say(line);
         }
     }
 

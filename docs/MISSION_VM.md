@@ -104,7 +104,7 @@ another section first, a stale index from that section is used.
 (0x7a980, then 0xca190 with `100, 100, 0`). Read so far:
 - **Pays:** `SURVIVE`, `DISABLE`, `ENABLE`, `COMPARE`, `INCCOUNT`,
   `DECCOUNT`, `ADD_A_LIFE`, `POWERUP_OFF`, `IS_POWERUP_DONE`, `PARKED_ON`, `ARROWCAR`, `ARROWPED`,
-  `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`, `IS_GOAL_DEAD`, `PARK`, `FREEZE_TIMED`.
+  `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`, `IS_GOAL_DEAD`, `PARK`, `FREEZE_TIMED`, `INC_HEADS`.
 - **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`,
   `POWERUP_ON`, `PED_ON`, `ANSWER`. In the brief commands, p5 is the text key.
 - **From AmiGTA1, not read:** `CANCEL_BRIEFING` pays; `P_BRIEF`,
@@ -124,6 +124,15 @@ data. Which commands pay is to be read case by case as each is ported.
   with both ordinary and endless lives.
 - **`DONOWT`** (and `DRIVEON` and the two `XXXX` entries): the empty case.
   The process stays on the command.
+- **`INC_HEADS`** pays p5 and advances by p2 at every wanted level.
+  From zero, one or two heads, p1 values 1–3 request that many additional
+  heads, capped at four. Other values request four. The command sets heat
+  to one above the target city's threshold and reports one firearm crime,
+  which adds another point of heat. From three heads it sets heat to zero
+  before reporting the crime, leaving one heat and zero heads. At four it
+  skips both writes. In the DOSBox-X Liberty City probe, consecutive
+  increments of 2, 1, 1 produced heat values 253, 353 and 1. After
+  `BANK_ROBBERY`, an increment paid 37 and preserved all 1,000 heat.
 - **`FREEZE_TIMED`** replaces the player's signed countdown at 0x3ba5f1
   with p1, pays p5 and advances by p2. Positive values decrease once per DOS
   frame, including the frame that runs the command. A DOSBox-X probe that

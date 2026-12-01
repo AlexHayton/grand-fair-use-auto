@@ -336,6 +336,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::Compare,
     Op::ScoreCheck,
     Op::DropWantedLevel,
+    Op::IncHeads,
     Op::AddALife,
     Op::IsPlayerOnTrain,
     Op::WreckATrain,
