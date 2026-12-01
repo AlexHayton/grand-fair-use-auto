@@ -364,6 +364,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::GeneralOnscreen,
     Op::Arrow,
     Op::Arrowcar,
+    Op::Arrowped,
     Op::ArrowOff,
     Op::PowerupOn,
     Op::PowerupOff,
@@ -371,7 +372,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 ];
 
 /// Commands the VM carries out for only some of their uses.
-pub const PARTIAL_OPS: &[Op] = &[];
+pub const PARTIAL_OPS: &[Op] = &[Op::PedOn];
 
 /// The declarations gfa-sim reads. The world loads the start, crates and
 /// shops with the level (`World::load_section`, `Pickups::from_section`);
@@ -400,6 +401,7 @@ pub const READ_DECLS: &[DeclKind] = &[
     DeclKind::Counter,
     DeclKind::Target,
     DeclKind::Futurecar,
+    DeclKind::Futureped,
     DeclKind::Parked,
     DeclKind::MissionCounter,
     DeclKind::SecretMissionCounter,

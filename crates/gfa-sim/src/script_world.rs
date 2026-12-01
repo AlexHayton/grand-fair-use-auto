@@ -162,6 +162,13 @@ pub trait ScriptWorld {
     /// not, still on block `(bx, by)`?
     fn powerup_there(&self, bx: i32, by: i32) -> bool;
 
+    /// Spawn a mission pedestrian at the declaration's original pixel coordinates.
+    /// The slot is the script handle. The serial identifies this spawn during cleanup.
+    fn ped_on(&mut self, pos: [i32; 3], turn: i32, remap: i32) -> Option<(usize, u64)>;
+    fn ped_remove(&mut self, serial: u64);
+    /// Current position of a pedestrian slot in original 16.16 pixels.
+    fn ped_pos(&self, slot: usize) -> Option<[i32; 3]>;
+
     /// `PARKED_ON`'s car (GTA8.EXE's 0xedfd0, then 0xefd10): the original's
     /// model `model` standing at block `[bx, by, bz]`'s centre, turned
     /// `turn` (1024 steps a turn). The map loader hands a parked car's
@@ -399,6 +406,29 @@ impl ScriptWorld for World {
 
     fn powerup_there(&self, bx: i32, by: i32) -> bool {
         self.pickups.first_at(bx, by).is_some()
+    }
+
+    fn ped_on(&mut self, [x, y, z]: [i32; 3], turn: i32, remap: i32) -> Option<(usize, u64)> {
+        let layer = (crate::map::LAYERS - 1 - (z >> 6)).clamp(0, crate::map::LAYERS - 1);
+        let slot = self.peds.spawn_mission_slot(
+            i64::from(x) << 15,
+            i64::from(y) << 15,
+            layer,
+            turn / 4,
+            remap,
+        )?;
+        Some((slot, self.peds.p[slot].serial))
+    }
+
+    fn ped_remove(&mut self, serial: u64) {
+        self.peds.take_mission(serial);
+    }
+
+    fn ped_pos(&self, slot: usize) -> Option<[i32; 3]> {
+        let p = self.peds.p.get(slot).filter(|p| p.alive)?;
+        let ground = self.map.ground_z(p.x as i32, p.y as i32, p.layer);
+        let z = ((crate::map::LAYERS - 1) * 64 - 2) << 16;
+        Some([(p.x << 1) as i32, (p.y << 1) as i32, z - 2 * ground])
     }
 
     /// The car stands on the block's lowest ground, as a crate does. The

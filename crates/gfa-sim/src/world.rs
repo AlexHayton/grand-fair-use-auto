@@ -354,6 +354,10 @@ macro_rules! checkpoint_fields {
                 let mut bytes = Vec::new();
                 bincode::options().serialize_into(&mut bytes, &self.map.edits())?;
                 $(bincode::options().serialize_into(&mut bytes, &self.$field)?;)+
+                if let Some(vm) = &self.mission {
+                    bytes.extend_from_slice(b"PED1");
+                    bincode::options().serialize_into(&mut bytes, &vm.temporary_peds)?;
+                }
                 Ok(bytes)
             }
             pub fn restore_checkpoint(&mut self, mut input: &[u8]) -> bincode::Result<()> {
@@ -362,6 +366,20 @@ macro_rules! checkpoint_fields {
                 let edits = codec.deserialize_from(&mut input)?;
                 self.map.apply_edits(edits);
                 $(self.$field = codec.deserialize_from(&mut input)?;)+
+                if let Some(vm) = &mut self.mission {
+                    if let Some(mut tail) = input.strip_prefix(b"PED1") {
+                        vm.temporary_peds = codec.deserialize_from(&mut tail)?;
+                        input = tail;
+                    } else if input.is_empty() {
+                        // Older VMs loaded FUTUREPED with an empty handle.
+                        for d in &mut vm.decls {
+                            if d.kind == Some(crate::mission::DeclKind::Futureped) && d.handle == -1 {
+                                d.handle = d.nums.first().copied().unwrap_or(0);
+                                d.second = d.nums.get(1).copied().unwrap_or(0);
+                            }
+                        }
+                    }
+                }
                 if !input.is_empty() || self.traffic.n > self.traffic.cars.len()
                     || self.arms.weapon >= self.arms.ammo.len() {
                     return Err(bincode::ErrorKind::Custom("invalid checkpoint".into()).into());

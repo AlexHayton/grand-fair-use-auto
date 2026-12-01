@@ -128,7 +128,10 @@ them.
     rectangle on each visit, using declaration coordinates for unspawned targets;
   - `ARROW` marks a fixed position, including the declared position of an
     unspawned mission target. `ARROWCAR` follows a bound mission car and
-    leaves the current marker alone when its target has no car;
+    leaves the current marker alone when its target has no car.
+    `ARROWPED` reads a pedestrian slot from the named declaration and follows
+    its current occupant each frame. A handle of -1 preserves the marker.
+    `PED_ON` supports spawning a `FUTUREPED` at its declared pixel coordinates;
   - doors: `DOOR_ON` enables automatic operation for garage doors and barriers,
     including their vehicle checks. `DOOR_OFF` disables it.
     `OPEN_DOOR` starts opening them immediately, and `CLOSE_DOOR` closes them.
@@ -178,9 +181,9 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 46 of them, 15253 of the 20130 lines (75.7%), and 0 more in part (0 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 47 of them, 15423 of the 20130 lines (76.6%), and 1 more in part (392 lines).
 
-Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 22 of them, 3061 of the 4568 lines (67.0%).
+Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 23 of them, 3485 of the 4568 lines (76.2%).
 
 | No. | Command                    | Lines | [1] | [2] | [102] | [103] | [202] | [203] | gfa-sim |
 | --: | -------------------------- | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
@@ -199,7 +202,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  20 | `DECCOUNT`                 |   435 |  39 |  35 |    59 |    62 |    87 |   153 | yes     |
 | 101 | `KILL_SPEC_PROC`           |   418 |  16 |  20 |    85 |    47 |   160 |    90 | yes     |
 |  26 | `ARROW`                    |   393 |  72 |  93 |    91 |    62 |    39 |    36 | yes     |
-|  31 | `PED_ON`                   |   392 |  23 |  39 |    54 |    98 |    85 |    93 |         |
+|  31 | `PED_ON`                   |   392 |  23 |  39 |    54 |    98 |    85 |    93 | part    |
 | 128 | `COMPARE`                  |   331 |  64 |  67 |    11 |    12 |    65 |   112 | yes     |
 | 110 | `SPEECH_BRIEF`             |   313 |  36 |  54 |    49 |    30 |    57 |    87 | yes     |
 | 142 | `RESET_KF`                 |   280 |  21 |  21 |    34 |    34 |    80 |    90 |         |
@@ -209,7 +212,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  67 | `CHANGE_TYPE`              |   242 |   0 |   0 |     9 |     1 |   205 |    27 |         |
 |  90 | `IS_PED_IN_CAR`            |   223 |  38 |  56 |    43 |    17 |    46 |    23 | yes     |
 |  98 | `KILL_SIDE_PROC`           |   179 |  79 | 100 |     0 |     0 |     0 |     0 | yes     |
-|  51 | `ARROWPED`                 |   170 |  19 |  12 |    32 |    36 |    35 |    36 |         |
+|  51 | `ARROWPED`                 |   170 |  19 |  12 |    32 |    36 |    35 |    36 | yes     |
 |  65 | `PLAIN_EXPL_BUILDING`      |   167 |  40 |   0 |     0 |    17 |    48 |    62 |         |
 | 114 | `PED_WEAPON`               |   164 |   0 |   1 |     4 |    39 |    21 |    99 |         |
 | 133 | `IS_POWERUP_DONE`          |   158 |  18 |  18 |    20 |    22 |    38 |    42 | yes     |
@@ -320,7 +323,7 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 | --: | ------------------------ | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
 |  50 | `POWERUP`                |  1009 | 151 | 151 |   201 |   198 |   150 |   158 | yes     |
 |   7 | `TELEPHONE`              |   691 | 128 | 128 |    90 |    89 |   128 |   128 | yes     |
-|  24 | `FUTUREPED`              |   424 |  31 |  49 |    57 |    98 |    85 |   104 |         |
+|  24 | `FUTUREPED`              |   424 |  31 |  49 |    57 |    98 |    85 |   104 | yes     |
 |   8 | `TRIGGER`                |   420 |  55 |  79 |    80 |    76 |    55 |    75 | yes     |
 |  15 | `DUMMY`                  |   388 |  95 |  48 |    38 |    50 |    89 |    68 |         |
 |  51 | `BLOCK_INFO`             |   253 |   0 |   1 |    16 |     2 |   206 |    28 |         |

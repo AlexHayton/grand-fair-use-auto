@@ -103,10 +103,10 @@ another section first, a stale index from that section is used.
 **Pay.** On the success path, most commands pay p5 to the root player
 (0x7a980, then 0xca190 with `100, 100, 0`). Read so far:
 - **Pays:** `SURVIVE`, `DISABLE`, `ENABLE`, `COMPARE`, `INCCOUNT`,
-  `DECCOUNT`, `ADD_A_LIFE`, `POWERUP_OFF`, `IS_POWERUP_DONE`, `PARKED_ON`, `ARROWCAR`,
+  `DECCOUNT`, `ADD_A_LIFE`, `POWERUP_OFF`, `IS_POWERUP_DONE`, `PARKED_ON`, `ARROWCAR`, `ARROWPED`,
   `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`, `IS_GOAL_DEAD`, `PARK`.
 - **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`,
-  `POWERUP_ON`, `ANSWER`. In the brief commands, p5 is the text key.
+  `POWERUP_ON`, `PED_ON`, `ANSWER`. In the brief commands, p5 is the text key.
 - **From AmiGTA1, not read:** `CANCEL_BRIEFING` pays; `P_BRIEF`,
   `P_BRIEF_TIMED` and `MESSAGE_BRIEF` do not.
 
@@ -213,11 +213,25 @@ data. Which commands pay is to be read case by case as each is ported.
     original's pixels). A position exactly on a block corner is nudged to
     the block's centre. For a `TELEPHONE` that is its block's centre, the
     same as the phone itself. The VM records the current position of the
-    player or a live script-created car. Other targets use their mission
-    declaration coordinates, as in AmiGTA1. The marker stays at that point.
+    player, a live script-created pedestrian or a live script-created car.
+    Other targets use their mission declaration coordinates, as in AmiGTA1.
+    The marker stays at that point.
   - 0xfee50 sets the target and starts the easing again from 0 (see _The
     arrow_).
   - It pays and moves on by p2.
+- **`ARROWPED`** reads the pedestrian slot named by p1 and resets the
+  arrow's easing. With a handle of -1 it leaves the previous marker in
+  place. Both cases pay p5 and take p2. In DOSBox-X, an unspawned
+  `FUTUREPED 0 512` selected slot 0. With -1 in place of 0 the fixed
+  marker survived. Both runs jumped over a failure label and scored 137
+  (37 from the arrow, 100 from the success branch).
+- **`PED_ON`** on a `FUTUREPED` makes a mission pedestrian at its original
+  pixel coordinates with the declaration's heading and p4's clothing remap.
+  Repeating it makes a second pedestrian and replaces the declaration's
+  handle. A DOSBox-X run with p5 values 13 and 17 for the two spawns scored
+  only the subsequent arrow and success-branch rewards. The VM keeps the
+  serial of each temporary spawn for cleanup. Mission NPC boarding and
+  changing their AI with `CHANGE_PED_TYPE` are still separate opcode work.
 - **`ARROW_OFF`**: it puts the arrow out, pays and moves on by p2.
 - **`DOOR_ON`** (0xa293f) and **`DOOR_OFF`** (0xa298f):
   - They read p1's handle as a door record, with no check on the kind, and
@@ -842,9 +856,13 @@ Read in GTA8.EXE and checked against RAM dumps of it in play
     0x3e73e6, what it follows at +0 (1, a fixed point), the margin's kind
     0 at +0x12, the easing (0x3e74f0) back to 0, and on (0x3e74d8).
   - `ARROWCAR` sets it to follow a car (0xfedd0): +0 is 0 and +4 the car,
-    with the margin's kind 0, the easing 0, and on. 0xfee10 is the same
-    with 3, which reads as a ped. Other setters set the second arrow or
-    the margin's kind; the commands that use them are not read.
+    with the margin's kind 0, the easing 0, and on. `ARROWPED` sets kind 3 (0xfee10).
+    In a DOSBox-X probe a walking pedestrian kept the same arrow slot
+    through boarding a car. Once seated (ped state 7), his position was
+    (6818, 7641) with the player at (6816, 7840). The VM regression test
+    reproduces the captured arrow object's 16.16 coordinates. Other setters
+    set the second arrow or the margin's kind; the commands that use them
+    are not read.
   - 0xfef50 clears it.
 - **What it points at** is read each frame (0xfefe0), by +0: 0 a car's
   position (0x1aa50), 1 the fixed target, 3 a ped's (0xc5c50), 4 a
@@ -964,8 +982,8 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
     with 18 seconds, and `210 ANSWER` rings phone 72 for him. If he picks
     it up, `211 CANCEL_BRIEFING` takes the pager down, `212 POWERUP_ON`
     puts out a kill frenzy crate, and `230 SPEECH_BRIEF` shows 1005. The
-    run then waits on `274 PED_ON`. If it rings out, `422 MESSAGE_BRIEF`
-    shows 2501 and `475 RESET` puts the phones back for another go.
+    run then spawns pedestrian 252, parks car 253 and waits at `278 BANK_ALARM_ON`.
+    If it rings out, `422 MESSAGE_BRIEF` shows 2501 and `475 RESET` puts the phones back for another go.
   - **The train.** At the station, 6120 waits for the player to board and
     saves the train in declaration 506. After mobile brief 1126 and the
     delay, 6160 wrecks that train and pays 50000. The section 2 job uses
@@ -973,9 +991,8 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
   - **The checks.** `tools/scripts/mission_opening.txt`,
     `mission_crates.txt`, `mission_phones.txt`, `mission_job1.txt`,
     `mission_job2.txt`, `mission_job2_missed.txt` and `mission_train.txt` check this.
-- **Next:** the second job's people (`PED_ON`, `ARROWPED`, `PED_BACK`, from
-  the `FUTUREPED`s) and its bank (`BANK_ALARM_ON`, `BANK_ROBBERY`,
-  `BANK_ALARM_OFF`), and its side processes (`IS_PED_ARRESTED`).
+- **Next:** the second job's pedestrian boarding (`PED_BACK`) and its bank
+  (`BANK_ALARM_ON`, `BANK_ROBBERY`, `BANK_ALARM_OFF`), and its side processes (`IS_PED_ARRESTED`).
 - **Still to read:**
   - the other trigger types;
   - the brief clean-ups (0x102260, 0x1029a0), kinds 0 and 2 of the brief

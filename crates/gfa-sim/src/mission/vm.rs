@@ -305,14 +305,15 @@ impl Proc {
 }
 
 /// What the arrow follows (its +0, read each frame by 0xfefe0). The
-/// original also follows a ped (3) and a player (4), whose setters' commands
-/// are not ported.
+/// player target (4) is still unused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Follows {
     /// 1: a fixed point (`ARROW`, 0xfee50).
     Point,
     /// 0: a car the script made, by its handle (`ARROWCAR`, 0xfedd0).
     Car(usize),
+    /// 3: a slot in the pedestrian pool (`ARROWPED`).
+    Ped(usize),
 }
 
 /// The arrow `ARROW` and `ARROWCAR` put up (GTA8.EXE's first arrow,
@@ -399,6 +400,10 @@ pub struct Vm {
     /// the world's handle for each. Such a declaration has become a `CAR`
     /// whose handle is its index here (GTA8.EXE's is the car's own index).
     pub cars: Vec<u64>,
+    /// Serials of temporary people created since the last mission cleanup.
+    // Stored after the v2 checkpoint fields so older VM records still decode.
+    #[serde(skip)]
+    pub(crate) temporary_peds: Vec<u64>,
     /// The car the player is parking (`PARK`, 0x26d6cc), from the first
     /// frame he sits in one with the command running.
     park_car: Option<u64>,
@@ -447,6 +452,7 @@ impl Vm {
             phone_lock: false,
             phones: Vec::new(),
             cars: Vec::new(),
+            temporary_peds: Vec::new(),
             park_car: None,
             clock: 0,
             events: Vec::new(),
@@ -520,6 +526,7 @@ impl Vm {
                 | DeclKind::Target
                 | DeclKind::Future
                 | DeclKind::Powerup
+                | DeclKind::Futureped
                 | DeclKind::Futurecar,
             ) => {
                 decl.handle = a;
@@ -868,6 +875,12 @@ impl Vm {
     fn target_pixels(&self, label: i32, w: &dyn ScriptWorld) -> Option<[i32; 3]> {
         let index = self.decl_index(label);
         let d = self.decls.get(index)?;
+        if d.kind == Some(DeclKind::Ped)
+            && let Ok(slot) = usize::try_from(d.handle)
+            && let Some(pos) = w.ped_pos(slot)
+        {
+            return Some(pos.map(|px| px >> 16));
+        }
         let [x, y, z] = original_pixels(d);
         let live = match d.kind {
             Some(DeclKind::Player) => Some(w.player_view().at),
@@ -972,6 +985,9 @@ impl Vm {
                 arrow.target[0] = x;
                 arrow.target[1] = y;
             }
+        }
+        if let Follows::Ped(slot) = arrow.follows {
+            arrow.target = w.ped_pos(slot).unwrap_or([0; 3]);
         }
         let v = w.player_view();
         let (px, py) = v.at;
@@ -1243,6 +1259,9 @@ impl Vm {
     /// Release temporary mission cars to traffic, including a car the player
     /// has taken. Fleet serials remain stable for scheduled removal events.
     fn clean_up(&mut self, w: &mut dyn ScriptWorld) {
+        for serial in self.temporary_peds.drain(..) {
+            w.ped_remove(serial);
+        }
         for d in &mut self.decls {
             if d.flag == 0 && d.kind == Some(DeclKind::Car) && d.handle >= 0 {
                 if let Some(&car) = self.cars.get(d.handle as usize) {
@@ -1680,22 +1699,61 @@ impl Vm {
                 self.log.push(format!("mission: car {p1} parked"));
                 self.paid(slot, w)
             }
-            // 0xa2306: the arrow follows p1's car (0xfedd0, which puts it up
-            // and starts the easing again from 0). A handle of -1 leaves the
-            // arrow as it is. Then pay and move on.
-            Op::Arrowcar => {
-                if let Some(i) = self.bound_car(self.decl_index(p1)) {
+            Op::PedOn => {
+                let index = self.decl_index(p1);
+                let Some(d) = self.decls.get_mut(index) else {
+                    return self.failure(slot);
+                };
+                if !matches!(d.kind, Some(DeclKind::Futureped | DeclKind::Ped)) {
+                    return Step::Wait("PED_ON needs a pedestrian declaration");
+                }
+                let turn = d.nums.get(1).copied().unwrap_or(0);
+                let Some((ped, serial)) = w.ped_on(d.pos, turn, p4) else {
+                    return self.failure(slot);
+                };
+                d.kind = Some(DeclKind::Ped);
+                d.handle = ped as i32;
+                if d.flag == 0 {
+                    self.temporary_peds.push(serial);
+                }
+                self.log.push(format!("mission: pedestrian {p1} spawned"));
+                self.success(slot)
+            }
+            // ARROWPED reads the raw slot even before PED_ON. A handle of
+            // -1 leaves the existing marker alone. Both setters restart the
+            // easing, pay p5 and take p2.
+            Op::Arrowcar | Op::Arrowped => {
+                let index = self.decl_index(p1);
+                let follows = if op == Op::Arrowped {
+                    self.decls.get(index).and_then(|d| {
+                        let handle = if d.kind == Some(DeclKind::Dummy) {
+                            d.nums.get(1).copied().unwrap_or(0)
+                        } else {
+                            d.handle
+                        };
+                        let slot = handle as u16;
+                        (slot != u16::MAX).then_some(Follows::Ped(usize::from(slot)))
+                    })
+                } else {
+                    self.bound_car(index).map(Follows::Car)
+                };
+                if let Some(follows) = follows {
                     let (target, at, from) = self
                         .arrow
                         .map_or(([0; 3], None, (0, 0)), |a| (a.target, a.at, a.from));
                     self.arrow = Some(Arrow {
-                        follows: Follows::Car(i),
+                        follows,
                         target,
                         ease: 0,
                         at,
                         from,
                     });
-                    self.log.push(format!("mission: arrow at car {p1}"));
+                    let kind = if op == Op::Arrowped {
+                        "pedestrian"
+                    } else {
+                        "car"
+                    };
+                    self.log.push(format!("mission: arrow at {kind} {p1}"));
                 }
                 self.paid(slot, w)
             }
@@ -1706,8 +1764,7 @@ impl Vm {
             // `DUMMY`).
             Op::IsPedInCar => {
                 let target = self.decls.get(self.decl_index(p1));
-                // Only PLAYER has a live ped binding. FUTUREPED and DUMMY
-                // have no occupant to check until a command binds them.
+                // Scripted NPC boarding is not implemented yet.
                 let model = match target.and_then(|d| d.kind) {
                     Some(DeclKind::Player) => w.player_in_car(),
                     _ => None,
@@ -1734,8 +1791,7 @@ impl Vm {
             }
             // 0xa5658: is p1 dead (0x7af40 gives it no health)? Then pay and
             // take p2, otherwise p3. A made ped (kind 99) with p4 above 0
-            // must also have been killed by p4 (its +0x54); no ported command
-            // makes one.
+            // must also have been killed by p4 (its +0x54).
             Op::IsGoalDead => {
                 let index = self.decl_index(p1);
                 let dead = if self
@@ -2299,6 +2355,9 @@ impl Vm {
                 h.i32(*v);
             }
         }
+        for &serial in &self.temporary_peds {
+            h.bytes(&serial.to_le_bytes());
+        }
         for &c in &self.cars {
             h.bytes(&c.to_le_bytes());
         }
@@ -2308,7 +2367,11 @@ impl Vm {
                 h.i32(match a.follows {
                     Follows::Point => -1,
                     Follows::Car(i) => i as i32,
+                    Follows::Ped(_) => -2,
                 });
+                if let Follows::Ped(i) = a.follows {
+                    h.u32(i as u32);
+                }
                 for v in a.target {
                     h.i32(v);
                 }
@@ -2465,6 +2528,8 @@ mod tests {
         crates: Vec<([i32; 3], i32, i32)>,
         /// The camera's depth, if not at rest (80).
         depth: Option<i32>,
+        /// The pedestrian position from the original-game arrow probe.
+        ped: Option<[i32; 3]>,
         /// The cars `car_on` made.
         made: Vec<FakeCar>,
         /// The car he is at the wheel of.
@@ -2560,6 +2625,13 @@ mod tests {
         fn powerup_there(&self, bx: i32, by: i32) -> bool {
             self.crates.iter().any(|c| c.0[..2] == [bx, by])
         }
+        fn ped_on(&mut self, _: [i32; 3], _: i32, _: i32) -> Option<(usize, u64)> {
+            None
+        }
+        fn ped_pos(&self, slot: usize) -> Option<[i32; 3]> {
+            if slot == 0 { self.ped } else { None }
+        }
+        fn ped_remove(&mut self, _: u64) {}
         fn car_on(&mut self, model: i32, block: [i32; 3], turn: i32) -> Option<u64> {
             if self.no_room {
                 return None;
@@ -3684,6 +3756,48 @@ mod tests {
         frames(&mut v, &mut w, 1);
         assert_eq!(on(&v), (3, "DONOWT"), "p3, unpaid");
         assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn arrowped_placement_after_the_ped_boards_matches_the_dos_capture() {
+        let mut v = vm(
+            "252 (6800,7790,256) FUTUREPED 0 512\n-1\n0 ARROWPED 252 0 -1 0 0\n1 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            at: Some((6816, 7840)),
+            depth: Some(78),
+            ped: Some([6800 << 16, 7790 << 16, 254 << 16]),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        // In the probe CHANGE_PED_TYPE 2 sent him to a car. At state 7
+        // his slot still held this position, just beyond the view rectangle.
+        w.ped = Some([6818 << 16, 7641 << 16, 254 << 16]);
+        frames(&mut v, &mut w, 20);
+        let (x, y, _) = v.arrow.unwrap().at.unwrap();
+        assert_eq!((x, y), (446_713_878, 510_460_006));
+    }
+
+    #[test]
+    fn arrowped_reads_the_raw_slot_and_only_minus_one_preserves_the_marker() {
+        for (kind, nums, expected) in [
+            ("FUTUREPED", "-1 0", Follows::Point),
+            ("FUTUREPED", "0 512", Follows::Ped(0)),
+            ("FUTUREPED", "99 0", Follows::Ped(99)),
+            ("DUMMY", "0 12", Follows::Ped(12)),
+            ("FUTURECAR", "18 256", Follows::Ped(18)),
+        ] {
+            let mut v = vm(&format!(
+                "250 (6900,7800,256) TARGET 0 0\n252 (6800,7790,256) {kind} {nums}\n-1\n\
+                 0 ARROW 250 0 -1 0 0\n10 ARROWPED 252 20 99 0 37\n\
+                 99 DONOWT 0 0 0 0 0\n20 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 2);
+            assert_eq!(v.arrow.unwrap().follows, expected);
+            assert_eq!(on(&v), (20, "DONOWT"));
+            assert_eq!(w.paid, [37]);
+        }
     }
 
     #[test]

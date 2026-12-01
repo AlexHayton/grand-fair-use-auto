@@ -362,6 +362,79 @@ fn get_into_a_parked_car_and_out() {
 }
 
 #[test]
+fn liberty_city_arrowped_tracks_the_ped_after_the_script_moves_on() {
+    use gfa_sim::mission::{Vm, vm::Follows};
+
+    // Section 1's declaration and labels, skipping the intervening bank job.
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n252 1 (8224,9056,256) FUTUREPED 0 512\n-1\n\
+        274 PED_ON 252 320 -1 136 13\n320 ARROWPED 252 321 -1 0 37\n321 DONOWT 0 0 0 0 0\n-1\n";
+    let mut vm = Vm::new(&gfa_formats::mission::parse(text.as_bytes()).unwrap()[0]);
+    let mut w = world(&CmpBuilder::new(1), south(128, 141));
+    vm.run_frame(&mut w);
+    let slot = usize::try_from(vm.decls[0].handle).unwrap();
+    let ped = w.peds.p[slot];
+    assert!(ped.alive && ped.mission);
+    assert_eq!((ped.angle, ped.remap), (128, 136));
+    vm.run_frame(&mut w);
+    assert_eq!(vm.running()[0].1, 321);
+    assert_eq!(w.score.score, 37);
+    let arrow = vm.arrow.unwrap();
+    assert_eq!(arrow.follows, Follows::Ped(slot));
+    assert_eq!(arrow.target, [8224 << 16, 9056 << 16, 254 << 16]);
+    w.peds.p[slot].x += 64 << 15;
+    vm.run_frame(&mut w);
+    let moved = vm.arrow.unwrap();
+    assert_eq!(moved.target[0], 8288 << 16);
+    assert_ne!(arrow.at, moved.at);
+    assert_eq!(w.score.score, 37);
+}
+
+#[test]
+fn checkpoints_from_before_arrowped_restore_the_unspawned_slot() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n252 (6800,7790,256) FUTUREPED 0 512\n-1\n\
+        0 ARROWPED 252 0 -1 0 37\n1 DONOWT 0 0 0 0 0\n-1\n";
+    let mut vm =
+        gfa_sim::mission::Vm::new(&gfa_formats::mission::parse(text.as_bytes()).unwrap()[0]);
+    vm.decls[0].handle = -1;
+    vm.decls[0].second = 0;
+    let mut w = world(&CmpBuilder::new(1), south(106, 122));
+    w.mission = Some(Box::new(vm));
+    let saved = w.checkpoint().unwrap();
+    let legacy = saved.strip_suffix(b"PED1\0").unwrap();
+    let mut w = world(&CmpBuilder::new(1), south(106, 122));
+    w.restore_checkpoint(legacy).unwrap();
+    let mut vm = w.mission.take().unwrap();
+    vm.run_frame(&mut w);
+    assert_eq!(
+        vm.arrow.unwrap().follows,
+        gfa_sim::mission::vm::Follows::Ped(0)
+    );
+}
+
+#[test]
+fn repeated_ped_on_rebinds_and_reset_removes_both_temporary_people() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n252 (8224,9056,256) FUTUREPED 0 512\n-1\n\
+        0 PED_ON 252 0 -1 136 13\n1 PED_ON 252 0 -1 137 17\n2 RESET 0 0 -1 0 0\n3 DONOWT 0 0 0 0 0\n-1\n";
+    let mut vm =
+        gfa_sim::mission::Vm::new(&gfa_formats::mission::parse(text.as_bytes()).unwrap()[0]);
+    let mut w = world(&CmpBuilder::new(1), south(128, 141));
+    vm.run_frame(&mut w);
+    let first = vm.decls[0].handle as usize;
+    vm.run_frame(&mut w);
+    let second = vm.decls[0].handle as usize;
+    assert_ne!(first, second);
+    assert!(w.peds.p[first].alive && w.peds.p[second].alive);
+    w.mission = Some(Box::new(vm));
+    let saved = w.checkpoint().unwrap();
+    let mut w = world(&CmpBuilder::new(1), south(128, 141));
+    w.restore_checkpoint(&saved).unwrap();
+    let mut vm = w.mission.take().unwrap();
+    vm.run_frame(&mut w);
+    assert!(!w.peds.p[first].alive && !w.peds.p[second].alive);
+    assert_eq!(w.score.score, 0);
+}
+
+#[test]
 fn add_a_life_pays_and_jumps_even_at_the_limit_or_with_endless_lives() {
     let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n-1\n\
         0 ADD_A_LIFE 0 20 -1 -1 37\n1 DONOWT 0 0 0 0 0\n20 DONOWT 0 0 0 0 0\n-1\n";

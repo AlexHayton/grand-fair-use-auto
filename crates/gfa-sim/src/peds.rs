@@ -2538,9 +2538,21 @@ impl Peds {
 
     /// Spawn a mission/service pedestrian that will not despawn offscreen.
     pub fn spawn_mission(&mut self, x: i64, y: i64, layer: i32, angle: i32) -> Option<u64> {
+        let i = self.spawn_mission_slot(x, y, layer, angle, -1)?;
+        Some(self.p[i].serial)
+    }
+
+    pub(crate) fn spawn_mission_slot(
+        &mut self,
+        x: i64,
+        y: i64,
+        layer: i32,
+        angle: i32,
+        remap: i32,
+    ) -> Option<usize> {
         let i = self.free_slot_forced()?;
         self.last = Some(i);
-        self.reset(i, x, y, layer, angle, -1);
+        self.reset(i, x, y, layer, angle, remap);
         self.next_serial += 1;
         let serial = self.next_serial;
         let p = &mut self.p[i];
@@ -2549,7 +2561,7 @@ impl Peds {
         p.mode = mode::MISSION;
         p.speed = 0;
         self.stats.spawned += 1;
-        Some(serial)
+        Some(i)
     }
 
     fn by_serial(&self, serial: u64) -> Option<usize> {
