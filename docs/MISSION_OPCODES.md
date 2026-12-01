@@ -119,6 +119,7 @@ them.
   - player score and pursuit: `SCORE_CHECK` tests the current score against
     p1. As in AmiGTA1, the separate flag for having passed the threshold
     is unmodeled. `DROP_WANTED_LEVEL` clears heat and resets police traffic;
+  - `ADD_A_LIFE` grants the player one life, up to 99, and preserves endless lives.
   - trains: `IS_PLAYER_ON_TRAIN` records the boarded train for `WRECK_A_TRAIN`;
   - crates: `POWERUP_ON`, `POWERUP_OFF`, `IS_POWERUP_DONE`;
   - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `SPEECH_BRIEF`,
@@ -177,7 +178,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 45 of them, 15229 of the 20130 lines (75.6%), and 0 more in part (0 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 46 of them, 15253 of the 20130 lines (75.7%), and 0 more in part (0 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 22 of them, 3061 of the 4568 lines (67.0%).
 
@@ -255,7 +256,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 120 | `IS_PED_ARRESTED`          |    27 |   4 |   6 |     1 |     4 |     6 |     6 |         |
 |  28 | `UNLOCK_DOOR`              |    27 |   0 |   3 |     6 |     5 |     3 |    10 |         |
 |  66 | `CHANGE_BLOCK`             |    26 |   0 |   0 |     7 |     1 |     9 |     9 |         |
-| 136 | `ADD_A_LIFE`               |    24 |   0 |   0 |    12 |    12 |     0 |     0 |         |
+| 136 | `ADD_A_LIFE`               |    24 |   0 |   0 |    12 |    12 |     0 |     0 | yes     |
 |  22 | `CRANE`                    |    24 |   4 |   4 |     4 |     4 |     4 |     4 |         |
 |  53 | `REMAP_PED`                |    24 |   1 |   4 |     1 |     4 |     7 |     7 |         |
 |  95 | `EXPL_NO_FIRE`             |    23 |   0 |   0 |    12 |    11 |     0 |     0 |         |

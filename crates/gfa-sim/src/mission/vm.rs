@@ -1594,6 +1594,10 @@ impl Vm {
                     self.failure(slot)
                 }
             }
+            Op::AddALife => {
+                w.add_life();
+                self.paid(slot, w)
+            }
             // 0xa6eeb: add one; at p4 or past it (and p4 not negative) pay and
             // take p2, otherwise p3.
             Op::Inccount => {
@@ -2451,6 +2455,7 @@ mod tests {
         at: Option<(i32, i32)>,
         car: Option<u8>,
         paid: Vec<i32>,
+        lives: i32,
         steal_sounds: usize,
         target: bool,
         score: i64,
@@ -2528,6 +2533,9 @@ mod tests {
         }
         fn score(&self) -> i64 {
             self.score
+        }
+        fn add_life(&mut self) {
+            self.lives += 1;
         }
         fn drop_wanted_level(&mut self) {
             self.wanted = false;
@@ -3962,6 +3970,15 @@ mod tests {
         assert_eq!(w.doors.last().map(String::as_str), Some("wall true"));
         frames(&mut v, &mut w, 15 * 7);
         assert_eq!((v.doors[0].state, v.doors[0].frame), (DoorState::Shut, 0));
+    }
+
+    #[test]
+    fn add_a_life_advances_from_11022_to_reset_kf() {
+        let mut v = vm("-1\n11022 ADD_A_LIFE 0 0 -1 -1 0\n11023 RESET_KF 0 0 -1 -1 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.lives, 1);
+        assert_eq!(on(&v), (11023, "RESET_KF"));
     }
 
     #[test]

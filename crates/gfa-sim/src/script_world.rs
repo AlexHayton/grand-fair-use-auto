@@ -143,6 +143,7 @@ pub trait ScriptWorld {
     fn pay(&mut self, points: i32);
     fn score(&self) -> i64;
     fn drop_wanted_level(&mut self);
+    fn add_life(&mut self);
     fn player_train(&self) -> Option<usize>;
     fn wreck_train(&mut self, train: usize);
     fn mission_done(&mut self, _label: i32) {}
@@ -332,6 +333,14 @@ impl ScriptWorld for World {
 
     fn score(&self) -> i64 {
         self.score.score
+    }
+
+    fn add_life(&mut self) {
+        // The original increments a byte, preserving 99 and the endless-lives value.
+        let lives = self.lives as u8;
+        if !matches!(lives, 99 | 255) {
+            self.lives = i32::from(lives.wrapping_add(1));
+        }
     }
 
     fn drop_wanted_level(&mut self) {

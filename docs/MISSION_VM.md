@@ -103,7 +103,7 @@ another section first, a stale index from that section is used.
 **Pay.** On the success path, most commands pay p5 to the root player
 (0x7a980, then 0xca190 with `100, 100, 0`). Read so far:
 - **Pays:** `SURVIVE`, `DISABLE`, `ENABLE`, `COMPARE`, `INCCOUNT`,
-  `DECCOUNT`, `POWERUP_OFF`, `IS_POWERUP_DONE`, `PARKED_ON`, `ARROWCAR`,
+  `DECCOUNT`, `ADD_A_LIFE`, `POWERUP_OFF`, `IS_POWERUP_DONE`, `PARKED_ON`, `ARROWCAR`,
   `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`, `IS_GOAL_DEAD`, `PARK`.
 - **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`,
   `POWERUP_ON`, `ANSWER`. In the brief commands, p5 is the text key.
@@ -116,6 +116,12 @@ data. Which commands pay is to be read case by case as each is ported.
 
 ## Commands read so far
 
+- **`ADD_A_LIFE`** increments the player's lives byte unless it is 99 or 255
+  (endless lives). In every case it pays p5 and advances by p2.
+  DOSBox-X probes starting at four lives reached 98, 99 and 99 after 94,
+  95 and 96 calls. With the `itstantrum` cheat the byte stayed at 255.
+  A jump over a `DONOWT` paid 37 points and reached a 100-point reward
+  with both ordinary and endless lives.
 - **`DONOWT`** (and `DRIVEON` and the two `XXXX` entries): the empty case.
   The process stays on the command.
 - **`SURVIVE`**:

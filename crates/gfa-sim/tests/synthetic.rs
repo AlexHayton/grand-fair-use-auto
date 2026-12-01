@@ -362,6 +362,23 @@ fn get_into_a_parked_car_and_out() {
 }
 
 #[test]
+fn add_a_life_pays_and_jumps_even_at_the_limit_or_with_endless_lives() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n-1\n\
+        0 ADD_A_LIFE 0 20 -1 -1 37\n1 DONOWT 0 0 0 0 0\n20 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut w = world(&CmpBuilder::new(1), south(15, 15));
+    for (before, after) in [(4, 5), (98, 99), (99, 99), (255, 255)] {
+        let mut vm = gfa_sim::mission::Vm::new(section);
+        w.lives = before;
+        let score = w.score.score;
+        vm.run_frame(&mut w);
+        assert_eq!(w.lives, after);
+        assert_eq!(w.score.score - score, 37);
+        assert_eq!(vm.running()[0].1, 20);
+    }
+}
+
+#[test]
 fn garage_dropoff_faces_away_and_frames_the_door() {
     use gfa_sim::script_world::ScriptWorld;
 
