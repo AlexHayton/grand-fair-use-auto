@@ -181,7 +181,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 49 of them, 15444 of the 20130 lines (76.7%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 50 of them, 15451 of the 20130 lines (76.7%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 23 of them, 3485 of the 4568 lines (76.2%).
 
@@ -291,7 +291,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 | 102 | `SCORE_CHECK`              |     8 |   1 |   1 |     2 |     2 |     1 |     1 | yes     |
 |  10 | `END`                      |     7 |   2 |   1 |     1 |     1 |     1 |     1 | yes     |
 |  93 | `FREEZE_ENTER`             |     7 |   2 |   1 |     0 |     4 |     0 |     0 |         |
-|  92 | `FREEZE_TIMED`             |     7 |   1 |   0 |     0 |     3 |     2 |     1 |         |
+|  92 | `FREEZE_TIMED`             |     7 |   1 |   0 |     0 |     3 |     2 |     1 | yes     |
 |  58 | `MODEL_HUNT`               |     7 |   0 |   0 |     0 |     0 |     4 |     3 |         |
 |  50 | `KILL_CAR`                 |     6 |   1 |   3 |     1 |     0 |     0 |     1 |         |
 | 112 | `PIXEL_CAR_ON`             |     6 |   0 |   0 |     0 |     5 |     0 |     1 |         |

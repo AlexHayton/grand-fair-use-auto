@@ -104,7 +104,7 @@ another section first, a stale index from that section is used.
 (0x7a980, then 0xca190 with `100, 100, 0`). Read so far:
 - **Pays:** `SURVIVE`, `DISABLE`, `ENABLE`, `COMPARE`, `INCCOUNT`,
   `DECCOUNT`, `ADD_A_LIFE`, `POWERUP_OFF`, `IS_POWERUP_DONE`, `PARKED_ON`, `ARROWCAR`, `ARROWPED`,
-  `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`, `IS_GOAL_DEAD`, `PARK`.
+  `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`, `IS_GOAL_DEAD`, `PARK`, `FREEZE_TIMED`.
 - **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`,
   `POWERUP_ON`, `PED_ON`, `ANSWER`. In the brief commands, p5 is the text key.
 - **From AmiGTA1, not read:** `CANCEL_BRIEFING` pays; `P_BRIEF`,
@@ -124,6 +124,14 @@ data. Which commands pay is to be read case by case as each is ported.
   with both ordinary and endless lives.
 - **`DONOWT`** (and `DRIVEON` and the two `XXXX` entries): the empty case.
   The process stays on the command.
+- **`FREEZE_TIMED`** replaces the player's signed countdown at 0x3ba5f1
+  with p1, pays p5 and advances by p2. Positive values decrease once per DOS
+  frame, including the frame that runs the command. A DOSBox-X probe that
+  set 25 every frame consistently read back 24. A second probe replaced a
+  running timer with 3, and another held −7 until a later command overwrote it.
+  On the get-in test map the player walked the same distance as the zero-duration
+  control and boarded the Bulldog with 37 frames still on the timer. In a
+  separate run he was back on foot with 61 frames remaining after exiting.
 - **`SURVIVE`**:
   - The counter lives in the command's own p3, not in the process, so two
     processes on the same line would share it.

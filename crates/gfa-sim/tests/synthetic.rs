@@ -390,6 +390,33 @@ fn liberty_city_arrowped_tracks_the_ped_after_the_script_moves_on() {
 }
 
 #[test]
+fn freeze_timed_preserves_car_controls_across_a_checkpoint() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n-1\n0 FREEZE_TIMED 130 -1 0 0 37\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    let mut w = world(&b, south(15, 15));
+    w.park(0, -20, 0, 128);
+    w.mission = Some(Box::new(gfa_sim::mission::Vm::new(section)));
+    run(&mut w, Buttons::NONE, 4);
+    assert_eq!(w.score.score, 37);
+    let mut restored = world(&b, south(15, 15));
+    restored
+        .restore_checkpoint(&w.checkpoint().unwrap())
+        .unwrap();
+    assert_eq!(restored.hash(), w.hash());
+    for world in [&mut w, &mut restored] {
+        world.step(press(Buttons::ENTER));
+        assert!(matches!(world.doing, Doing::Entering(_)));
+        run(world, Buttons::NONE, 100);
+        assert_eq!(world.doing, Doing::Driving);
+        world.step(press(Buttons::ENTER));
+        assert!(matches!(world.doing, Doing::Exiting(_)));
+    }
+    assert_eq!(restored.hash(), w.hash());
+}
+
+#[test]
 fn bank_alarms_survive_a_checkpoint_until_mission_reset() {
     let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n241 (128,141,3) DUMMY 0 0\n-1\n\
         0 BANK_ALARM_ON 0 0 -1 241 0\n1 RESET 0 -1 -1 0 0\n-1\n";

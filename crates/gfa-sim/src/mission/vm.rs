@@ -407,6 +407,9 @@ pub struct Vm {
     /// Five positional sound sources in original game pixels, in allocation order.
     #[serde(skip)]
     pub bank_alarms: [Option<[i32; 3]>; 5],
+    /// Signed player countdown written by FREEZE_TIMED, in DOS game frames.
+    #[serde(skip)]
+    pub(crate) freeze_timer: i32,
     /// The car the player is parking (`PARK`, 0x26d6cc), from the first
     /// frame he sits in one with the command running.
     park_car: Option<u64>,
@@ -456,6 +459,7 @@ impl Vm {
             phones: Vec::new(),
             cars: Vec::new(),
             bank_alarms: [None; 5],
+            freeze_timer: 0,
             temporary_peds: Vec::new(),
             park_car: None,
             clock: 0,
@@ -985,6 +989,9 @@ impl Vm {
                 self.log
                     .push("mission: the points target is met; every process ends".into());
             }
+        }
+        if self.freeze_timer > 0 {
+            self.freeze_timer -= 1;
         }
         self.place_arrow(w);
     }
@@ -1733,6 +1740,10 @@ impl Vm {
                 self.log.push(format!("mission: car {p1} parked"));
                 self.paid(slot, w)
             }
+            Op::FreezeTimed => {
+                self.freeze_timer = p1;
+                self.paid(slot, w)
+            }
             Op::BankAlarmOn => {
                 if let Some([x, y, z]) = self.target_pixels(p4, w) {
                     let d = self.decl_index(p4);
@@ -2409,6 +2420,10 @@ impl Vm {
             for v in r {
                 h.i32(*v);
             }
+        }
+        if self.freeze_timer != 0 {
+            h.bytes(b"FRZ1");
+            h.i32(self.freeze_timer);
         }
         for (slot, source) in self.bank_alarms.iter().enumerate() {
             if let Some(position) = source {
@@ -3839,6 +3854,43 @@ mod tests {
         assert_eq!(v.decls[v.decl_index(241)].second, -1);
         assert!(!v.procs[0].in_use);
         assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn liberty_city_freeze_timed_runs_the_mobile_brief_on_the_next_frame() {
+        let mut v = vm(
+            "-1\n4100 FREEZE_TIMED 25 0 0 0 0\n4102 MOBILE_BRIEF 0 0 0 0 1097\n\
+            4103 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (4102, "MOBILE_BRIEF"));
+        assert_eq!(v.freeze_timer, 24);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            v.drain_briefs(),
+            [Brief::Box {
+                icon: BriefKind::Mobile,
+                key: 1097
+            }]
+        );
+        frames(&mut v, &mut w, 22);
+        assert_eq!(v.freeze_timer, 1);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(v.freeze_timer, 0);
+    }
+
+    #[test]
+    fn freeze_timed_replaces_the_signed_timer_and_pays_on_the_success_branch() {
+        let mut v = vm("-1\n1 FREEZE_TIMED 500 10 99 0 37\n99 DONOWT 0 -1 0 0 0\n\
+            10 FREEZE_TIMED 3 11 99 0 13\n11 FREEZE_TIMED 0 12 99 0 7\n\
+            12 FREEZE_TIMED -7 -1 99 0 0\n-1\n");
+        let mut w = Fake::default();
+        for expected in [499, 2, 0, -7, -7] {
+            frames(&mut v, &mut w, 1);
+            assert_eq!(v.freeze_timer, expected);
+        }
+        assert_eq!(w.paid, [37, 13, 7]);
     }
 
     #[test]
