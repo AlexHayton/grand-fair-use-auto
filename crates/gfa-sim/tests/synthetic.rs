@@ -390,6 +390,52 @@ fn liberty_city_arrowped_tracks_the_ped_after_the_script_moves_on() {
 }
 
 #[test]
+fn remap_ped_targets_the_spawned_pedestrian_after_a_checkpoint() {
+    use gfa_sim::mission::Vm;
+
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+        249 1 (8224,9056,256) FUTUREPED 0 512\n\
+        250 1 (8224,9056,256) FUTUREPED 0 512\n-1\n\
+        774 PED_ON 249 775 -1 140 0\n775 PED_ON 250 776 -1 145 0\n\
+        776 REMAP_PED 249 780 -1 136 37\n777 END 0 0 0 0 0\n\
+        780 REMAP_PED 249 781 -1 -1 5\n781 REMAP_PED 999 782 -1 147 7\n\
+        782 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let b = CmpBuilder::new(1);
+    let mut w = world(&b, south(128, 141));
+    let mut vm = Vm::new(section);
+    vm.run_frame(&mut w);
+    vm.run_frame(&mut w);
+    let target = vm.decls[0].handle as usize;
+    let other = vm.decls[1].handle as usize;
+    w.mission = Some(Box::new(vm));
+    let saved = w.checkpoint().unwrap();
+    for replace in [false, true] {
+        let mut w = world(&b, south(128, 141));
+        w.restore_checkpoint(&saved).unwrap();
+        let mut vm = w.mission.take().unwrap();
+        if replace {
+            let serial = w.peds.p[target].serial;
+            assert!(w.peds.take_mission(serial));
+            let next = w.peds.spawn_mission(0, 0, 0, 0).unwrap();
+            assert_ne!(serial, next);
+            assert_eq!(w.peds.p[target].serial, next);
+            assert!(w.peds.set_remap(next, 140));
+        }
+        let expected = if replace { 140 } else { 136 };
+        vm.run_frame(&mut w);
+        assert_eq!(vm.running()[0].1, 780);
+        assert_eq!(w.score.score, 37);
+        vm.run_frame(&mut w);
+        vm.run_frame(&mut w);
+        assert_eq!(vm.running()[0].1, 782);
+        assert_eq!(w.score.score, 49);
+        assert_eq!(w.peds.p[target].remap, expected);
+        assert_eq!(w.peds.p[other].remap, 145);
+    }
+}
+
+#[test]
 fn freeze_timed_preserves_car_controls_across_a_checkpoint() {
     let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n-1\n0 FREEZE_TIMED 130 -1 0 0 37\n-1\n";
     let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];

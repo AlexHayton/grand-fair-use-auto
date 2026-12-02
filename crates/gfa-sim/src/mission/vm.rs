@@ -406,6 +406,9 @@ pub struct Vm {
     // Stored after the v2 checkpoint fields so older VM records still decode.
     #[serde(skip)]
     pub(crate) temporary_peds: Vec<u64>,
+    /// Latest PED_ON serial by declaration label, independent of pool slot reuse.
+    #[serde(skip)]
+    pub(crate) ped_serials: BTreeMap<i32, u64>,
     /// Five positional sound sources in original game pixels, in allocation order.
     #[serde(skip)]
     pub bank_alarms: [Option<[i32; 3]>; 5],
@@ -464,6 +467,7 @@ impl Vm {
             bank_alarms: [None; 5],
             freeze_timer: 0,
             temporary_peds: Vec::new(),
+            ped_serials: BTreeMap::new(),
             park_car: None,
             clock: 0,
             events: Vec::new(),
@@ -1806,11 +1810,20 @@ impl Vm {
                 };
                 d.kind = Some(DeclKind::Ped);
                 d.handle = ped as i32;
+                self.ped_serials.insert(d.label, serial);
                 if d.flag == 0 {
                     self.temporary_peds.push(serial);
                 }
                 self.log.push(format!("mission: pedestrian {p1} spawned"));
                 self.success(slot)
+            }
+            Op::RemapPed => {
+                if p4 >= 0
+                    && let Some(&serial) = self.ped_serials.get(&p1)
+                {
+                    w.ped_remap(serial, p4);
+                }
+                self.paid(slot, w)
             }
             // ARROWPED reads the raw slot even before PED_ON. A handle of
             // -1 leaves the existing marker alone. Both setters restart the
@@ -2551,6 +2564,13 @@ impl Vm {
                 }
             }
         }
+        if !self.ped_serials.is_empty() {
+            h.bytes(b"RMP1");
+            for (&label, &serial) in &self.ped_serials {
+                h.i32(label);
+                h.bytes(&serial.to_le_bytes());
+            }
+        }
         for &serial in &self.temporary_peds {
             h.bytes(&serial.to_le_bytes());
         }
@@ -2833,6 +2853,7 @@ mod tests {
             if slot == 0 { self.ped } else { None }
         }
         fn ped_remove(&mut self, _: u64) {}
+        fn ped_remap(&mut self, _: u64, _: i32) {}
         fn car_on(&mut self, model: i32, block: [i32; 3], turn: i32) -> Option<u64> {
             if self.no_room {
                 return None;

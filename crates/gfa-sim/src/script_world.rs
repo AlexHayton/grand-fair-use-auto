@@ -170,6 +170,7 @@ pub trait ScriptWorld {
     /// The slot is the script handle. The serial identifies this spawn during cleanup.
     fn ped_on(&mut self, pos: [i32; 3], turn: i32, remap: i32) -> Option<(usize, u64)>;
     fn ped_remove(&mut self, serial: u64);
+    fn ped_remap(&mut self, serial: u64, remap: i32);
     /// Current position of a pedestrian slot in original 16.16 pixels.
     fn ped_pos(&self, slot: usize) -> Option<[i32; 3]>;
 
@@ -436,6 +437,10 @@ impl ScriptWorld for World {
             remap,
         )?;
         Some((slot, self.peds.p[slot].serial))
+    }
+
+    fn ped_remap(&mut self, serial: u64, remap: i32) {
+        self.peds.set_remap(serial, remap);
     }
 
     fn ped_remove(&mut self, serial: u64) {

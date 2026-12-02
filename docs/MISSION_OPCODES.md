@@ -138,7 +138,11 @@ them.
     leaves the current marker alone when its target has no car.
     `ARROWPED` reads a pedestrian slot from the named declaration and follows
     its current occupant each frame. A handle of -1 preserves the marker.
-    `PED_ON` supports spawning a `FUTUREPED` at its declared pixel coordinates;
+    `PED_ON` supports spawning a `FUTUREPED` at its declared pixel coordinates.
+    `REMAP_PED` applies p4 as that pedestrian’s palette and takes paid success
+    even if the pedestrian is gone or p4 is negative. Of its 24 uses, 19 name
+    a `DUMMY` declaration. Mission paths that bind a driver to one of these
+    declarations still depend on `GET_DRIVER_INFO`.
   - doors: `DOOR_ON` enables automatic operation for garage doors and barriers,
     including their vehicle checks. `DOOR_OFF` disables it.
     `OPEN_DOOR` starts opening them immediately, and `CLOSE_DOOR` closes them.
@@ -188,7 +192,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 55 of them, 15623 of the 20130 lines (77.6%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 56 of them, 15647 of the 20130 lines (77.7%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 25 of them, 3515 of the 4568 lines (76.9%).
 
@@ -268,7 +272,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  66 | `CHANGE_BLOCK`             |    26 |   0 |   0 |     7 |     1 |     9 |     9 |         |
 | 136 | `ADD_A_LIFE`               |    24 |   0 |   0 |    12 |    12 |     0 |     0 | yes     |
 |  22 | `CRANE`                    |    24 |   4 |   4 |     4 |     4 |     4 |     4 | yes     |
-|  53 | `REMAP_PED`                |    24 |   1 |   4 |     1 |     4 |     7 |     7 |         |
+|  53 | `REMAP_PED`                |    24 |   1 |   4 |     1 |     4 |     7 |     7 | yes     |
 |  95 | `EXPL_NO_FIRE`             |    23 |   0 |   0 |    12 |    11 |     0 |     0 |         |
 | 148 | `INC_HEADS`                |    22 |   0 |   2 |     0 |     0 |    15 |     5 | yes     |
 | 137 | `KF_BRIEF_TIMED`           |    22 |   0 |   0 |     6 |     6 |     5 |     5 |         |

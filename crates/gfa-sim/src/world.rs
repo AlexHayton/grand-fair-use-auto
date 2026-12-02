@@ -369,6 +369,10 @@ macro_rules! checkpoint_fields {
                         bytes.extend_from_slice(b"FRZ1");
                         bincode::options().serialize_into(&mut bytes, &vm.freeze_timer)?;
                     }
+                    if !vm.ped_serials.is_empty() {
+                        bytes.extend_from_slice(b"RMP1");
+                        bincode::options().serialize_into(&mut bytes, &vm.ped_serials)?;
+                    }
                 }
                 Ok(bytes)
             }
@@ -395,6 +399,10 @@ macro_rules! checkpoint_fields {
                         if let Some(mut timer) = input.strip_prefix(b"FRZ1") {
                             vm.freeze_timer = codec.deserialize_from(&mut timer)?;
                             input = timer;
+                        }
+                        if let Some(mut serials) = input.strip_prefix(b"RMP1") {
+                            vm.ped_serials = codec.deserialize_from(&mut serials)?;
+                            input = serials;
                         }
                     } else if input.is_empty() {
                         // Older VMs loaded FUTUREPED with an empty handle.

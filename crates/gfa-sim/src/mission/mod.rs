@@ -374,6 +374,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::Arrow,
     Op::Arrowcar,
     Op::Arrowped,
+    Op::RemapPed,
     Op::ArrowOff,
     Op::PowerupOn,
     Op::PowerupOff,
