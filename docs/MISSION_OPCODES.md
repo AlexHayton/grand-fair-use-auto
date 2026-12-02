@@ -114,7 +114,7 @@ them.
   level. A test script turns it on with `# mission: on`.
 - **Commands it carries out:**
   - flow and processes: `DONOWT`, `SURVIVE`, `STARTUP`, `KICKSTART`,
-    `KEEP_THIS_PROC`, `KILL_SIDE_PROC`, `KILL_SPEC_PROC`;
+    `KEEP_THIS_PROC`, `KILL_PROCESS`, `KILL_SIDE_PROC`, `KILL_SPEC_PROC`;
   - triggers and counters: `ENABLE`, `DISABLE`, `COMPARE`, `INCCOUNT`, `DECCOUNT`;
   - player score and pursuit: `SCORE_CHECK` tests the current score against
     p1. As in AmiGTA1, the separate flag for having passed the threshold
@@ -199,7 +199,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 58 of them, 15727 of the 20130 lines (78.1%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 59 of them, 15736 of the 20130 lines (78.1%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 25 of them, 3515 of the 4568 lines (76.9%).
 
@@ -303,7 +303,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  47 | `START_MODEL`              |    12 |   0 |   1 |     2 |     3 |     3 |     3 |         |
 | 107 | `GET_CAR_INFO`             |     9 |   0 |   0 |     3 |     4 |     1 |     1 |         |
 | 121 | `HELL_ON`                  |     9 |   3 |   2 |     0 |     0 |     4 |     0 |         |
-|  96 | `KILL_PROCESS`             |     9 |   0 |   0 |     9 |     0 |     0 |     0 |         |
+|  96 | `KILL_PROCESS`             |     9 |   0 |   0 |     9 |     0 |     0 |     0 | yes     |
 |  97 | `NEXT_KICK`                |     8 |   0 |   0 |     7 |     0 |     1 |     0 |         |
 | 144 | `RED_ARROW`                |     8 |   2 |   2 |     1 |     1 |     1 |     1 |         |
 | 102 | `SCORE_CHECK`              |     8 |   1 |   1 |     2 |     2 |     1 |     1 | yes     |

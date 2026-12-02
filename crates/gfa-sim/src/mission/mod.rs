@@ -330,6 +330,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::Startup,
     Op::Kickstart,
     Op::KeepThisProc,
+    Op::KillProcess,
     Op::KillSideProc,
     Op::KillSpecProc,
     Op::Disable,

@@ -381,7 +381,8 @@ pub struct Vm {
     #[serde(with = "serde_big_array::BigArray")]
     pub procs: [Proc; SLOTS],
     pub triggers: Vec<Trigger>,
-    /// `KICKSTART` records: the slots of its children, -1 for none.
+    /// Child slots, -1 for empty, or the bitwise complement of a reused slot.
+    /// KILL_PROCESS addresses the recorded slot even after reuse.
     kicks: Vec<[i32; KICK_SLOTS]>,
     /// `STARTUP` has run (GTA8.EXE's 0x26cf6c): it runs once a game.
     started: bool,
@@ -1250,12 +1251,12 @@ impl Vm {
             self.trigger_set(trigger, TriggerState::Started);
         }
         let slot = (FIRST_SCRIPT_SLOT..SLOTS).find(|&s| !self.procs[s].in_use)?;
-        // A child can leave its slot through several paths (including a phone
-        // going out of reach). An old KICKSTART must never target its successor.
+        // The selective child commands ignore a successor in a reused slot,
+        // but KILL_PROCESS still needs the original slot number.
         for record in &mut self.kicks {
             for child in record {
                 if *child == slot as i32 {
-                    *child = -1;
+                    *child = !*child;
                 }
             }
         }
@@ -1290,16 +1291,20 @@ impl Vm {
         }
     }
 
+    fn kick_record(&mut self, label: i32) -> Option<&mut [i32; KICK_SLOTS]> {
+        let cmd = &self.cmds[*self.cmd_labels.get(&label)?];
+        if cmd.op != Some(Op::Kickstart) {
+            return None;
+        }
+        self.kicks.get_mut(usize::try_from(cmd.p[3]).ok()?)
+    }
+
     /// Take one child from the named KICKSTART. Its first child is selector 1.
     fn take_kick_child(&mut self, label: i32, selector: i32) -> Option<usize> {
         if !(1..=4).contains(&selector) {
             return None;
         }
-        let cmd = &self.cmds[*self.cmd_labels.get(&label)?];
-        if cmd.op != Some(Op::Kickstart) {
-            return None;
-        }
-        let record = self.kicks.get_mut(usize::try_from(cmd.p[3]).ok()?)?;
+        let record = self.kick_record(label)?;
         let child = std::mem::replace(&mut record[(selector - 1) as usize], -1);
         let slot = usize::try_from(child).ok()?;
         self.procs.get(slot)?.in_use.then_some(slot)
@@ -1603,6 +1608,27 @@ impl Vm {
                     }
                 }
                 self.success(slot)
+            }
+            Op::KillProcess => {
+                let Some(record) = self.kick_record(p1) else {
+                    return Step::Wait("KILL_PROCESS needs a KICKSTART that has run");
+                };
+                let children = std::mem::replace(record, [-1; KICK_SLOTS]);
+                self.pay(slot, w);
+                for child in children {
+                    if child == -1 {
+                        continue;
+                    }
+                    let target = if child < 0 { !child } else { child } as usize;
+                    if self.procs.get(target).is_some_and(|p| p.in_use) {
+                        self.kill(target);
+                    }
+                }
+                if self.procs[slot].in_use {
+                    self.success(slot)
+                } else {
+                    Step::Moved
+                }
             }
             Op::KillSpecProc => {
                 // Selectors 1–4 pick one recorded child. Liberty City's selector
@@ -3272,6 +3298,51 @@ mod tests {
         assert_eq!((v.cmds[1].p[3], v.cmds[1].p[4]), (0, 4), "record 0, slot 4");
         frames(&mut v, &mut w, 4);
         assert_eq!(jobs(&v), vec![(4, 104, "DONOWT")], "the child is gone");
+    }
+
+    #[test]
+    fn kill_process_ends_the_watchers_and_leaves_the_failure_sequence_running() {
+        // Restaurant failure sequence: watcher 403 starts 452, then cancels 327.
+        let mut v = vm("-1\n0 KICKSTART 327 1 0 -1 -1\n1 DONOWT 0 0 0 0 0\n\
+            327 KICKSTART 403 328 0 -1 -1\n328 DONOWT 0 0 0 0 0\n\
+            403 KICKSTART 452 405 0 -1 -1\n405 KILL_PROCESS 327 -1 -1 -1 100\n\
+            452 DONOWT 0 0 0 0 0\n400 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        // NEXT_KICK is a separate unsupported opcode. Supply its sibling slot.
+        let sibling = v.start(PLAYER_SLOT, -1, 400).unwrap();
+        v.kick_record(327).unwrap()[1] = sibling as i32;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(jobs(&v), [(4, 328, "DONOWT"), (6, 452, "DONOWT")]);
+        assert_eq!(w.paid, [100]);
+    }
+
+    #[test]
+    fn kill_process_hits_a_reused_slot_once_then_pays_and_advances_again() {
+        let mut v = vm("-1\n0 KICKSTART 100 1 0 -1 -1\n1 KICKSTART 200 2 0 -1 -1\n\
+            2 KILL_PROCESS 0 4 -1 0 10\n3 DONOWT 0 0 0 0 0\n\
+            4 KICKSTART 300 5 0 -1 -1\n5 KILL_PROCESS 0 0 -1 0 20\n\
+            6 DONOWT 0 0 0 0 0\n100 ARROW_OFF 0 -1 0 0 0\n\
+            200 DONOWT 0 0 0 0 0\n300 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        assert_eq!(jobs(&v), [(4, 200, "DONOWT")]);
+        frames(&mut v, &mut w, 1);
+        assert!(jobs(&v).is_empty());
+        frames(&mut v, &mut w, 2);
+        assert_eq!(jobs(&v), [(4, 300, "DONOWT")]);
+        assert_eq!(on(&v), (6, "DONOWT"));
+        assert_eq!(w.paid, [10, 20]);
+    }
+
+    #[test]
+    fn kill_process_waits_on_a_kickstart_that_never_ran() {
+        let mut v = vm("-1\n0 KILL_PROCESS 10 1 -1 0 100\n1 DONOWT 0 0 0 0 0\n\
+            10 KICKSTART 1 -1 0 -1 -1\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (0, "KILL_PROCESS"));
+        assert!(w.paid.is_empty());
     }
 
     #[test]
