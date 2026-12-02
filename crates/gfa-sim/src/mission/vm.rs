@@ -305,14 +305,15 @@ impl Proc {
 }
 
 /// What the arrow follows (its +0, read each frame by 0xfefe0). The
-/// original also follows a ped (3) and a player (4), whose setters' commands
-/// are not ported.
+/// player target (4) is still unused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Follows {
     /// 1: a fixed point (`ARROW`, 0xfee50).
     Point,
     /// 0: a car the script made, by its handle (`ARROWCAR`, 0xfedd0).
     Car(usize),
+    /// 3: a slot in the pedestrian pool (`ARROWPED`).
+    Ped(usize),
 }
 
 /// The arrow `ARROW` and `ARROWCAR` put up (GTA8.EXE's first arrow,
@@ -386,6 +387,8 @@ pub struct Vm {
     pub arrow: Option<Arrow>,
     /// The door records, in load order.
     pub doors: Vec<Door>,
+    #[serde(skip)]
+    pub cranes: Vec<super::crane::Crane>,
     /// An `MPHONE` is ringing (0x3dcbb8): one rings at a time.
     pub ringing: bool,
     /// He answered a phone in the last 250 frames (0x2d24f0): no `MPHONES`
@@ -399,6 +402,16 @@ pub struct Vm {
     /// the world's handle for each. Such a declaration has become a `CAR`
     /// whose handle is its index here (GTA8.EXE's is the car's own index).
     pub cars: Vec<u64>,
+    /// Serials of temporary people created since the last mission cleanup.
+    // Stored after the v2 checkpoint fields so older VM records still decode.
+    #[serde(skip)]
+    pub(crate) temporary_peds: Vec<u64>,
+    /// Five positional sound sources in original game pixels, in allocation order.
+    #[serde(skip)]
+    pub bank_alarms: [Option<[i32; 3]>; 5],
+    /// Signed player countdown written by FREEZE_TIMED, in DOS game frames.
+    #[serde(skip)]
+    pub(crate) freeze_timer: i32,
     /// The car the player is parking (`PARK`, 0x26d6cc), from the first
     /// frame he sits in one with the command running.
     park_car: Option<u64>,
@@ -443,10 +456,14 @@ impl Vm {
             started: false,
             arrow: None,
             doors: Vec::new(),
+            cranes: Vec::new(),
             ringing: false,
             phone_lock: false,
             phones: Vec::new(),
             cars: Vec::new(),
+            bank_alarms: [None; 5],
+            freeze_timer: 0,
+            temporary_peds: Vec::new(),
             park_car: None,
             clock: 0,
             events: Vec::new(),
@@ -491,7 +508,25 @@ impl Vm {
             keep: 0,
             x2: 0,
         };
+        vm.restore_cranes();
         vm
+    }
+
+    pub(crate) fn restore_cranes(&mut self) {
+        self.cranes.clear();
+        for d in self
+            .decls
+            .iter_mut()
+            .filter(|d| d.kind == Some(DeclKind::Crane))
+            .take(4)
+        {
+            d.handle = self.cranes.len() as i32;
+            self.cranes.push(super::crane::Crane::new(
+                d.pos,
+                d.nums.first().copied().unwrap_or(1),
+                d.nums.get(1).copied().unwrap_or(0),
+            ));
+        }
     }
 
     /// GTA8.EXE's loader case for one declaration (the switch at 0x798ea).
@@ -520,6 +555,7 @@ impl Vm {
                 | DeclKind::Target
                 | DeclKind::Future
                 | DeclKind::Powerup
+                | DeclKind::Futureped
                 | DeclKind::Futurecar,
             ) => {
                 decl.handle = a;
@@ -532,6 +568,7 @@ impl Vm {
                 decl.handle = a;
                 decl.second = a;
             }
+            Some(DeclKind::Dummy) => decl.second = -1,
             // 0x79bb9: a door record, shut and off, its index in +4.
             Some(DeclKind::Door) => decl.handle = self.make_door(index, &decl),
             _ if decl.is_gate() => decl.handle = self.make_door(index, &decl),
@@ -868,6 +905,12 @@ impl Vm {
     fn target_pixels(&self, label: i32, w: &dyn ScriptWorld) -> Option<[i32; 3]> {
         let index = self.decl_index(label);
         let d = self.decls.get(index)?;
+        if d.kind == Some(DeclKind::Ped)
+            && let Ok(slot) = usize::try_from(d.handle)
+            && let Some(pos) = w.ped_pos(slot)
+        {
+            return Some(pos.map(|px| px >> 16));
+        }
         let [x, y, z] = original_pixels(d);
         let live = match d.kind {
             Some(DeclKind::Player) => Some(w.player_view().at),
@@ -875,6 +918,34 @@ impl Vm {
             _ => None,
         };
         Some(live.map_or([x, y, z], |(cx, cy)| [cx >> 16, cy >> 16, z]))
+    }
+
+    /// Older checkpoints saved alarm positions but did not store the slot on
+    /// the declaration. Before OFF was implemented, allocation was sequential.
+    pub(crate) fn restore_legacy_alarm_slots(&mut self) {
+        for d in &mut self.decls {
+            if d.kind == Some(DeclKind::Dummy) {
+                d.second = -1;
+            }
+        }
+        if self.bank_alarms.iter().all(Option::is_none) {
+            return;
+        }
+        for cmd in &self.cmds {
+            if cmd.op == Some(Op::BankAlarmOn) {
+                let index = self.decl_index(cmd.p[3]);
+                if let Some(d) = self.decls.get_mut(index) {
+                    let [x, y, z] = original_pixels(d);
+                    if let Some(i) = self
+                        .bank_alarms
+                        .iter()
+                        .rposition(|s| *s == Some([x + 32, y + 32, z]))
+                    {
+                        d.second = i as i32;
+                    }
+                }
+            }
+        }
     }
 
     /// The crate declaration used by POWERUP_OFF and IS_POWERUP_DONE.
@@ -924,6 +995,9 @@ impl Vm {
     pub fn run_frame(&mut self, w: &mut dyn ScriptWorld) {
         self.run_events(w);
         self.step_doors(w);
+        for (index, crane) in self.cranes.iter_mut().enumerate() {
+            crane.tick(index, w);
+        }
         self.scan_triggers(w);
         for slot in 0..SLOTS {
             if !self.procs[slot].in_use {
@@ -939,6 +1013,9 @@ impl Vm {
                 self.log
                     .push("mission: the points target is met; every process ends".into());
             }
+        }
+        if self.freeze_timer > 0 {
+            self.freeze_timer -= 1;
         }
         self.place_arrow(w);
     }
@@ -972,6 +1049,9 @@ impl Vm {
                 arrow.target[0] = x;
                 arrow.target[1] = y;
             }
+        }
+        if let Follows::Ped(slot) = arrow.follows {
+            arrow.target = w.ped_pos(slot).unwrap_or([0; 3]);
         }
         let v = w.player_view();
         let (px, py) = v.at;
@@ -1243,6 +1323,10 @@ impl Vm {
     /// Release temporary mission cars to traffic, including a car the player
     /// has taken. Fleet serials remain stable for scheduled removal events.
     fn clean_up(&mut self, w: &mut dyn ScriptWorld) {
+        self.bank_alarms.fill(None);
+        for serial in self.temporary_peds.drain(..) {
+            w.ped_remove(serial);
+        }
         for d in &mut self.decls {
             if d.flag == 0 && d.kind == Some(DeclKind::Car) && d.handle >= 0 {
                 if let Some(&car) = self.cars.get(d.handle as usize) {
@@ -1565,6 +1649,10 @@ impl Vm {
                     self.failure(slot)
                 }
             }
+            Op::IncHeads => {
+                w.inc_heads(p1);
+                self.paid(slot, w)
+            }
             Op::DropWantedLevel => {
                 w.drop_wanted_level();
                 self.paid(slot, w)
@@ -1593,6 +1681,10 @@ impl Vm {
                 } else {
                     self.failure(slot)
                 }
+            }
+            Op::AddALife => {
+                w.add_life();
+                self.paid(slot, w)
             }
             // 0xa6eeb: add one; at p4 or past it (and p4 not negative) pay and
             // take p2, otherwise p3.
@@ -1676,22 +1768,85 @@ impl Vm {
                 self.log.push(format!("mission: car {p1} parked"));
                 self.paid(slot, w)
             }
-            // 0xa2306: the arrow follows p1's car (0xfedd0, which puts it up
-            // and starts the easing again from 0). A handle of -1 leaves the
-            // arrow as it is. Then pay and move on.
-            Op::Arrowcar => {
-                if let Some(i) = self.bound_car(self.decl_index(p1)) {
+            Op::FreezeTimed => {
+                self.freeze_timer = p1;
+                self.paid(slot, w)
+            }
+            Op::BankAlarmOn => {
+                if let Some([x, y, z]) = self.target_pixels(p4, w) {
+                    let d = self.decl_index(p4);
+                    let free = self.bank_alarms.iter().position(Option::is_none);
+                    self.decls[d].second = free.map_or(-1, |i| i as i32);
+                    if let Some(i) = free {
+                        self.bank_alarms[i] = Some([x + 32, y + 32, z]);
+                        self.log.push(format!("mission: bank alarm at {p4}"));
+                    }
+                }
+                self.success(slot)
+            }
+            Op::BankAlarmOff => {
+                if let Some(d) = self.decls.get(self.decl_index(p1))
+                    && let Some(source) = self.bank_alarms.get_mut(d.second as usize)
+                {
+                    *source = None;
+                }
+                self.paid(slot, w)
+            }
+            Op::PedOn => {
+                let index = self.decl_index(p1);
+                let Some(d) = self.decls.get_mut(index) else {
+                    return self.failure(slot);
+                };
+                if !matches!(d.kind, Some(DeclKind::Futureped | DeclKind::Ped)) {
+                    return Step::Wait("PED_ON needs a pedestrian declaration");
+                }
+                let turn = d.nums.get(1).copied().unwrap_or(0);
+                let Some((ped, serial)) = w.ped_on(d.pos, turn, p4) else {
+                    return self.failure(slot);
+                };
+                d.kind = Some(DeclKind::Ped);
+                d.handle = ped as i32;
+                if d.flag == 0 {
+                    self.temporary_peds.push(serial);
+                }
+                self.log.push(format!("mission: pedestrian {p1} spawned"));
+                self.success(slot)
+            }
+            // ARROWPED reads the raw slot even before PED_ON. A handle of
+            // -1 leaves the existing marker alone. Both setters restart the
+            // easing, pay p5 and take p2.
+            Op::Arrowcar | Op::Arrowped => {
+                let index = self.decl_index(p1);
+                let follows = if op == Op::Arrowped {
+                    self.decls.get(index).and_then(|d| {
+                        let handle = if d.kind == Some(DeclKind::Dummy) {
+                            d.nums.get(1).copied().unwrap_or(0)
+                        } else {
+                            d.handle
+                        };
+                        let slot = handle as u16;
+                        (slot != u16::MAX).then_some(Follows::Ped(usize::from(slot)))
+                    })
+                } else {
+                    self.bound_car(index).map(Follows::Car)
+                };
+                if let Some(follows) = follows {
                     let (target, at, from) = self
                         .arrow
                         .map_or(([0; 3], None, (0, 0)), |a| (a.target, a.at, a.from));
                     self.arrow = Some(Arrow {
-                        follows: Follows::Car(i),
+                        follows,
                         target,
                         ease: 0,
                         at,
                         from,
                     });
-                    self.log.push(format!("mission: arrow at car {p1}"));
+                    let kind = if op == Op::Arrowped {
+                        "pedestrian"
+                    } else {
+                        "car"
+                    };
+                    self.log.push(format!("mission: arrow at {kind} {p1}"));
                 }
                 self.paid(slot, w)
             }
@@ -1702,8 +1857,7 @@ impl Vm {
             // `DUMMY`).
             Op::IsPedInCar => {
                 let target = self.decls.get(self.decl_index(p1));
-                // Only PLAYER has a live ped binding. FUTUREPED and DUMMY
-                // have no occupant to check until a command binds them.
+                // Scripted NPC boarding is not implemented yet.
                 let model = match target.and_then(|d| d.kind) {
                     Some(DeclKind::Player) => w.player_in_car(),
                     _ => None,
@@ -1730,8 +1884,7 @@ impl Vm {
             }
             // 0xa5658: is p1 dead (0x7af40 gives it no health)? Then pay and
             // take p2, otherwise p3. A made ped (kind 99) with p4 above 0
-            // must also have been killed by p4 (its +0x54); no ported command
-            // makes one.
+            // must also have been killed by p4 (its +0x54).
             Op::IsGoalDead => {
                 let index = self.decl_index(p1);
                 let dead = if self
@@ -1871,6 +2024,24 @@ impl Vm {
                 door.on = op == Op::DoorOn;
                 self.paid(slot, w)
             }
+            Op::OpenDoor => {
+                let Some(&decl) = self.decl_labels.get(&p1) else {
+                    return Step::Wait("OPEN_DOOR names no declaration");
+                };
+                let handle = self.decls[decl].handle;
+                if handle == -1 {
+                    return self.failure(slot);
+                }
+                let k = handle as usize;
+                if k >= MAX_DOORS {
+                    return Step::Wait("OPEN_DOOR handle outside the door table");
+                }
+                // DOS also pays for an unused slot in its fixed door table.
+                if k < self.doors.len() {
+                    self.door_open(k, w);
+                }
+                self.paid(slot, w)
+            }
             // 0xa2aa4: p1's door starts to shut, whatever it was doing
             // (0xe8580); then pay and take p2. With no door (a handle of
             // -1) it takes p3.
@@ -1881,6 +2052,66 @@ impl Vm {
                 };
                 self.door_close(k, w);
                 self.paid(slot, w)
+            }
+            Op::Crane => {
+                let Some(d) = self
+                    .decl_labels
+                    .get(&p1)
+                    .map(|&i| &self.decls[i])
+                    .filter(|d| d.kind == Some(DeclKind::Crane))
+                else {
+                    return self.failure(slot);
+                };
+                let Some(bay) = self.decl_labels.get(&p4).map(|&i| self.decls[i].pos) else {
+                    return self.failure(slot);
+                };
+                let Some(crane) = self.cranes.get_mut(d.handle as usize) else {
+                    return self.failure(slot);
+                };
+                if self.procs[slot].state == 1 {
+                    if !crane.offer(bay, w) {
+                        return self.failure(slot);
+                    }
+                    self.procs[slot].state = 2;
+                }
+                match crane.result.take() {
+                    Some(true) => self.paid(slot, w),
+                    Some(false) => self.failure(slot),
+                    None => Step::Stay,
+                }
+            }
+            Op::DoGta => {
+                let Some(d) = self
+                    .decl_labels
+                    .get(&p1)
+                    .map(|&i| &self.decls[i])
+                    .filter(|d| d.kind == Some(DeclKind::GtaDemand))
+                else {
+                    return self.failure(slot);
+                };
+                let [index, model, remap, need, ..] = d.nums[..] else {
+                    return self.failure(slot);
+                };
+                let Some(crane) = self.cranes.get_mut(index as usize) else {
+                    return self.failure(slot);
+                };
+                if self.procs[slot].state == 1 {
+                    if need <= 0 {
+                        return self.failure(slot);
+                    }
+                    crane.demand = Some(super::crane::Demand {
+                        model,
+                        remap,
+                        remaining: need,
+                    });
+                    self.procs[slot].state = 2;
+                }
+                if crane.demand.is_some_and(|d| d.remaining == 0) {
+                    crane.demand = None;
+                    self.paid(slot, w)
+                } else {
+                    Step::Stay
+                }
             }
             // 0x7f1e0.
             Op::Park => self.park(p, slot, w),
@@ -2266,6 +2497,7 @@ impl Vm {
         }
         for d in &self.decls {
             h.i32(d.handle);
+            h.i32(d.second);
         }
         for c in &self.cmds {
             for v in c.p {
@@ -2277,6 +2509,25 @@ impl Vm {
                 h.i32(*v);
             }
         }
+        if self.cranes.iter().any(super::crane::Crane::active) {
+            h.bytes(b"CRN1");
+            h.bytes(&bincode::serialize(&self.cranes).expect("crane state serializes"));
+        }
+        if self.freeze_timer != 0 {
+            h.bytes(b"FRZ1");
+            h.i32(self.freeze_timer);
+        }
+        for (slot, source) in self.bank_alarms.iter().enumerate() {
+            if let Some(position) = source {
+                h.u8(slot as u8);
+                for &pixel in position {
+                    h.i32(pixel);
+                }
+            }
+        }
+        for &serial in &self.temporary_peds {
+            h.bytes(&serial.to_le_bytes());
+        }
         for &c in &self.cars {
             h.bytes(&c.to_le_bytes());
         }
@@ -2286,7 +2537,11 @@ impl Vm {
                 h.i32(match a.follows {
                     Follows::Point => -1,
                     Follows::Car(i) => i as i32,
+                    Follows::Ped(_) => -2,
                 });
+                if let Follows::Ped(i) = a.follows {
+                    h.u32(i as u32);
+                }
                 for v in a.target {
                     h.i32(v);
                 }
@@ -2433,15 +2688,19 @@ mod tests {
         at: Option<(i32, i32)>,
         car: Option<u8>,
         paid: Vec<i32>,
+        lives: i32,
         steal_sounds: usize,
         target: bool,
         score: i64,
         wanted: bool,
+        head_increments: Vec<i32>,
         train: Option<usize>,
         wrecks: Vec<usize>,
         crates: Vec<([i32; 3], i32, i32)>,
         /// The camera's depth, if not at rest (80).
         depth: Option<i32>,
+        /// The pedestrian position from the original-game arrow probe.
+        ped: Option<[i32; 3]>,
         /// The cars `car_on` made.
         made: Vec<FakeCar>,
         /// The car he is at the wheel of.
@@ -2511,6 +2770,12 @@ mod tests {
         fn score(&self) -> i64 {
             self.score
         }
+        fn add_life(&mut self) {
+            self.lives += 1;
+        }
+        fn inc_heads(&mut self, count: i32) {
+            self.head_increments.push(count);
+        }
         fn drop_wanted_level(&mut self) {
             self.wanted = false;
         }
@@ -2534,6 +2799,13 @@ mod tests {
         fn powerup_there(&self, bx: i32, by: i32) -> bool {
             self.crates.iter().any(|c| c.0[..2] == [bx, by])
         }
+        fn ped_on(&mut self, _: [i32; 3], _: i32, _: i32) -> Option<(usize, u64)> {
+            None
+        }
+        fn ped_pos(&self, slot: usize) -> Option<[i32; 3]> {
+            if slot == 0 { self.ped } else { None }
+        }
+        fn ped_remove(&mut self, _: u64) {}
         fn car_on(&mut self, model: i32, block: [i32; 3], turn: i32) -> Option<u64> {
             if self.no_room {
                 return None;
@@ -2589,6 +2861,28 @@ mod tests {
         }
         fn phone_sound(&mut self, block: [i32; 3]) {
             self.phone_rings.push(block);
+        }
+        fn export_bombed(&self, _: u64) -> bool {
+            false
+        }
+        fn export_mission_car(&self, _: u64) -> bool {
+            false
+        }
+        fn crane_message(&mut self, _: &str, _: Option<i32>) {}
+        fn lift_export(&mut self, serial: u64, _: usize) -> Option<super::super::crane::Cargo> {
+            if self.driving == Some(serial) {
+                return None;
+            }
+            let index = self.made.iter().position(|c| c.handle == serial)?;
+            let car = self.made.remove(index);
+            Some(super::super::crane::Cargo {
+                model_index: 0,
+                model: car.model as u8,
+                angle: 0,
+                remap: 0,
+                damage: 100 - car.health,
+                value: 4,
+            })
         }
         fn car_length(&self, car: u64) -> Option<i32> {
             self.made.iter().any(|c| c.handle == car).then_some(62)
@@ -2690,15 +2984,38 @@ mod tests {
         );
 
         let mut v = vm("1 1 (5,5,4) TRIGGER 100 0\n-1\n0 DONOWT 0 0 0 0 0\n\
-            100 CRANE 0 0 0 0 0\n-1\n");
+            100 SETBOMB 0 0 0 0 0\n-1\n");
         frames(&mut v, &mut w, 3);
-        assert_eq!(jobs(&v), vec![(4, 100, "CRANE")], "it waits on it");
+        assert_eq!(jobs(&v), vec![(4, 100, "SETBOMB")], "it waits on it");
         let log = v.drain_log();
         assert_eq!(
             log.iter().filter(|l| l.contains("waits")).count(),
             1,
             "{log:?}"
         );
+    }
+
+    #[test]
+    fn crane_refusals_and_lost_cars_branch_without_paying() {
+        let script = "285 1 (864,14114,192) CRANE 1 512\n286 1 (13,218,3) DUMMY 0 0\n-1\n\
+            2 CRANE 285 8 9 286 10\n8 DONOWT 0 0 0 0 0\n9 DONOWT 0 0 0 0 0\n-1\n";
+        for (model, moves) in [(4, false), (22, true)] {
+            let mut v = vm(script);
+            let mut w = Fake {
+                car: Some(model),
+                ..Fake::default()
+            };
+            w.driving = w.car_on(model.into(), [13, 218, 3], 0);
+            v.run_frame(&mut w);
+            if moves {
+                assert_eq!(v.running()[0].1, 2);
+                w.made[0].at.0 += 65 << 16;
+                v.run_frame(&mut w);
+            }
+            assert_eq!(v.running()[0].1, 9);
+            assert!(w.paid.is_empty());
+            assert_eq!(w.made.len(), 1);
+        }
     }
 
     #[test]
@@ -2718,6 +3035,21 @@ mod tests {
         assert_eq!(jobs(&v), vec![(4, 120, "DONOWT")]);
         assert_eq!(w.paid, vec![40]);
         assert_eq!(v.decls[1].handle, 2);
+    }
+
+    #[test]
+    fn inc_heads_advances_and_pays_once() {
+        let mut v = vm("-1\n6181 INC_HEADS 2 0 0 -1 0\n6190 ARROW_OFF 0 0 0 0 0\n\
+            6200 INC_HEADS 1 30 99 -1 37\n99 DONOWT 0 -1 0 0 0\n30 DONOWT 0 -1 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (6190, "ARROW_OFF"));
+        assert_eq!(w.head_increments, [2]);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (30, "DONOWT"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.head_increments, [2, 1]);
+        assert_eq!(w.paid, [37]);
     }
 
     #[test]
@@ -3661,6 +3993,131 @@ mod tests {
     }
 
     #[test]
+    fn bank_alarm_uses_p4_and_advances_without_pay_even_when_full() {
+        let mut v = vm("241 (128,141,3) DUMMY 0 0\n242 (35,61,4) DUMMY 0 0\n-1\n\
+             0 BANK_ALARM_ON 242 20 99 241 37\n10 DONOWT 0 0 0 0 0\n\
+             20 BANK_ALARM_ON 0 0 99 241 51\n21 BANK_ALARM_ON 0 0 99 242 73\n\
+             22 BANK_ALARM_ON 0 0 99 242 73\n23 BANK_ALARM_ON 0 0 99 242 73\n\
+             24 BANK_ALARM_ON 0 -1 99 241 37\n99 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (20, "BANK_ALARM_ON"));
+        assert_eq!(v.bank_alarms[0], Some([8224, 9056, 192]));
+        frames(&mut v, &mut w, 5);
+        let first = Some([8224, 9056, 192]);
+        let second = Some([2272, 3936, 256]);
+        assert_eq!(v.bank_alarms, [first, first, second, second, second]);
+        assert_eq!(v.decls[v.decl_index(241)].second, -1);
+        assert!(!v.procs[0].in_use);
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn liberty_city_freeze_timed_runs_the_mobile_brief_on_the_next_frame() {
+        let mut v = vm(
+            "-1\n4100 FREEZE_TIMED 25 0 0 0 0\n4102 MOBILE_BRIEF 0 0 0 0 1097\n\
+            4103 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (4102, "MOBILE_BRIEF"));
+        assert_eq!(v.freeze_timer, 24);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            v.drain_briefs(),
+            [Brief::Box {
+                icon: BriefKind::Mobile,
+                key: 1097
+            }]
+        );
+        frames(&mut v, &mut w, 22);
+        assert_eq!(v.freeze_timer, 1);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(v.freeze_timer, 0);
+    }
+
+    #[test]
+    fn freeze_timed_replaces_the_signed_timer_and_pays_on_the_success_branch() {
+        let mut v = vm("-1\n1 FREEZE_TIMED 500 10 99 0 37\n99 DONOWT 0 -1 0 0 0\n\
+            10 FREEZE_TIMED 3 11 99 0 13\n11 FREEZE_TIMED 0 12 99 0 7\n\
+            12 FREEZE_TIMED -7 -1 99 0 0\n-1\n");
+        let mut w = Fake::default();
+        for expected in [499, 2, 0, -7, -7] {
+            frames(&mut v, &mut w, 1);
+            assert_eq!(v.freeze_timer, expected);
+        }
+        assert_eq!(w.paid, [37, 13, 7]);
+    }
+
+    #[test]
+    fn bank_alarm_off_uses_the_remembered_slot_and_pays_even_when_silent() {
+        let mut v = vm("241 (128,141,3) DUMMY 0 0\n242 (35,61,4) DUMMY 0 0\n\
+            243 (128,141,3) DUMMY 0 0\n-1\n0 BANK_ALARM_ON 0 0 0 241 0\n\
+            1 BANK_ALARM_ON 0 0 0 242 0\n2 BANK_ALARM_ON 0 0 0 241 0\n\
+            3 BANK_ALARM_OFF 243 365 99 242 37\n99 DONOWT 0 0 0 0 0\n\
+            365 BANK_ALARM_OFF 241 0 0 0 0\n370 BANK_ALARM_OFF 241 0 99 0 53\n\
+            371 BANK_ALARM_ON 0 0 0 242 0\n372 BANK_ALARM_OFF 241 -1 99 0 7\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 4);
+        let first = Some([8224, 9056, 192]);
+        let second = Some([2272, 3936, 256]);
+        assert_eq!(on(&v), (365, "BANK_ALARM_OFF"));
+        assert_eq!(v.bank_alarms, [first, second, first, None, None]);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (370, "BANK_ALARM_OFF"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.bank_alarms, [first, second, None, None, None]);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.bank_alarms[2], second);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.bank_alarms, [first, second, None, None, None]);
+        assert!(!v.procs[0].in_use);
+        assert_eq!(w.paid, [37, 53, 7]);
+    }
+
+    #[test]
+    fn arrowped_placement_after_the_ped_boards_matches_the_dos_capture() {
+        let mut v = vm(
+            "252 (6800,7790,256) FUTUREPED 0 512\n-1\n0 ARROWPED 252 0 -1 0 0\n1 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            at: Some((6816, 7840)),
+            depth: Some(78),
+            ped: Some([6800 << 16, 7790 << 16, 254 << 16]),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        // In the probe CHANGE_PED_TYPE 2 sent him to a car. At state 7
+        // his slot still held this position, just beyond the view rectangle.
+        w.ped = Some([6818 << 16, 7641 << 16, 254 << 16]);
+        frames(&mut v, &mut w, 20);
+        let (x, y, _) = v.arrow.unwrap().at.unwrap();
+        assert_eq!((x, y), (446_713_878, 510_460_006));
+    }
+
+    #[test]
+    fn arrowped_reads_the_raw_slot_and_only_minus_one_preserves_the_marker() {
+        for (kind, nums, expected) in [
+            ("FUTUREPED", "-1 0", Follows::Point),
+            ("FUTUREPED", "0 512", Follows::Ped(0)),
+            ("FUTUREPED", "99 0", Follows::Ped(99)),
+            ("DUMMY", "0 12", Follows::Ped(12)),
+            ("FUTURECAR", "18 256", Follows::Ped(18)),
+        ] {
+            let mut v = vm(&format!(
+                "250 (6900,7800,256) TARGET 0 0\n252 (6800,7790,256) {kind} {nums}\n-1\n\
+                 0 ARROW 250 0 -1 0 0\n10 ARROWPED 252 20 99 0 37\n\
+                 99 DONOWT 0 0 0 0 0\n20 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 2);
+            assert_eq!(v.arrow.unwrap().follows, expected);
+            assert_eq!(on(&v), (20, "DONOWT"));
+            assert_eq!(w.paid, [37]);
+        }
+    }
+
+    #[test]
     fn arrowcar_without_a_bound_car_preserves_the_marker_and_advances() {
         for kind in ["FUTURECAR", "DUMMY", "TARGET", "HELLS"] {
             let mut v = vm(&format!(
@@ -3944,6 +4401,77 @@ mod tests {
         assert_eq!(w.doors.last().map(String::as_str), Some("wall true"));
         frames(&mut v, &mut w, 15 * 7);
         assert_eq!((v.doors[0].state, v.doors[0].frame), (DoorState::Shut, 0));
+    }
+
+    #[test]
+    fn add_a_life_advances_from_11022_to_reset_kf() {
+        let mut v = vm("-1\n11022 ADD_A_LIFE 0 0 -1 -1 0\n11023 RESET_KF 0 0 -1 -1 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.lives, 1);
+        assert_eq!(on(&v), (11023, "RESET_KF"));
+    }
+
+    #[test]
+    fn liberty_city_opens_door_267_and_starts_survive_while_it_moves() {
+        let mut v = vm("267 (40,76,3) DOOR 0 11 7\n-1\n\
+            2548 DOOR_ON 267 0 0 0 0\n2549 OPEN_DOOR 267 0 0 0 0\n\
+            2550 SURVIVE 0 0 0 5 0\n2551 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert!(v.doors[0].on);
+        assert!(w.doors.is_empty());
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.doors, ["field", "wall false"]);
+        assert_eq!(on(&v), (2550, "SURVIVE"));
+        frames(&mut v, &mut w, 6);
+        assert_eq!(on(&v), (2551, "DONOWT"));
+        assert_eq!(v.doors[0].state, DoorState::Opening);
+    }
+
+    #[test]
+    fn open_door_restarts_from_every_state_and_leaves_automatic_operation_off() {
+        for state in [
+            DoorState::Shut,
+            DoorState::Opening,
+            DoorState::Open,
+            DoorState::Closing,
+        ] {
+            let mut v = vm("1 (40,76,3) DOOR 0 11 7\n2 (10,10,3) BARRIER 2 4 0\n\
+                3 (0,0,0) COUNTER 1 0\n-1\n0 OPEN_DOOR 3 2 -1 0 30\n\
+                1 END 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n");
+            let mut w = Fake::default();
+            v.doors[1].state = state;
+            v.doors[1].frame = 2;
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (2, "DONOWT"));
+            assert_eq!(w.paid, [30]);
+            assert_eq!(w.doors, ["field", "wall false"]);
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            assert!(!v.doors[1].on);
+            assert_eq!(
+                (v.doors[1].state, v.doors[1].frame),
+                (DoorState::Opening, 0)
+            );
+            frames(&mut v, &mut w, 3 * usize::from(DOOR_FRAME_DELAY));
+            assert_eq!((v.doors[1].state, v.doors[1].frame), (DoorState::Open, 3));
+            assert_eq!(w.paid, [30]);
+        }
+    }
+
+    #[test]
+    fn open_door_branches_on_the_handle_and_stops_at_an_absent_label() {
+        let mut v = vm("267 (40,76,3) DOOR 0 11 7\n1 (0,0,0) COUNTER -1 0\n\
+            2 (0,0,0) COUNTER 18 0\n-1\n0 OPEN_DOOR 1 -1 2 0 10\n\
+            2 OPEN_DOOR 2 3 -1 0 20\n3 OPEN_DOOR 999 -1 -1 0 40\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "OPEN_DOOR"));
+        assert!(w.paid.is_empty());
+        frames(&mut v, &mut w, 3);
+        assert_eq!(on(&v), (3, "OPEN_DOOR"));
+        assert_eq!(w.paid, [20]);
+        assert!(w.doors.is_empty());
     }
 
     #[test]

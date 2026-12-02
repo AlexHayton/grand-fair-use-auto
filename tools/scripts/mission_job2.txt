@@ -8,7 +8,7 @@
 # up:
 # - 211 CANCEL_BRIEFING takes the pager down, 212 POWERUP_ON puts out crate
 #   531 (a kill frenzy), and 230 SPEECH_BRIEF shows 1005.
-# - The job then waits at 274 PED_ON, which is not ported yet.
+# - The job spawns pedestrian 252 and parks car 253 before the bank alarm.
 #
 # section: 1
 # mission: on
@@ -21,7 +21,11 @@
 # expect: mission: the pager is taken down
 # expect: pickups: loose 91 at (79,209) - kind 14 (kill frenzy), 20
 # expect: mission: brief 1005 (speech)
-# expect: 274 PED_ON waits
+# expect: mission: pedestrian 252 spawned
+# expect: mission: car 253 parked
+# expect: mission: bank alarm at 241
+# expect: mission: arrow at car 253
+# reject: 278 BANK_ALARM_ON waits
 # reject: rang out
 # reject: P_BRIEF_TIMED waits
 # reject: 210 ANSWER waits

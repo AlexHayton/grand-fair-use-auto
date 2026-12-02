@@ -25,6 +25,8 @@ pub mod snd {
     pub const PUNCH: u8 = 0x10;
     pub const DEATH: u8 = 0x11;
     pub const SPLASH: u8 = 0x12;
+    pub const FOOTSTEP_WALK: u8 = 0x13;
+    pub const FOOTSTEP_RUN: u8 = 0x14;
     pub const SCREAM_HIGH: u8 = 0x17;
     pub const IGNITE: u8 = 0x18;
     pub const BURN_DEATH: u8 = 0x19;
@@ -43,6 +45,7 @@ pub mod snd {
     pub const SKID: u8 = 0x41;
     pub const SIREN_YELP: u8 = 0x42;
     pub const SIREN: u8 = 0x43;
+    pub const BANK_ALARM: u8 = 0x46;
     pub const WRECK_FIRE: u8 = 0x4b;
     pub const FOOT_SHOUT_BASE: u8 = 0x4c;
     pub const RADIO_BASE: u8 = 0x7e;
@@ -58,7 +61,8 @@ pub mod snd {
         }
     }
 
-    /// Radio snippet sample played when opening another car's door.
+    /// Radio snippet sample played when opening another car's door or when a
+    /// convertible passes by.
     pub const fn for_car_radio(radio: u8) -> Option<u8> {
         match radio {
             0 => Some(RADIO_BASE),

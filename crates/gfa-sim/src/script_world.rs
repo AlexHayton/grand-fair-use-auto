@@ -142,7 +142,9 @@ pub trait ScriptWorld {
     /// times his multiplier.
     fn pay(&mut self, points: i32);
     fn score(&self) -> i64;
+    fn inc_heads(&mut self, count: i32);
     fn drop_wanted_level(&mut self);
+    fn add_life(&mut self);
     fn player_train(&self) -> Option<usize>;
     fn wreck_train(&mut self, train: usize);
     fn mission_done(&mut self, _label: i32) {}
@@ -160,6 +162,13 @@ pub trait ScriptWorld {
     /// `IS_POWERUP_DONE`'s test (0xd8060): is a crate or item, opened or
     /// not, still on block `(bx, by)`?
     fn powerup_there(&self, bx: i32, by: i32) -> bool;
+
+    /// Spawn a mission pedestrian at the declaration's original pixel coordinates.
+    /// The slot is the script handle. The serial identifies this spawn during cleanup.
+    fn ped_on(&mut self, pos: [i32; 3], turn: i32, remap: i32) -> Option<(usize, u64)>;
+    fn ped_remove(&mut self, serial: u64);
+    /// Current position of a pedestrian slot in original 16.16 pixels.
+    fn ped_pos(&self, slot: usize) -> Option<[i32; 3]>;
 
     /// `PARKED_ON`'s car (GTA8.EXE's 0xedfd0, then 0xefd10): the original's
     /// model `model` standing at block `[bx, by, bz]`'s centre, turned
@@ -204,6 +213,10 @@ pub trait ScriptWorld {
     /// (+0x17) is 0, which in the probe it was from when the door shut.
     /// `None` on foot, while he gets in or out, and while the door swings.
     fn player_car(&self) -> Option<u64>;
+    fn export_bombed(&self, serial: u64) -> bool;
+    fn export_mission_car(&self, serial: u64) -> bool;
+    fn lift_export(&mut self, serial: u64, dock: usize) -> Option<crate::mission::crane::Cargo>;
+    fn crane_message(&mut self, key: &str, price: Option<i32>);
 
     /// Zero-based mission paint index of the car at the wheel.
     fn player_car_colour(&self) -> Option<i32> {
@@ -334,6 +347,20 @@ impl ScriptWorld for World {
         self.score.score
     }
 
+    fn add_life(&mut self) {
+        // The original increments a byte, preserving 99 and the endless-lives value.
+        let lives = self.lives as u8;
+        if !matches!(lives, 99 | 255) {
+            self.lives = i32::from(lives.wrapping_add(1));
+        }
+    }
+
+    fn inc_heads(&mut self, count: i32) {
+        if let Some(line) = self.score.inc_heads(count) {
+            self.say(line);
+        }
+    }
+
     fn drop_wanted_level(&mut self) {
         if let Some(line) = self.score.clear_heat() {
             self.say(line);
@@ -390,6 +417,29 @@ impl ScriptWorld for World {
 
     fn powerup_there(&self, bx: i32, by: i32) -> bool {
         self.pickups.first_at(bx, by).is_some()
+    }
+
+    fn ped_on(&mut self, [x, y, z]: [i32; 3], turn: i32, remap: i32) -> Option<(usize, u64)> {
+        let layer = (crate::map::LAYERS - 1 - (z >> 6)).clamp(0, crate::map::LAYERS - 1);
+        let slot = self.peds.spawn_mission_slot(
+            i64::from(x) << 15,
+            i64::from(y) << 15,
+            layer,
+            turn / 4,
+            remap,
+        )?;
+        Some((slot, self.peds.p[slot].serial))
+    }
+
+    fn ped_remove(&mut self, serial: u64) {
+        self.peds.take_mission(serial);
+    }
+
+    fn ped_pos(&self, slot: usize) -> Option<[i32; 3]> {
+        let p = self.peds.p.get(slot).filter(|p| p.alive)?;
+        let ground = self.map.ground_z(p.x as i32, p.y as i32, p.layer);
+        let z = ((crate::map::LAYERS - 1) * 64 - 2) << 16;
+        Some([(p.x << 1) as i32, (p.y << 1) as i32, z - 2 * ground])
     }
 
     /// The car stands on the block's lowest ground, as a crate does. The
@@ -471,6 +521,41 @@ impl ScriptWorld for World {
         self.at_wheel().map(|d| d.serial).filter(|&s| s != 0)
     }
 
+    fn export_bombed(&self, serial: u64) -> bool {
+        self.bombs.iter().any(|b| b.serial == serial && b.kind != 0)
+    }
+    fn export_mission_car(&self, serial: u64) -> bool {
+        self.driven
+            .as_ref()
+            .is_some_and(|d| d.serial == serial && d.mission)
+    }
+    fn lift_export(&mut self, serial: u64, dock: usize) -> Option<crate::mission::crane::Cargo> {
+        let car = self.traffic.car_mut(serial)?;
+        if car.driver || !car.abandoned {
+            return None;
+        }
+        let info = self.cars.get(car.model)?;
+        let cargo = crate::mission::crane::Cargo {
+            model_index: car.model,
+            model: info.model,
+            remap: car.remap,
+            angle: car.face + 128,
+            damage: if car.wrecked { 100 } else { car.damage },
+            value: *info.value.get(dock)?,
+        };
+        self.traffic.remove_car(serial).then_some(cargo)
+    }
+    fn crane_message(&mut self, key: &str, price: Option<i32>) {
+        use crate::hud::{BriefKind, HudText};
+        let text = match price {
+            Some(value) => HudText::Price {
+                key: key.into(),
+                value,
+            },
+            None => HudText::key(key),
+        };
+        self.hud_brief(BriefKind::Talk, text);
+    }
     fn car_length(&self, car: u64) -> Option<i32> {
         let model = if let crate::world::Doing::Entering(e) = &self.doing
             && e.serial == car

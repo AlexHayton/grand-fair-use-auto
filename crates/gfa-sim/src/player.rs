@@ -147,8 +147,9 @@ impl Player {
         (self.x >> (FP + BLOCK_SHIFT), self.y >> (FP + BLOCK_SHIFT))
     }
 
-    /// One tick.
-    pub fn update(&mut self, map: &SimMap, stick: Stick) {
+    /// One tick. Returns the level SFX id (`snd::FOOTSTEP_WALK` or
+    /// `snd::FOOTSTEP_RUN`) when the walk/run cycle lands on a footstep frame.
+    pub fn update(&mut self, map: &SimMap, stick: Stick) -> Option<u8> {
         self.blocked_x = false;
         self.blocked_y = false;
 
@@ -161,7 +162,7 @@ impl Player {
             self.frame = 0;
             self.frame_tick = 0;
             self.ground = self.ground_here(map);
-            return;
+            return None;
         }
 
         let mut speed = if stick.walk { WALK_SPEED } else { RUN_SPEED };
@@ -174,19 +175,20 @@ impl Player {
         // rounds differently from the x term: kept for bit-exactness.
         let dx = (sin(self.angle) * (speed >> 4)) >> 10;
         let dy = (-(cos(self.angle) * (speed >> 4))) >> 10;
-        self.apply_step(map, dx, dy, stick.walk);
+        self.apply_step(map, dx, dy, stick.walk)
     }
 
     /// One tick of modern twin-stick / directional movement.
     /// `move_angle` is the world-space travel direction (`0..256`), if moving;
     /// `facing_angle` is the independent aim/facing direction (`0..256`), if set.
+    /// Returns the level SFX id when the walk/run cycle lands on a footstep frame.
     pub fn update_directional(
         &mut self,
         map: &SimMap,
         move_angle: Option<i32>,
         facing_angle: Option<i32>,
         walk: bool,
-    ) {
+    ) -> Option<u8> {
         self.blocked_x = false;
         self.blocked_y = false;
 
@@ -199,16 +201,16 @@ impl Player {
             self.frame = 0;
             self.frame_tick = 0;
             self.ground = self.ground_here(map);
-            return;
+            return None;
         };
 
         let speed = if walk { WALK_SPEED } else { RUN_SPEED };
         let dx = (sin(dir & 255) * (speed >> 4)) >> 10;
         let dy = (-(cos(dir & 255) * (speed >> 4))) >> 10;
-        self.apply_step(map, dx, dy, walk);
+        self.apply_step(map, dx, dy, walk)
     }
 
-    fn apply_step(&mut self, map: &SimMap, dx: i32, dy: i32, walk: bool) {
+    fn apply_step(&mut self, map: &SimMap, dx: i32, dy: i32, walk: bool) -> Option<u8> {
         let (nx, ny) = (self.x + dx, self.y + dy);
         let (fx, fy) = self.block();
         let z = resolve_layer_moving(map, fx, fy, self.layer, blk(nx), blk(ny), dx, dy);
@@ -246,14 +248,24 @@ impl Player {
 
         self.anim = if walk { Anim::Walk } else { Anim::Run };
         self.frame_tick += 1;
+        let mut footstep = None;
         if self.frame_tick >= if walk { WALK_TICKS } else { RUN_TICKS } {
             self.frame_tick = 0;
             self.frame += 1;
             if self.frame >= CYCLE_FRAMES {
                 self.frame = 0;
             }
+            // Original GTA8.EXE plays 0x13 twice per walk cycle and 0x14 twice
+            // per run cycle (matching Carnage3D's ped_animations.json: walk
+            // frames 1 & 6, run frames 1 & 5).
+            footstep = match (self.anim, self.frame) {
+                (Anim::Walk, 1 | 6) => Some(crate::audio::snd::FOOTSTEP_WALK),
+                (Anim::Run, 1 | 5) => Some(crate::audio::snd::FOOTSTEP_RUN),
+                _ => None,
+            };
         }
         self.ground = self.ground_here(map);
+        footstep
     }
 
     /// The ped sprite to draw, as a frame within the ped sprite category.

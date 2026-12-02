@@ -354,6 +354,22 @@ macro_rules! checkpoint_fields {
                 let mut bytes = Vec::new();
                 bincode::options().serialize_into(&mut bytes, &self.map.edits())?;
                 $(bincode::options().serialize_into(&mut bytes, &self.$field)?;)+
+                if let Some(vm) = &self.mission {
+                    bytes.extend_from_slice(b"PED2");
+                    bincode::options().serialize_into(&mut bytes, &vm.temporary_peds)?;
+                    if vm.bank_alarms.iter().any(Option::is_some) {
+                        bytes.extend_from_slice(b"ALM1");
+                        bincode::options().serialize_into(&mut bytes, &vm.bank_alarms)?;
+                    }
+                    if vm.cranes.iter().any(crate::mission::crane::Crane::active) {
+                        bytes.extend_from_slice(b"CRN1");
+                        bincode::options().serialize_into(&mut bytes, &vm.cranes)?;
+                    }
+                    if vm.freeze_timer != 0 {
+                        bytes.extend_from_slice(b"FRZ1");
+                        bincode::options().serialize_into(&mut bytes, &vm.freeze_timer)?;
+                    }
+                }
                 Ok(bytes)
             }
             pub fn restore_checkpoint(&mut self, mut input: &[u8]) -> bincode::Result<()> {
@@ -362,6 +378,37 @@ macro_rules! checkpoint_fields {
                 let edits = codec.deserialize_from(&mut input)?;
                 self.map.apply_edits(edits);
                 $(self.$field = codec.deserialize_from(&mut input)?;)+
+                if let Some(vm) = &mut self.mission {
+                    vm.restore_cranes();
+                    let legacy_alarms = !input.starts_with(b"PED2");
+                    if let Some(mut tail) = input.strip_prefix(b"PED2").or_else(|| input.strip_prefix(b"PED1")) {
+                        vm.temporary_peds = codec.deserialize_from(&mut tail)?;
+                        input = tail;
+                        if let Some(mut alarms) = input.strip_prefix(b"ALM1") {
+                            vm.bank_alarms = codec.deserialize_from(&mut alarms)?;
+                            input = alarms;
+                        }
+                        if let Some(mut cranes) = input.strip_prefix(b"CRN1") {
+                            vm.cranes = codec.deserialize_from(&mut cranes)?;
+                            input = cranes;
+                        }
+                        if let Some(mut timer) = input.strip_prefix(b"FRZ1") {
+                            vm.freeze_timer = codec.deserialize_from(&mut timer)?;
+                            input = timer;
+                        }
+                    } else if input.is_empty() {
+                        // Older VMs loaded FUTUREPED with an empty handle.
+                        for d in &mut vm.decls {
+                            if d.kind == Some(crate::mission::DeclKind::Futureped) && d.handle == -1 {
+                                d.handle = d.nums.first().copied().unwrap_or(0);
+                                d.second = d.nums.get(1).copied().unwrap_or(0);
+                            }
+                        }
+                    }
+                    if legacy_alarms {
+                        vm.restore_legacy_alarm_slots();
+                    }
+                }
                 if !input.is_empty() || self.traffic.n > self.traffic.cars.len()
                     || self.arms.weapon >= self.arms.ammo.len() {
                     return Err(bincode::ErrorKind::Custom("invalid checkpoint".into()).into());
@@ -1672,15 +1719,23 @@ impl World {
                 }
                 return;
             }
-            self.player
-                .update_directional(&self.map, move_angle, facing, walk_pace);
+            let step_sfx =
+                self.player
+                    .update_directional(&self.map, move_angle, facing, walk_pace);
             self.car_block(ox, oy);
+            if let Some(id) = step_sfx {
+                self.emit_sfx(id, self.player.x, self.player.y, self.player.layer);
+            }
             if self.player_speed > 0 {
                 self.player_speed -= 1;
                 let (ox2, oy2) = (self.player.x, self.player.y);
-                self.player
-                    .update_directional(&self.map, move_angle, None, walk_pace);
+                let step_sfx =
+                    self.player
+                        .update_directional(&self.map, move_angle, None, walk_pace);
                 self.car_block(ox2, oy2);
+                if let Some(id) = step_sfx {
+                    self.emit_sfx(id, self.player.x, self.player.y, self.player.layer);
+                }
             }
             if self.player.layer != before {
                 let (bx, by) = self.player.block();
@@ -1711,12 +1766,15 @@ impl World {
             p.angle = (p.angle + stick.turn * 5) & 255;
             return;
         }
-        self.player.update(&self.map, stick);
+        let step_sfx = self.player.update(&self.map, stick);
         self.car_block(ox, oy);
+        if let Some(id) = step_sfx {
+            self.emit_sfx(id, self.player.x, self.player.y, self.player.layer);
+        }
         if self.player_speed > 0 {
             self.player_speed -= 1;
             let (ox2, oy2) = (self.player.x, self.player.y);
-            self.player.update(
+            let step_sfx = self.player.update(
                 &self.map,
                 Stick {
                     turn: 0,
@@ -1725,6 +1783,9 @@ impl World {
                 },
             );
             self.car_block(ox2, oy2);
+            if let Some(id) = step_sfx {
+                self.emit_sfx(id, self.player.x, self.player.y, self.player.layer);
+            }
         }
         if self.player.layer != before {
             let (bx, by) = self.player.block();

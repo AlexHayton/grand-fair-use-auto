@@ -285,6 +285,29 @@ impl Scene {
         if player_under && let Some((pose, f)) = frame.player {
             out.extend(self.ped_sprite(f, pose.pos.to_array(), pose.draw_angle));
         }
+        for crane in world.mission.iter().flat_map(|vm| &vm.cranes) {
+            let pos = from_sim(crane.position());
+            if let Some(car) = crane.cargo() {
+                push_car(
+                    &mut out,
+                    style,
+                    &self.atlas,
+                    car.model_index,
+                    (car.remap + 1) as u8,
+                    pos,
+                    sim_angle(car.angle),
+                    0,
+                );
+            }
+            out.extend(object_sprite(
+                style,
+                &self.atlas,
+                0x1e,
+                0,
+                pos,
+                sim_angle(crane.angle),
+            ));
+        }
         for c in world.standing_cars() {
             let angle = sim_angle(c.face + 128);
             push_car(

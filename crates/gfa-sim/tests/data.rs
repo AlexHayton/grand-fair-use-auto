@@ -1303,3 +1303,44 @@ fn cars_keep_their_lanes_through_junctions() {
         "{landed_off} of {landed} slid after a turn"
     );
 }
+
+#[test]
+#[ignore = "needs game data (cargo data-test)"]
+fn new_guernsey_accepts_two_liberty_city_taxis() {
+    let lv = common::level(&data(), 1);
+    let mut w = level_world(
+        lv.map,
+        lv.cars,
+        &lv.files.mission,
+        true,
+        SimView::GAME,
+        Some((13, 218)),
+        true,
+    )
+    .unwrap();
+    assert!(w.start_mission());
+    // Begin at the bank-job briefing, with the chapter's own trigger, command
+    // stream, car values, collision map and exit animation.
+    let vm = w.mission.as_mut().unwrap();
+    vm.procs[0].cmd = vm.cmds.iter().position(|c| c.label == 1500).unwrap();
+    let model = w.cars.iter().position(|c| c.model == 22).unwrap();
+    let value = i64::from(w.cars[model].value[0]) * 1000;
+    for (i, expected) in [
+        value.max(1000),
+        value.max(1000) + (value / 2).max(1000) + 20000,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        w.put_in_car(model, 13, 218, 0);
+        w.driven.as_mut().unwrap().serial = 1000000 + i as u64;
+        for _ in 0..400 {
+            w.step(TickInput::new(Buttons::NONE));
+        }
+        w.step(TickInput::new(Buttons::ENTER));
+        for _ in 0..1100 {
+            w.step(TickInput::new(Buttons::NONE));
+        }
+        assert_eq!(w.score.score, expected, "taxi {}", i + 1);
+    }
+}

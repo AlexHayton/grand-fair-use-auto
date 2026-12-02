@@ -362,6 +362,235 @@ fn get_into_a_parked_car_and_out() {
 }
 
 #[test]
+fn liberty_city_arrowped_tracks_the_ped_after_the_script_moves_on() {
+    use gfa_sim::mission::{Vm, vm::Follows};
+
+    // Section 1's declaration and labels, skipping the intervening bank job.
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n252 1 (8224,9056,256) FUTUREPED 0 512\n-1\n\
+        274 PED_ON 252 320 -1 136 13\n320 ARROWPED 252 321 -1 0 37\n321 DONOWT 0 0 0 0 0\n-1\n";
+    let mut vm = Vm::new(&gfa_formats::mission::parse(text.as_bytes()).unwrap()[0]);
+    let mut w = world(&CmpBuilder::new(1), south(128, 141));
+    vm.run_frame(&mut w);
+    let slot = usize::try_from(vm.decls[0].handle).unwrap();
+    let ped = w.peds.p[slot];
+    assert!(ped.alive && ped.mission);
+    assert_eq!((ped.angle, ped.remap), (128, 136));
+    vm.run_frame(&mut w);
+    assert_eq!(vm.running()[0].1, 321);
+    assert_eq!(w.score.score, 37);
+    let arrow = vm.arrow.unwrap();
+    assert_eq!(arrow.follows, Follows::Ped(slot));
+    assert_eq!(arrow.target, [8224 << 16, 9056 << 16, 254 << 16]);
+    w.peds.p[slot].x += 64 << 15;
+    vm.run_frame(&mut w);
+    let moved = vm.arrow.unwrap();
+    assert_eq!(moved.target[0], 8288 << 16);
+    assert_ne!(arrow.at, moved.at);
+    assert_eq!(w.score.score, 37);
+}
+
+#[test]
+fn freeze_timed_preserves_car_controls_across_a_checkpoint() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n-1\n0 FREEZE_TIMED 130 -1 0 0 37\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    let mut w = world(&b, south(15, 15));
+    w.park(0, -20, 0, 128);
+    w.mission = Some(Box::new(gfa_sim::mission::Vm::new(section)));
+    run(&mut w, Buttons::NONE, 4);
+    assert_eq!(w.score.score, 37);
+    let mut restored = world(&b, south(15, 15));
+    restored
+        .restore_checkpoint(&w.checkpoint().unwrap())
+        .unwrap();
+    assert_eq!(restored.hash(), w.hash());
+    for world in [&mut w, &mut restored] {
+        world.step(press(Buttons::ENTER));
+        assert!(matches!(world.doing, Doing::Entering(_)));
+        run(world, Buttons::NONE, 100);
+        assert_eq!(world.doing, Doing::Driving);
+        world.step(press(Buttons::ENTER));
+        assert!(matches!(world.doing, Doing::Exiting(_)));
+    }
+    assert_eq!(restored.hash(), w.hash());
+}
+
+#[test]
+fn new_guernsey_crane_exports_cars_and_pays_once_for_two_taxis() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+        270 1 (0,0,0) GTA_DEMAND 0 22 -1 2\n\
+        285 1 (864,14114,192) CRANE 1 512\n286 1 (13,218,3) TRIGGER 1 0\n-1\n\
+        1509 DO_GTA 270 0 -1 0 20000\n1510 DONOWT 0 0 0 0 0\n\
+        1 SURVIVE 0 0 30 30 0\n2 CRANE 285 -1 -1 286 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 9..18, 214..223);
+    let fresh = || {
+        let mut w = world(&b, south(13, 218));
+        w.cars[0].value = [4; 4];
+        w.cars.push(CarInfo {
+            model: 22,
+            ..w.cars[0].clone()
+        });
+        w.load_section(section);
+        w.start_mission();
+        w
+    };
+    let mut w = fresh();
+    for (i, (model, expected)) in [(0, 4000), (2, 8000), (2, 30000)].into_iter().enumerate() {
+        w.put_in_car(model, 13, 218, 0);
+        // put_in_car is a fixture. A street car already has a traffic serial.
+        let serial = 1000 + i as u64;
+        w.driven.as_mut().unwrap().serial = serial;
+        run(&mut w, Buttons::NONE, 600);
+        assert!(w.driven.as_ref().is_some_and(|car| car.serial == serial));
+        let before = w.score.score;
+        w.step(press(Buttons::ENTER));
+        for _ in 0..300 {
+            w.step(press(Buttons::NONE));
+            if w.mission.as_ref().unwrap().cranes[0].cargo().is_some() {
+                break;
+            }
+        }
+        assert!(w.mission.as_ref().unwrap().cranes[0].cargo().is_some());
+        assert!(w.traffic.find_car(serial).is_none());
+        assert_eq!(w.score.score, before);
+        if i == 2 {
+            let mut restored = fresh();
+            restored
+                .restore_checkpoint(&w.checkpoint().unwrap())
+                .unwrap();
+            assert_eq!(restored.hash(), w.hash());
+            w = restored;
+        }
+        run(&mut w, Buttons::NONE, 1600);
+        assert_eq!(w.score.score, expected, "export {i}");
+    }
+    assert_eq!(w.mission.as_ref().unwrap().running()[0].1, 1510);
+}
+
+#[test]
+fn bank_alarms_survive_a_checkpoint_until_mission_reset() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n241 (128,141,3) DUMMY 0 0\n-1\n\
+        0 BANK_ALARM_ON 0 0 -1 241 0\n1 RESET 0 -1 -1 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut w = world(&CmpBuilder::new(1), south(128, 141));
+    let mut vm = gfa_sim::mission::Vm::new(section);
+    vm.run_frame(&mut w);
+    w.mission = Some(Box::new(vm));
+    let saved = w.checkpoint().unwrap();
+    let mut restored = world(&CmpBuilder::new(1), south(128, 141));
+    restored.restore_checkpoint(&saved).unwrap();
+    assert_eq!(restored.hash(), w.hash());
+    let mut vm = restored.mission.take().unwrap();
+    assert_eq!(
+        vm.bank_alarms,
+        [Some([8224, 9056, 192]), None, None, None, None]
+    );
+    vm.run_frame(&mut restored);
+    assert_eq!(vm.bank_alarms, [None; 5]);
+}
+
+#[test]
+fn legacy_checkpoint_restores_the_latest_alarm_slot_for_a_bank() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n241 (128,141,3) DUMMY 0 0\n\
+        242 (35,61,4) DUMMY 0 0\n-1\n0 BANK_ALARM_ON 0 0 0 241 0\n\
+        1 BANK_ALARM_ON 0 0 0 242 0\n2 BANK_ALARM_ON 0 0 0 241 0\n\
+        365 BANK_ALARM_OFF 241 0 0 0 0\n370 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut vm = gfa_sim::mission::Vm::new(section);
+    let mut w = world(&CmpBuilder::new(1), south(128, 141));
+    for _ in 0..3 {
+        vm.run_frame(&mut w);
+    }
+    // Old checkpoints stored the alarm positions and left both DUMMY fields at zero.
+    for d in &mut vm.decls {
+        d.second = 0;
+    }
+    w.mission = Some(Box::new(vm));
+    let mut saved = w.checkpoint().unwrap();
+    let tag = saved.windows(4).rposition(|s| s == b"PED2").unwrap();
+    saved[tag..tag + 4].copy_from_slice(b"PED1");
+    let mut restored = world(&CmpBuilder::new(1), south(128, 141));
+    restored.restore_checkpoint(&saved).unwrap();
+    let mut vm = restored.mission.take().unwrap();
+    vm.run_frame(&mut restored);
+    assert_eq!(
+        vm.bank_alarms,
+        [
+            Some([8224, 9056, 192]),
+            Some([2272, 3936, 256]),
+            None,
+            None,
+            None
+        ]
+    );
+}
+
+#[test]
+fn checkpoints_from_before_arrowped_restore_the_unspawned_slot() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n252 (6800,7790,256) FUTUREPED 0 512\n-1\n\
+        0 ARROWPED 252 0 -1 0 37\n1 DONOWT 0 0 0 0 0\n-1\n";
+    let mut vm =
+        gfa_sim::mission::Vm::new(&gfa_formats::mission::parse(text.as_bytes()).unwrap()[0]);
+    vm.decls[0].handle = -1;
+    vm.decls[0].second = 0;
+    let mut w = world(&CmpBuilder::new(1), south(106, 122));
+    w.mission = Some(Box::new(vm));
+    let saved = w.checkpoint().unwrap();
+    let legacy = saved.strip_suffix(b"PED2\0").unwrap();
+    let mut w = world(&CmpBuilder::new(1), south(106, 122));
+    w.restore_checkpoint(legacy).unwrap();
+    let mut vm = w.mission.take().unwrap();
+    vm.run_frame(&mut w);
+    assert_eq!(
+        vm.arrow.unwrap().follows,
+        gfa_sim::mission::vm::Follows::Ped(0)
+    );
+}
+
+#[test]
+fn repeated_ped_on_rebinds_and_reset_removes_both_temporary_people() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n252 (8224,9056,256) FUTUREPED 0 512\n-1\n\
+        0 PED_ON 252 0 -1 136 13\n1 PED_ON 252 0 -1 137 17\n2 RESET 0 0 -1 0 0\n3 DONOWT 0 0 0 0 0\n-1\n";
+    let mut vm =
+        gfa_sim::mission::Vm::new(&gfa_formats::mission::parse(text.as_bytes()).unwrap()[0]);
+    let mut w = world(&CmpBuilder::new(1), south(128, 141));
+    vm.run_frame(&mut w);
+    let first = vm.decls[0].handle as usize;
+    vm.run_frame(&mut w);
+    let second = vm.decls[0].handle as usize;
+    assert_ne!(first, second);
+    assert!(w.peds.p[first].alive && w.peds.p[second].alive);
+    w.mission = Some(Box::new(vm));
+    let saved = w.checkpoint().unwrap();
+    let mut w = world(&CmpBuilder::new(1), south(128, 141));
+    w.restore_checkpoint(&saved).unwrap();
+    let mut vm = w.mission.take().unwrap();
+    vm.run_frame(&mut w);
+    assert!(!w.peds.p[first].alive && !w.peds.p[second].alive);
+    assert_eq!(w.score.score, 0);
+}
+
+#[test]
+fn add_a_life_pays_and_jumps_even_at_the_limit_or_with_endless_lives() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n-1\n\
+        0 ADD_A_LIFE 0 20 -1 -1 37\n1 DONOWT 0 0 0 0 0\n20 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut w = world(&CmpBuilder::new(1), south(15, 15));
+    for (before, after) in [(4, 5), (98, 99), (99, 99), (255, 255)] {
+        let mut vm = gfa_sim::mission::Vm::new(section);
+        w.lives = before;
+        let score = w.score.score;
+        vm.run_frame(&mut w);
+        assert_eq!(w.lives, after);
+        assert_eq!(w.score.score - score, 37);
+        assert_eq!(vm.running()[0].1, 20);
+    }
+}
+
+#[test]
 fn garage_dropoff_faces_away_and_frames_the_door() {
     use gfa_sim::script_world::ScriptWorld;
 
@@ -2943,4 +3172,78 @@ fn vehicles_crash_through_barricades() {
         "moving traffic vehicle should crash barricade 1"
     );
     assert_eq!(w.barricades.stat_crashed, 2);
+}
+
+#[test]
+fn player_footsteps_emit_walk_and_run_sfx() {
+    use gfa_sim::audio::{AudioEvent, snd};
+    use gfa_sim::input::TwinStick;
+
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 10..25, 10..25);
+    let mut w = world(&b, south(15, 12));
+    w.drain_audio();
+
+    // Standing still emits no footsteps.
+    run(&mut w, Buttons::NONE, 20);
+    assert!(w.drain_audio().is_empty());
+
+    // Walking one full 8-frame cycle (8 * 7 = 56 ticks): FOOTSTEP_WALK on
+    // frames 1 (tick 7) and 6 (tick 42).
+    let mut walk_ticks = Vec::new();
+    for tick in 1..=56 {
+        w.step(press(Buttons::UP.with(Buttons::WALK, true)));
+        for ev in w.drain_audio() {
+            if let AudioEvent::Sfx { id, .. } = ev {
+                walk_ticks.push((tick, id));
+            }
+        }
+    }
+    assert_eq!(
+        walk_ticks,
+        vec![(7, snd::FOOTSTEP_WALK), (42, snd::FOOTSTEP_WALK)]
+    );
+
+    // Stopping resets the cycle; running one full 8-frame cycle (8 * 4 = 32
+    // ticks): FOOTSTEP_RUN on frames 1 (tick 4) and 5 (tick 20).
+    w.step(press(Buttons::NONE));
+    w.drain_audio();
+    let mut run_ticks = Vec::new();
+    for tick in 1..=32 {
+        w.step(press(Buttons::UP));
+        for ev in w.drain_audio() {
+            if let AudioEvent::Sfx { id, .. } = ev {
+                run_ticks.push((tick, id));
+            }
+        }
+    }
+    assert_eq!(
+        run_ticks,
+        vec![(4, snd::FOOTSTEP_RUN), (20, snd::FOOTSTEP_RUN)]
+    );
+
+    // Twin-stick walking (low stick magnitude) also emits FOOTSTEP_WALK.
+    w.step(press(Buttons::NONE));
+    w.drain_audio();
+    let mut ts_walk = Vec::new();
+    let slow_south = TickInput {
+        buttons: Buttons::NONE,
+        twin_stick: Some(TwinStick {
+            move_x: 0,
+            move_y: 40,
+            aim_angle: None,
+        }),
+    };
+    for tick in 1..=56 {
+        w.step(slow_south);
+        for ev in w.drain_audio() {
+            if let AudioEvent::Sfx { id, .. } = ev {
+                ts_walk.push((tick, id));
+            }
+        }
+    }
+    assert_eq!(
+        ts_walk,
+        vec![(7, snd::FOOTSTEP_WALK), (42, snd::FOOTSTEP_WALK)]
+    );
 }

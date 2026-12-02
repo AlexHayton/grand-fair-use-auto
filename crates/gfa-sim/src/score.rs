@@ -279,6 +279,24 @@ impl Score {
         })
     }
 
+    /// Mission INC_HEADS sets the base heat, then reports crime 7.
+    pub(crate) fn inc_heads(&mut self, count: i32) -> Option<String> {
+        if self.level == WANTED_MAX {
+            return None;
+        }
+        self.heat = if self.level == 3 {
+            // GTA8.EXE starts from zero here, regardless of the operand.
+            0
+        } else {
+            let target = match count {
+                1..=3 => (self.level + count).min(WANTED_MAX),
+                _ => WANTED_MAX,
+            };
+            self.threshold(target) + 1
+        };
+        self.crime(crime::FIREARM)
+    }
+
     /// Raise the heat to exactly where `level` begins, when it is below
     /// (hitting a police car at level 0 makes it level 1). Never lowers.
     pub fn force_level(&mut self, level: i32) -> Option<String> {
@@ -473,6 +491,50 @@ mod tests {
         s.new_life();
         assert_eq!(s.crimes[crime::MURDER], 0);
         assert_eq!(s.total[crime::MURDER], 1);
+    }
+
+    #[test]
+    fn inc_heads_sets_city_heat_and_records_one_firearm_crime_below_four_heads() {
+        for (style, heat) in [
+            (1, [153, 253, 353, 503]),
+            (2, [103, 203, 253, 378]),
+            (3, [103, 178, 253, 353]),
+        ] {
+            for (start, count, expected_level) in [
+                (0, 0, 4),
+                (0, 1, 1),
+                (0, 2, 2),
+                (0, 3, 3),
+                (0, 4, 4),
+                (1, 1, 2),
+                (1, 2, 3),
+                (1, i32::MAX, 4),
+                (2, 1, 3),
+                (2, 3, 4),
+                (2, -1, 4),
+                (3, 0, 0),
+                (3, 1, 0),
+                (3, 4, 0),
+                (4, 1, 4),
+            ] {
+                let mut s = Score::new(style);
+                s.force_level(start);
+                if start == 4 {
+                    s.heat = 1000; // Four heads from BANK_ROBBERY.
+                }
+                s.inc_heads(count);
+                let expected_heat = match (start, expected_level) {
+                    (4, _) => 1000,
+                    (_, 0) => 1,
+                    (_, level) => heat[(level - 1) as usize],
+                };
+                assert_eq!((s.level, s.heat), (expected_level, expected_heat));
+                let mut crimes = [0; crime::COUNT];
+                crimes[crime::FIREARM] = u32::from(start < 4);
+                assert_eq!(s.crimes, crimes);
+                assert_eq!(s.total, crimes);
+            }
+        }
     }
 
     #[test]

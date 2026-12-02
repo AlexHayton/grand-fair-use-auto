@@ -103,10 +103,10 @@ another section first, a stale index from that section is used.
 **Pay.** On the success path, most commands pay p5 to the root player
 (0x7a980, then 0xca190 with `100, 100, 0`). Read so far:
 - **Pays:** `SURVIVE`, `DISABLE`, `ENABLE`, `COMPARE`, `INCCOUNT`,
-  `DECCOUNT`, `POWERUP_OFF`, `IS_POWERUP_DONE`, `PARKED_ON`, `ARROWCAR`,
-  `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`, `IS_GOAL_DEAD`, `PARK`.
+  `DECCOUNT`, `ADD_A_LIFE`, `POWERUP_OFF`, `IS_POWERUP_DONE`, `PARKED_ON`, `ARROWCAR`, `ARROWPED`,
+  `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`, `IS_GOAL_DEAD`, `PARK`, `FREEZE_TIMED`, `INC_HEADS`.
 - **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`,
-  `POWERUP_ON`, `ANSWER`. In the brief commands, p5 is the text key.
+  `POWERUP_ON`, `PED_ON`, `ANSWER`. In the brief commands, p5 is the text key.
 - **From AmiGTA1, not read:** `CANCEL_BRIEFING` pays; `P_BRIEF`,
   `P_BRIEF_TIMED` and `MESSAGE_BRIEF` do not.
 
@@ -116,8 +116,31 @@ data. Which commands pay is to be read case by case as each is ported.
 
 ## Commands read so far
 
+- **`ADD_A_LIFE`** increments the player's lives byte unless it is 99 or 255
+  (endless lives). In every case it pays p5 and advances by p2.
+  DOSBox-X probes starting at four lives reached 98, 99 and 99 after 94,
+  95 and 96 calls. With the `itstantrum` cheat the byte stayed at 255.
+  A jump over a `DONOWT` paid 37 points and reached a 100-point reward
+  with both ordinary and endless lives.
 - **`DONOWT`** (and `DRIVEON` and the two `XXXX` entries): the empty case.
   The process stays on the command.
+- **`INC_HEADS`** pays p5 and advances by p2 at every wanted level.
+  From zero, one or two heads, p1 values 1–3 request that many additional
+  heads, capped at four. Other values request four. The command sets heat
+  to one above the target city's threshold and reports one firearm crime,
+  which adds another point of heat. From three heads it sets heat to zero
+  before reporting the crime, leaving one heat and zero heads. At four it
+  skips both writes. In the DOSBox-X Liberty City probe, consecutive
+  increments of 2, 1, 1 produced heat values 253, 353 and 1. After
+  `BANK_ROBBERY`, an increment paid 37 and preserved all 1,000 heat.
+- **`FREEZE_TIMED`** replaces the player's signed countdown at 0x3ba5f1
+  with p1, pays p5 and advances by p2. Positive values decrease once per DOS
+  frame, including the frame that runs the command. A DOSBox-X probe that
+  set 25 every frame consistently read back 24. A second probe replaced a
+  running timer with 3, and another held −7 until a later command overwrote it.
+  On the get-in test map the player walked the same distance as the zero-duration
+  control and boarded the Bulldog with 37 frames still on the timer. In a
+  separate run he was back on foot with 61 frames remaining after exiting.
 - **`SURVIVE`**:
   - The counter lives in the command's own p3, not in the process, so two
     processes on the same line would share it.
@@ -207,11 +230,42 @@ data. Which commands pay is to be read case by case as each is ported.
     original's pixels). A position exactly on a block corner is nudged to
     the block's centre. For a `TELEPHONE` that is its block's centre, the
     same as the phone itself. The VM records the current position of the
-    player or a live script-created car. Other targets use their mission
-    declaration coordinates, as in AmiGTA1. The marker stays at that point.
+    player, a live script-created pedestrian or a live script-created car.
+    Other targets use their mission declaration coordinates, as in AmiGTA1.
+    The marker stays at that point.
   - 0xfee50 sets the target and starts the easing again from 0 (see _The
     arrow_).
   - It pays and moves on by p2.
+- **`BANK_ALARM_ON`** allocates the first free one of five sound sources at
+  p4's position plus 32 original pixels in x and y. A DOSBox-X probe at
+  0x143f44 showed two consecutive 13-byte records for two calls on the
+  same declaration. For Liberty City's dummy at (128,141,3), both held
+  (8224,9056,192) in 16.16 and an active byte of 1. With a full table,
+  the sixth call left the sources in place. The process took p2 in both
+  cases, and only the following command's reward appeared in the score. A subsequent `RESET`
+  cleared every active byte.
+  The audio layer loops level sample 0x46 at the nearest audible bell.
+- **`BANK_ALARM_OFF`** silences the slot recorded at +8 of p1's
+  declaration. `BANK_ALARM_ON` writes the allocated index there on p4,
+  or -1 when full. In DOSBox-X, starting alarms at A, B and A allocated
+  slots 0, 1 and 2. Liberty City's `365 BANK_ALARM_OFF 241 0 0 0 0`
+  cleared only slot 2. A separate declaration at A's coordinates left
+  all three active. The slot number survives OFF: after B reused slot 2,
+  another OFF on A silenced it again. OFF pays p5 and takes p2 even
+  with no active alarm.
+- **`ARROWPED`** reads the pedestrian slot named by p1 and resets the
+  arrow's easing. With a handle of -1 it leaves the previous marker in
+  place. Both cases pay p5 and take p2. In DOSBox-X, an unspawned
+  `FUTUREPED 0 512` selected slot 0. With -1 in place of 0 the fixed
+  marker survived. Both runs jumped over a failure label and scored 137
+  (37 from the arrow, 100 from the success branch).
+- **`PED_ON`** on a `FUTUREPED` makes a mission pedestrian at its original
+  pixel coordinates with the declaration's heading and p4's clothing remap.
+  Repeating it makes a second pedestrian and replaces the declaration's
+  handle. A DOSBox-X run with p5 values 13 and 17 for the two spawns scored
+  only the subsequent arrow and success-branch rewards. The VM keeps the
+  serial of each temporary spawn for cleanup. Mission NPC boarding and
+  changing their AI with `CHANGE_PED_TYPE` are still separate opcode work.
 - **`ARROW_OFF`**: it puts the arrow out, pays and moves on by p2.
 - **`DOOR_ON`** (0xa293f) and **`DOOR_OFF`** (0xa298f):
   - They read p1's handle as a door record, with no check on the kind, and
@@ -228,6 +282,16 @@ data. Which commands pay is to be read case by case as each is ported.
     the declared paint colour when supplied.
   - Following AmiGTA1, `DOOR_ON` advances past the two `DUMMY` declarations
     used in Liberty City section [2], leaving nearby barriers alone.
+- **`OPEN_DOOR`** (DOSBox-X probe): p1's declaration holds a door index.
+  Opening starts from the first frame even if the door is already opening,
+  open, or closing. The command pays p5 and takes p2 in the same frame.
+  It works with automatic operation on or off and leaves that setting alone.
+  - A probe with one door and a `COUNTER` of 0 opened that door. A counter
+    of 18 selected an unused slot and still took p2 and paid. A handle of
+    -1 took p3 without pay.
+  - An absent declaration label ended the DOS run with a DOS/4GW error.
+    The VM logs the command and waits there. It also waits on handles outside
+    the 64-slot table other than -1.
 - **`CLOSE_DOOR`** (0xa2aa4): p1's door starts to shut, whatever it was
   doing (0xe8580); then it pays and takes p2. With a handle of -1 it takes
   p3. The VM loads the gate animation fields as in AmiGTA1. Specific
@@ -477,6 +541,27 @@ which GTA's data never uses.
 kill frenzies. The opening's block at 30000 puts out 89: 73 crates and
 frenzies 1 to 16, standing loose. The others wait for the jobs that name
 them, and frenzies 19, 22, 25 and 31 are never put out in section [1].
+
+## Dock cranes
+
+Each `CRANE` declaration places a gantry. A `GTA_DEMAND` refers to a gantry
+by its zero-based position among the crane declarations. The `CRANE` command
+uses declaration labels for both the gantry (p1) and its delivery bay (p4).
+
+The VM follows AmiGTA1's dock handlers in `gta_script_run.c` and
+`gta_main.c`. The crane waits for the driver to leave the offered vehicle,
+then lifts that same vehicle and pays when it reaches the hold. The export
+price uses the style's value for that dock, damage, and the number of cars
+of that model already aboard. A full six-car hold clears when the player
+moves away. A refused or lost car takes p3.
+
+`DO_GTA` registers the dock, model, paint and quantity from p1's demand
+declaration. A matching delivery reduces the outstanding quantity. When it
+reaches zero, the waiting process pays p5 and follows p2. In Liberty City
+section 1, label 1509 orders two taxis of any paint at New Guernsey.
+The second delivery pays the 20,000-point job reward in addition to its
+export price. The simulation's chapter-data regression starts at briefing
+label 1500 and exercises both deliveries.
 
 ## Doors
 
@@ -826,9 +911,13 @@ Read in GTA8.EXE and checked against RAM dumps of it in play
     0x3e73e6, what it follows at +0 (1, a fixed point), the margin's kind
     0 at +0x12, the easing (0x3e74f0) back to 0, and on (0x3e74d8).
   - `ARROWCAR` sets it to follow a car (0xfedd0): +0 is 0 and +4 the car,
-    with the margin's kind 0, the easing 0, and on. 0xfee10 is the same
-    with 3, which reads as a ped. Other setters set the second arrow or
-    the margin's kind; the commands that use them are not read.
+    with the margin's kind 0, the easing 0, and on. `ARROWPED` sets kind 3 (0xfee10).
+    In a DOSBox-X probe a walking pedestrian kept the same arrow slot
+    through boarding a car. Once seated (ped state 7), his position was
+    (6818, 7641) with the player at (6816, 7840). The VM regression test
+    reproduces the captured arrow object's 16.16 coordinates. Other setters
+    set the second arrow or the margin's kind; the commands that use them
+    are not read.
   - 0xfef50 clears it.
 - **What it points at** is read each frame (0xfefe0), by +0: 0 a car's
   position (0x1aa50), 1 the fixed target, 3 a ped's (0xc5c50), 4 a
@@ -948,8 +1037,8 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
     with 18 seconds, and `210 ANSWER` rings phone 72 for him. If he picks
     it up, `211 CANCEL_BRIEFING` takes the pager down, `212 POWERUP_ON`
     puts out a kill frenzy crate, and `230 SPEECH_BRIEF` shows 1005. The
-    run then waits on `274 PED_ON`. If it rings out, `422 MESSAGE_BRIEF`
-    shows 2501 and `475 RESET` puts the phones back for another go.
+    run then spawns pedestrian 252, parks car 253 and starts the bank bell at declaration 241. It then points the arrow at car 253 and waits for the player to steal it.
+    If it rings out, `422 MESSAGE_BRIEF` shows 2501 and `475 RESET` puts the phones back for another go.
   - **The train.** At the station, 6120 waits for the player to board and
     saves the train in declaration 506. After mobile brief 1126 and the
     delay, 6160 wrecks that train and pays 50000. The section 2 job uses
@@ -957,9 +1046,8 @@ the level's `POWERUP`s go, and the script's `POWERUP_ON`s make them again
   - **The checks.** `tools/scripts/mission_opening.txt`,
     `mission_crates.txt`, `mission_phones.txt`, `mission_job1.txt`,
     `mission_job2.txt`, `mission_job2_missed.txt` and `mission_train.txt` check this.
-- **Next:** the second job's people (`PED_ON`, `ARROWPED`, `PED_BACK`, from
-  the `FUTUREPED`s) and its bank (`BANK_ALARM_ON`, `BANK_ROBBERY`,
-  `BANK_ALARM_OFF`), and its side processes (`IS_PED_ARRESTED`).
+- **Next:** the second job's pedestrian boarding (`PED_BACK`) and its bank
+  (`BANK_ROBBERY`), and its side processes (`IS_PED_ARRESTED`).
 - **Still to read:**
   - the other trigger types;
   - the brief clean-ups (0x102260, 0x1029a0), kinds 0 and 2 of the brief

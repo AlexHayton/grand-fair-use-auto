@@ -25,6 +25,7 @@
 //! (M11). `gfa-tool mission coverage` reports what the scripts use and
 //! what of it gfa-sim does.
 
+pub mod crane;
 pub mod vm;
 
 pub use vm::Vm;
@@ -336,6 +337,8 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::Compare,
     Op::ScoreCheck,
     Op::DropWantedLevel,
+    Op::IncHeads,
+    Op::AddALife,
     Op::IsPlayerOnTrain,
     Op::WreckATrain,
     Op::Inccount,
@@ -348,11 +351,17 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::MessageBrief,
     Op::CancelBriefing,
     Op::Answer,
+    Op::OpenDoor,
     Op::CloseDoor,
     Op::DoorOn,
     Op::DoorOff,
     Op::Park,
+    Op::Crane,
+    Op::DoGta,
     Op::ParkedOn,
+    Op::BankAlarmOn,
+    Op::BankAlarmOff,
+    Op::FreezeTimed,
     Op::Steal,
     Op::Mphone,
     Op::Reset,
@@ -362,6 +371,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::GeneralOnscreen,
     Op::Arrow,
     Op::Arrowcar,
+    Op::Arrowped,
     Op::ArrowOff,
     Op::PowerupOn,
     Op::PowerupOff,
@@ -369,7 +379,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
 ];
 
 /// Commands the VM carries out for only some of their uses.
-pub const PARTIAL_OPS: &[Op] = &[];
+pub const PARTIAL_OPS: &[Op] = &[Op::PedOn];
 
 /// The declarations gfa-sim reads. The world loads the start, crates and
 /// shops with the level (`World::load_section`, `Pickups::from_section`);
@@ -381,6 +391,8 @@ pub const PARTIAL_OPS: &[Op] = &[];
 /// original's order, but none of them fires yet.
 pub const READ_DECLS: &[DeclKind] = &[
     DeclKind::Player,
+    DeclKind::Crane,
+    DeclKind::GtaDemand,
     DeclKind::Door,
     DeclKind::SpecificDoor,
     DeclKind::Barrier,
@@ -398,6 +410,7 @@ pub const READ_DECLS: &[DeclKind] = &[
     DeclKind::Counter,
     DeclKind::Target,
     DeclKind::Futurecar,
+    DeclKind::Futureped,
     DeclKind::Parked,
     DeclKind::MissionCounter,
     DeclKind::SecretMissionCounter,

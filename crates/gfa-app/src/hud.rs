@@ -167,6 +167,13 @@ impl HudState {
 
     fn resolve_text(&self, text: &HudText) -> Vec<u8> {
         match text {
+            HudText::Price { key, value } => {
+                let mut bytes = self.resolve_text(&HudText::key(key));
+                if let Some(i) = bytes.windows(2).position(|s| s == b"%d") {
+                    bytes.splice(i..i + 2, value.to_string().bytes());
+                }
+                bytes
+            }
             HudText::Literal(s) => s.as_bytes().to_vec(),
             HudText::Key(k) => {
                 if let Some(bytes) = self.fxt.as_ref().and_then(|f| f.get(k)) {
