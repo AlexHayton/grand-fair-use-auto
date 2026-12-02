@@ -436,6 +436,83 @@ fn remap_ped_targets_the_spawned_pedestrian_after_a_checkpoint() {
 }
 
 #[test]
+fn get_driver_info_keeps_the_seated_driver_across_a_checkpoint() {
+    use gfa_sim::mission::{DeclKind, vm::Follows};
+
+    // Stock command 9584, followed by supported observers of the named driver.
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+        277 1 (12,10,3) PARKED 1 0\n395 (0,0,0) DUMMY 0 0\n-1\n\
+        9584 GET_DRIVER_INFO 277 0 0 395 0\n\
+        9585 IS_PED_IN_CAR 395 9586 9590 1 37\n\
+        9586 ARROWPED 395 9590 -1 0 0\n9590 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let b = CmpBuilder::new(1);
+    let fresh = || world(&b, south(12, 10));
+    let mut w = fresh();
+    w.load_section(section);
+    assert!(w.start_mission());
+    let mut vm = w.mission.take().unwrap();
+    let car = vm.cars[0];
+    assert!(w.traffic.set_driver(car, true));
+    vm.run_frame(&mut w);
+    assert_eq!(vm.decls[1].kind, Some(DeclKind::Ped));
+    assert_eq!(vm.decls[1].handle, -1);
+    assert!(w.traffic.has_driver(car));
+    assert!(w.peds.p.iter().all(|p| !p.alive));
+    w.mission = Some(vm);
+    let mut restored = fresh();
+    restored
+        .restore_checkpoint(&w.checkpoint().unwrap())
+        .unwrap();
+    assert_eq!(w.hash(), restored.hash());
+    for w in [&mut w, &mut restored] {
+        let mut vm = w.mission.take().unwrap();
+        vm.run_frame(w);
+        assert_eq!(vm.running()[0].1, 9586);
+        assert_eq!(w.score.score, 37);
+        vm.run_frame(w);
+        let arrow = vm.arrow.unwrap();
+        assert_eq!(arrow.follows, Follows::Driver(car));
+        let (x, y, ..) = w.traffic.find_car(car).unwrap();
+        assert_eq!(arrow.target[..2], [(x << 1) as i32, (y << 1) as i32]);
+        assert!(w.traffic.remove_car(car));
+        vm.run_frame(w);
+        assert!(vm.arrow.unwrap().at.is_none());
+    }
+}
+
+#[test]
+fn get_driver_info_pays_only_for_a_live_driver_and_valid_destination() {
+    use gfa_sim::mission::vm::Follows;
+
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+        277 1 (12,10,3) PARKED 1 0\n278 1 (13,10,3) PARKED 0 0\n\
+        395 (0,0,0) DUMMY 0 0\n-1\n\
+        10 GET_DRIVER_INFO 277 20 90 395 11\n\
+        20 GET_DRIVER_INFO 278 90 30 395 12\n\
+        30 GET_DRIVER_INFO 278 90 40 395 13\n\
+        40 GET_DRIVER_INFO 277 90 50 999 14\n\
+        50 GET_DRIVER_INFO 999 90 60 395 15\n\
+        60 ARROWPED 395 90 -1 0 0\n90 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut w = world(&CmpBuilder::new(1), south(12, 10));
+    w.load_section(section);
+    assert!(w.start_mission());
+    let mut vm = w.mission.take().unwrap();
+    let (occupied, empty) = (vm.cars[0], vm.cars[1]);
+    assert!(w.traffic.set_driver(occupied, true));
+    for next in [20, 30, 40, 50, 60, 90] {
+        if next == 40 {
+            assert!(w.traffic.remove_car(empty));
+        }
+        vm.run_frame(&mut w);
+        assert_eq!(vm.running()[0].1, next);
+        assert_eq!(w.score.score, 11);
+    }
+    assert_eq!(vm.arrow.unwrap().follows, Follows::Driver(occupied));
+}
+
+#[test]
 fn freeze_timed_preserves_car_controls_across_a_checkpoint() {
     let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n-1\n0 FREEZE_TIMED 130 -1 0 0 37\n-1\n";
     let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];

@@ -184,6 +184,9 @@ pub trait ScriptWorld {
     /// full).
     fn car_on(&mut self, model: i32, block: [i32; 3], turn: i32) -> Option<u64>;
 
+    /// Model of the traffic car if an NPC occupies its driver seat.
+    fn driver_model(&self, car: u64) -> Option<u8>;
+
     /// Where car `car` is now, in the original's pixels, 16.16; while he
     /// gets into it or drives it, where it is with him. `None` once it is
     /// gone.
@@ -485,6 +488,12 @@ impl ScriptWorld for World {
             "car: the mission's model {model} parked at ({bx},{by}) facing {face}"
         ));
         Some(car)
+    }
+
+    fn driver_model(&self, car: u64) -> Option<u8> {
+        self.cars
+            .get(self.traffic.driven_model(car)?)
+            .map(|c| c.model)
     }
 
     fn car_pos(&self, car: u64) -> Option<(i32, i32)> {

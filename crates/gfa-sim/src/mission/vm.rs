@@ -314,6 +314,8 @@ pub enum Follows {
     Car(usize),
     /// 3: a slot in the pedestrian pool (`ARROWPED`).
     Ped(usize),
+    /// A seated mission pedestrian, identified by the traffic car serial.
+    Driver(u64),
 }
 
 /// The arrow `ARROW` and `ARROWCAR` put up (GTA8.EXE's first arrow,
@@ -409,6 +411,9 @@ pub struct Vm {
     /// Latest PED_ON serial by declaration label, independent of pool slot reuse.
     #[serde(skip)]
     pub(crate) ped_serials: BTreeMap<i32, u64>,
+    /// GET_DRIVER_INFO aliases an occupied vehicle without spawning a pedestrian.
+    #[serde(skip)]
+    pub(crate) seated_drivers: BTreeMap<i32, u64>,
     /// Five positional sound sources in original game pixels, in allocation order.
     #[serde(skip)]
     pub bank_alarms: [Option<[i32; 3]>; 5],
@@ -468,6 +473,7 @@ impl Vm {
             freeze_timer: 0,
             temporary_peds: Vec::new(),
             ped_serials: BTreeMap::new(),
+            seated_drivers: BTreeMap::new(),
             park_car: None,
             clock: 0,
             events: Vec::new(),
@@ -918,6 +924,10 @@ impl Vm {
         let [x, y, z] = original_pixels(d);
         let live = match d.kind {
             Some(DeclKind::Player) => Some(w.player_view().at),
+            Some(DeclKind::Ped) => self.seated_drivers.get(&d.label).and_then(|&car| {
+                w.driver_model(car)?;
+                w.car_pos(car)
+            }),
             Some(DeclKind::Car) => self.bound_car(index).and_then(|i| w.car_pos(self.cars[i])),
             _ => None,
         };
@@ -1053,6 +1063,14 @@ impl Vm {
                 arrow.target[0] = x;
                 arrow.target[1] = y;
             }
+        }
+        if let Follows::Driver(car) = arrow.follows {
+            let Some((x, y)) = w.driver_model(car).and_then(|_| w.car_pos(car)) else {
+                arrow.at = None;
+                return;
+            };
+            arrow.target[0] = x;
+            arrow.target[1] = y;
         }
         if let Follows::Ped(slot) = arrow.follows {
             arrow.target = w.ped_pos(slot).unwrap_or([0; 3]);
@@ -1810,12 +1828,35 @@ impl Vm {
                 };
                 d.kind = Some(DeclKind::Ped);
                 d.handle = ped as i32;
+                self.seated_drivers.remove(&d.label);
                 self.ped_serials.insert(d.label, serial);
                 if d.flag == 0 {
                     self.temporary_peds.push(serial);
                 }
                 self.log.push(format!("mission: pedestrian {p1} spawned"));
                 self.success(slot)
+            }
+            Op::GetDriverInfo => {
+                let Some(car) = self
+                    .decl_labels
+                    .get(&p1)
+                    .and_then(|&i| self.bound_car(i))
+                    .map(|i| self.cars[i])
+                else {
+                    return self.failure(slot);
+                };
+                let Some(&dest) = self.decl_labels.get(&p4) else {
+                    return self.failure(slot);
+                };
+                if w.driver_model(car).is_none() {
+                    return self.failure(slot);
+                }
+                let d = &mut self.decls[dest];
+                d.kind = Some(DeclKind::Ped);
+                d.handle = -1; // A seated driver has no pedestrian pool slot.
+                self.ped_serials.remove(&p4);
+                self.seated_drivers.insert(p4, car);
+                self.paid(slot, w)
             }
             Op::RemapPed => {
                 if p4 >= 0
@@ -1832,6 +1873,9 @@ impl Vm {
                 let index = self.decl_index(p1);
                 let follows = if op == Op::Arrowped {
                     self.decls.get(index).and_then(|d| {
+                        if let Some(&car) = self.seated_drivers.get(&d.label) {
+                            return Some(Follows::Driver(car));
+                        }
                         let handle = if d.kind == Some(DeclKind::Dummy) {
                             d.nums.get(1).copied().unwrap_or(0)
                         } else {
@@ -1870,9 +1914,12 @@ impl Vm {
             // `DUMMY`).
             Op::IsPedInCar => {
                 let target = self.decls.get(self.decl_index(p1));
-                // Scripted NPC boarding is not implemented yet.
                 let model = match target.and_then(|d| d.kind) {
                     Some(DeclKind::Player) => w.player_in_car(),
+                    Some(DeclKind::Ped) => self
+                        .seated_drivers
+                        .get(&p1)
+                        .and_then(|&car| w.driver_model(car)),
                     _ => None,
                 };
                 match model {
@@ -2571,6 +2618,13 @@ impl Vm {
                 h.bytes(&serial.to_le_bytes());
             }
         }
+        if !self.seated_drivers.is_empty() {
+            h.bytes(b"DRV1");
+            for (&label, &serial) in &self.seated_drivers {
+                h.i32(label);
+                h.bytes(&serial.to_le_bytes());
+            }
+        }
         for &serial in &self.temporary_peds {
             h.bytes(&serial.to_le_bytes());
         }
@@ -2584,7 +2638,11 @@ impl Vm {
                     Follows::Point => -1,
                     Follows::Car(i) => i as i32,
                     Follows::Ped(_) => -2,
+                    Follows::Driver(_) => -3,
                 });
+                if let Follows::Driver(serial) = a.follows {
+                    h.bytes(&serial.to_le_bytes());
+                }
                 if let Follows::Ped(i) = a.follows {
                     h.u32(i as u32);
                 }
@@ -2869,6 +2927,9 @@ mod tests {
                 health: 100,
             });
             Some(handle)
+        }
+        fn driver_model(&self, _: u64) -> Option<u8> {
+            None
         }
         fn car_pos(&self, car: u64) -> Option<(i32, i32)> {
             self.made.iter().find(|c| c.handle == car).map(|c| c.at)

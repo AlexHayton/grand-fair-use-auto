@@ -141,8 +141,13 @@ them.
     `PED_ON` supports spawning a `FUTUREPED` at its declared pixel coordinates.
     `REMAP_PED` applies p4 as that pedestrian’s palette and takes paid success
     even if the pedestrian is gone or p4 is negative. Of its 24 uses, 19 name
-    a `DUMMY` declaration. Mission paths that bind a driver to one of these
-    declarations still depend on `GET_DRIVER_INFO`.
+    a `DUMMY` declaration.
+  - `GET_DRIVER_INFO` binds declaration p4 to the NPC driving car p1, pays
+    p5, and takes p2. An absent car, driver, or destination takes p3 and
+    preserves the previous binding. While seated, the driver can be located
+    through the car, targeted by `ARROWPED`, and tested by `IS_PED_IN_CAR`.
+    Mission sequences that move the driver onto the street still depend on
+    `PED_OUT_OF_CAR`.
   - doors: `DOOR_ON` enables automatic operation for garage doors and barriers,
     including their vehicle checks. `DOOR_OFF` disables it.
     `OPEN_DOOR` starts opening them immediately, and `CLOSE_DOOR` closes them.
@@ -192,7 +197,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 56 of them, 15647 of the 20130 lines (77.7%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 57 of them, 15687 of the 20130 lines (77.9%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 25 of them, 3515 of the 4568 lines (76.9%).
 
@@ -258,7 +263,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  33 | `CAR_ON`                   |    42 |   0 |   7 |     0 |    15 |     7 |    13 |         |
 |  68 | `P_BRIEF_TIMED`            |    42 |   6 |   7 |    13 |     7 |     2 |     7 | yes     |
 |  27 | `LOCK_DOOR`                |    41 |   0 |   2 |    14 |    10 |     3 |    12 |         |
-|  78 | `GET_DRIVER_INFO`          |    40 |   0 |   3 |     6 |    11 |    10 |    10 |         |
+|  78 | `GET_DRIVER_INFO`          |    40 |   0 |   3 |     6 |    11 |    10 |    10 | yes     |
 |  75 | `PED_OUT_OF_CAR`           |    40 |   0 |   3 |     6 |    11 |    10 |    10 |         |
 |  49 | `RETURN_CONTROL`           |    37 |   0 |   5 |     6 |     8 |     9 |     9 |         |
 |  24 | `SETBOMB`                  |    35 |   7 |   6 |     1 |     1 |    10 |    10 |         |

@@ -3190,10 +3190,15 @@ impl Traffic {
     }
 
     pub fn has_driver(&self, serial: u64) -> bool {
+        self.driven_model(serial).is_some()
+    }
+
+    pub(crate) fn driven_model(&self, serial: u64) -> Option<usize> {
         self.cars[..self.n]
             .iter()
             .find(|c| serial != 0 && !c.done && c.serial == serial)
-            .is_some_and(|c| !c.abandoned || c.driver)
+            .filter(|c| !c.abandoned || c.driver)
+            .map(|c| c.model)
     }
 
     pub fn driver_out(&mut self, serial: u64) -> Option<(i64, i64, i32, i32, usize)> {

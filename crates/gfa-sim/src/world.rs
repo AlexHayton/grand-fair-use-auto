@@ -373,6 +373,10 @@ macro_rules! checkpoint_fields {
                         bytes.extend_from_slice(b"RMP1");
                         bincode::options().serialize_into(&mut bytes, &vm.ped_serials)?;
                     }
+                    if !vm.seated_drivers.is_empty() {
+                        bytes.extend_from_slice(b"DRV1");
+                        bincode::options().serialize_into(&mut bytes, &vm.seated_drivers)?;
+                    }
                 }
                 Ok(bytes)
             }
@@ -403,6 +407,10 @@ macro_rules! checkpoint_fields {
                         if let Some(mut serials) = input.strip_prefix(b"RMP1") {
                             vm.ped_serials = codec.deserialize_from(&mut serials)?;
                             input = serials;
+                        }
+                        if let Some(mut drivers) = input.strip_prefix(b"DRV1") {
+                            vm.seated_drivers = codec.deserialize_from(&mut drivers)?;
+                            input = drivers;
                         }
                     } else if input.is_empty() {
                         // Older VMs loaded FUTUREPED with an empty handle.
