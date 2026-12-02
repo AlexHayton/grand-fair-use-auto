@@ -25,6 +25,7 @@
 //! (M11). `gfa-tool mission coverage` reports what the scripts use and
 //! what of it gfa-sim does.
 
+pub mod crane;
 pub mod vm;
 
 pub use vm::Vm;
@@ -355,6 +356,8 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::DoorOn,
     Op::DoorOff,
     Op::Park,
+    Op::Crane,
+    Op::DoGta,
     Op::ParkedOn,
     Op::BankAlarmOn,
     Op::BankAlarmOff,
@@ -388,6 +391,8 @@ pub const PARTIAL_OPS: &[Op] = &[Op::PedOn];
 /// original's order, but none of them fires yet.
 pub const READ_DECLS: &[DeclKind] = &[
     DeclKind::Player,
+    DeclKind::Crane,
+    DeclKind::GtaDemand,
     DeclKind::Door,
     DeclKind::SpecificDoor,
     DeclKind::Barrier,

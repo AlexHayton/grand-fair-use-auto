@@ -542,6 +542,27 @@ kill frenzies. The opening's block at 30000 puts out 89: 73 crates and
 frenzies 1 to 16, standing loose. The others wait for the jobs that name
 them, and frenzies 19, 22, 25 and 31 are never put out in section [1].
 
+## Dock cranes
+
+Each `CRANE` declaration places a gantry. A `GTA_DEMAND` refers to a gantry
+by its zero-based position among the crane declarations. The `CRANE` command
+uses declaration labels for both the gantry (p1) and its delivery bay (p4).
+
+The VM follows AmiGTA1's dock handlers in `gta_script_run.c` and
+`gta_main.c`. The crane waits for the driver to leave the offered vehicle,
+then lifts that same vehicle and pays when it reaches the hold. The export
+price uses the style's value for that dock, damage, and the number of cars
+of that model already aboard. A full six-car hold clears when the player
+moves away. A refused or lost car takes p3.
+
+`DO_GTA` registers the dock, model, paint and quantity from p1's demand
+declaration. A matching delivery reduces the outstanding quantity. When it
+reaches zero, the waiting process pays p5 and follows p2. In Liberty City
+section 1, label 1509 orders two taxis of any paint at New Guernsey.
+The second delivery pays the 20,000-point job reward in addition to its
+export price. The simulation's chapter-data regression starts at briefing
+label 1500 and exercises both deliveries.
+
 ## Doors
 
 The door records are at 0x3da9e5: at most 64, 36 bytes each, counted at

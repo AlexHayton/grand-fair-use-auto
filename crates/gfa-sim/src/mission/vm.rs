@@ -387,6 +387,8 @@ pub struct Vm {
     pub arrow: Option<Arrow>,
     /// The door records, in load order.
     pub doors: Vec<Door>,
+    #[serde(skip)]
+    pub cranes: Vec<super::crane::Crane>,
     /// An `MPHONE` is ringing (0x3dcbb8): one rings at a time.
     pub ringing: bool,
     /// He answered a phone in the last 250 frames (0x2d24f0): no `MPHONES`
@@ -454,6 +456,7 @@ impl Vm {
             started: false,
             arrow: None,
             doors: Vec::new(),
+            cranes: Vec::new(),
             ringing: false,
             phone_lock: false,
             phones: Vec::new(),
@@ -505,7 +508,25 @@ impl Vm {
             keep: 0,
             x2: 0,
         };
+        vm.restore_cranes();
         vm
+    }
+
+    pub(crate) fn restore_cranes(&mut self) {
+        self.cranes.clear();
+        for d in self
+            .decls
+            .iter_mut()
+            .filter(|d| d.kind == Some(DeclKind::Crane))
+            .take(4)
+        {
+            d.handle = self.cranes.len() as i32;
+            self.cranes.push(super::crane::Crane::new(
+                d.pos,
+                d.nums.first().copied().unwrap_or(1),
+                d.nums.get(1).copied().unwrap_or(0),
+            ));
+        }
     }
 
     /// GTA8.EXE's loader case for one declaration (the switch at 0x798ea).
@@ -974,6 +995,9 @@ impl Vm {
     pub fn run_frame(&mut self, w: &mut dyn ScriptWorld) {
         self.run_events(w);
         self.step_doors(w);
+        for (index, crane) in self.cranes.iter_mut().enumerate() {
+            crane.tick(index, w);
+        }
         self.scan_triggers(w);
         for slot in 0..SLOTS {
             if !self.procs[slot].in_use {
@@ -2029,6 +2053,66 @@ impl Vm {
                 self.door_close(k, w);
                 self.paid(slot, w)
             }
+            Op::Crane => {
+                let Some(d) = self
+                    .decl_labels
+                    .get(&p1)
+                    .map(|&i| &self.decls[i])
+                    .filter(|d| d.kind == Some(DeclKind::Crane))
+                else {
+                    return self.failure(slot);
+                };
+                let Some(bay) = self.decl_labels.get(&p4).map(|&i| self.decls[i].pos) else {
+                    return self.failure(slot);
+                };
+                let Some(crane) = self.cranes.get_mut(d.handle as usize) else {
+                    return self.failure(slot);
+                };
+                if self.procs[slot].state == 1 {
+                    if !crane.offer(bay, w) {
+                        return self.failure(slot);
+                    }
+                    self.procs[slot].state = 2;
+                }
+                match crane.result.take() {
+                    Some(true) => self.paid(slot, w),
+                    Some(false) => self.failure(slot),
+                    None => Step::Stay,
+                }
+            }
+            Op::DoGta => {
+                let Some(d) = self
+                    .decl_labels
+                    .get(&p1)
+                    .map(|&i| &self.decls[i])
+                    .filter(|d| d.kind == Some(DeclKind::GtaDemand))
+                else {
+                    return self.failure(slot);
+                };
+                let [index, model, remap, need, ..] = d.nums[..] else {
+                    return self.failure(slot);
+                };
+                let Some(crane) = self.cranes.get_mut(index as usize) else {
+                    return self.failure(slot);
+                };
+                if self.procs[slot].state == 1 {
+                    if need <= 0 {
+                        return self.failure(slot);
+                    }
+                    crane.demand = Some(super::crane::Demand {
+                        model,
+                        remap,
+                        remaining: need,
+                    });
+                    self.procs[slot].state = 2;
+                }
+                if crane.demand.is_some_and(|d| d.remaining == 0) {
+                    crane.demand = None;
+                    self.paid(slot, w)
+                } else {
+                    Step::Stay
+                }
+            }
             // 0x7f1e0.
             Op::Park => self.park(p, slot, w),
             // 0xa5d86: text p5 (a word) by the talk icon (0xf1d10, kind 4);
@@ -2425,6 +2509,10 @@ impl Vm {
                 h.i32(*v);
             }
         }
+        if self.cranes.iter().any(super::crane::Crane::active) {
+            h.bytes(b"CRN1");
+            h.bytes(&bincode::serialize(&self.cranes).expect("crane state serializes"));
+        }
         if self.freeze_timer != 0 {
             h.bytes(b"FRZ1");
             h.i32(self.freeze_timer);
@@ -2774,6 +2862,28 @@ mod tests {
         fn phone_sound(&mut self, block: [i32; 3]) {
             self.phone_rings.push(block);
         }
+        fn export_bombed(&self, _: u64) -> bool {
+            false
+        }
+        fn export_mission_car(&self, _: u64) -> bool {
+            false
+        }
+        fn crane_message(&mut self, _: &str, _: Option<i32>) {}
+        fn lift_export(&mut self, serial: u64, _: usize) -> Option<super::super::crane::Cargo> {
+            if self.driving == Some(serial) {
+                return None;
+            }
+            let index = self.made.iter().position(|c| c.handle == serial)?;
+            let car = self.made.remove(index);
+            Some(super::super::crane::Cargo {
+                model_index: 0,
+                model: car.model as u8,
+                angle: 0,
+                remap: 0,
+                damage: 100 - car.health,
+                value: 4,
+            })
+        }
         fn car_length(&self, car: u64) -> Option<i32> {
             self.made.iter().any(|c| c.handle == car).then_some(62)
         }
@@ -2874,15 +2984,38 @@ mod tests {
         );
 
         let mut v = vm("1 1 (5,5,4) TRIGGER 100 0\n-1\n0 DONOWT 0 0 0 0 0\n\
-            100 CRANE 0 0 0 0 0\n-1\n");
+            100 SETBOMB 0 0 0 0 0\n-1\n");
         frames(&mut v, &mut w, 3);
-        assert_eq!(jobs(&v), vec![(4, 100, "CRANE")], "it waits on it");
+        assert_eq!(jobs(&v), vec![(4, 100, "SETBOMB")], "it waits on it");
         let log = v.drain_log();
         assert_eq!(
             log.iter().filter(|l| l.contains("waits")).count(),
             1,
             "{log:?}"
         );
+    }
+
+    #[test]
+    fn crane_refusals_and_lost_cars_branch_without_paying() {
+        let script = "285 1 (864,14114,192) CRANE 1 512\n286 1 (13,218,3) DUMMY 0 0\n-1\n\
+            2 CRANE 285 8 9 286 10\n8 DONOWT 0 0 0 0 0\n9 DONOWT 0 0 0 0 0\n-1\n";
+        for (model, moves) in [(4, false), (22, true)] {
+            let mut v = vm(script);
+            let mut w = Fake {
+                car: Some(model),
+                ..Fake::default()
+            };
+            w.driving = w.car_on(model.into(), [13, 218, 3], 0);
+            v.run_frame(&mut w);
+            if moves {
+                assert_eq!(v.running()[0].1, 2);
+                w.made[0].at.0 += 65 << 16;
+                v.run_frame(&mut w);
+            }
+            assert_eq!(v.running()[0].1, 9);
+            assert!(w.paid.is_empty());
+            assert_eq!(w.made.len(), 1);
+        }
     }
 
     #[test]

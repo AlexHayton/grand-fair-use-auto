@@ -213,6 +213,10 @@ pub trait ScriptWorld {
     /// (+0x17) is 0, which in the probe it was from when the door shut.
     /// `None` on foot, while he gets in or out, and while the door swings.
     fn player_car(&self) -> Option<u64>;
+    fn export_bombed(&self, serial: u64) -> bool;
+    fn export_mission_car(&self, serial: u64) -> bool;
+    fn lift_export(&mut self, serial: u64, dock: usize) -> Option<crate::mission::crane::Cargo>;
+    fn crane_message(&mut self, key: &str, price: Option<i32>);
 
     /// Zero-based mission paint index of the car at the wheel.
     fn player_car_colour(&self) -> Option<i32> {
@@ -517,6 +521,41 @@ impl ScriptWorld for World {
         self.at_wheel().map(|d| d.serial).filter(|&s| s != 0)
     }
 
+    fn export_bombed(&self, serial: u64) -> bool {
+        self.bombs.iter().any(|b| b.serial == serial && b.kind != 0)
+    }
+    fn export_mission_car(&self, serial: u64) -> bool {
+        self.driven
+            .as_ref()
+            .is_some_and(|d| d.serial == serial && d.mission)
+    }
+    fn lift_export(&mut self, serial: u64, dock: usize) -> Option<crate::mission::crane::Cargo> {
+        let car = self.traffic.car_mut(serial)?;
+        if car.driver || !car.abandoned {
+            return None;
+        }
+        let info = self.cars.get(car.model)?;
+        let cargo = crate::mission::crane::Cargo {
+            model_index: car.model,
+            model: info.model,
+            remap: car.remap,
+            angle: car.face + 128,
+            damage: if car.wrecked { 100 } else { car.damage },
+            value: *info.value.get(dock)?,
+        };
+        self.traffic.remove_car(serial).then_some(cargo)
+    }
+    fn crane_message(&mut self, key: &str, price: Option<i32>) {
+        use crate::hud::{BriefKind, HudText};
+        let text = match price {
+            Some(value) => HudText::Price {
+                key: key.into(),
+                value,
+            },
+            None => HudText::key(key),
+        };
+        self.hud_brief(BriefKind::Talk, text);
+    }
     fn car_length(&self, car: u64) -> Option<i32> {
         let model = if let crate::world::Doing::Entering(e) = &self.doing
             && e.serial == car

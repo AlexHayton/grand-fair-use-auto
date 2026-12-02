@@ -361,6 +361,10 @@ macro_rules! checkpoint_fields {
                         bytes.extend_from_slice(b"ALM1");
                         bincode::options().serialize_into(&mut bytes, &vm.bank_alarms)?;
                     }
+                    if vm.cranes.iter().any(crate::mission::crane::Crane::active) {
+                        bytes.extend_from_slice(b"CRN1");
+                        bincode::options().serialize_into(&mut bytes, &vm.cranes)?;
+                    }
                     if vm.freeze_timer != 0 {
                         bytes.extend_from_slice(b"FRZ1");
                         bincode::options().serialize_into(&mut bytes, &vm.freeze_timer)?;
@@ -375,6 +379,7 @@ macro_rules! checkpoint_fields {
                 self.map.apply_edits(edits);
                 $(self.$field = codec.deserialize_from(&mut input)?;)+
                 if let Some(vm) = &mut self.mission {
+                    vm.restore_cranes();
                     let legacy_alarms = !input.starts_with(b"PED2");
                     if let Some(mut tail) = input.strip_prefix(b"PED2").or_else(|| input.strip_prefix(b"PED1")) {
                         vm.temporary_peds = codec.deserialize_from(&mut tail)?;
@@ -382,6 +387,10 @@ macro_rules! checkpoint_fields {
                         if let Some(mut alarms) = input.strip_prefix(b"ALM1") {
                             vm.bank_alarms = codec.deserialize_from(&mut alarms)?;
                             input = alarms;
+                        }
+                        if let Some(mut cranes) = input.strip_prefix(b"CRN1") {
+                            vm.cranes = codec.deserialize_from(&mut cranes)?;
+                            input = cranes;
                         }
                         if let Some(mut timer) = input.strip_prefix(b"FRZ1") {
                             vm.freeze_timer = codec.deserialize_from(&mut timer)?;

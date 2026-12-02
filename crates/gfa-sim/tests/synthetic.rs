@@ -417,6 +417,60 @@ fn freeze_timed_preserves_car_controls_across_a_checkpoint() {
 }
 
 #[test]
+fn new_guernsey_crane_exports_cars_and_pays_once_for_two_taxis() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+        270 1 (0,0,0) GTA_DEMAND 0 22 -1 2\n\
+        285 1 (864,14114,192) CRANE 1 512\n286 1 (13,218,3) TRIGGER 1 0\n-1\n\
+        1509 DO_GTA 270 0 -1 0 20000\n1510 DONOWT 0 0 0 0 0\n\
+        1 SURVIVE 0 0 30 30 0\n2 CRANE 285 -1 -1 286 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 9..18, 214..223);
+    let fresh = || {
+        let mut w = world(&b, south(13, 218));
+        w.cars[0].value = [4; 4];
+        w.cars.push(CarInfo {
+            model: 22,
+            ..w.cars[0].clone()
+        });
+        w.load_section(section);
+        w.start_mission();
+        w
+    };
+    let mut w = fresh();
+    for (i, (model, expected)) in [(0, 4000), (2, 8000), (2, 30000)].into_iter().enumerate() {
+        w.put_in_car(model, 13, 218, 0);
+        // put_in_car is a fixture. A street car already has a traffic serial.
+        let serial = 1000 + i as u64;
+        w.driven.as_mut().unwrap().serial = serial;
+        run(&mut w, Buttons::NONE, 600);
+        assert!(w.driven.as_ref().is_some_and(|car| car.serial == serial));
+        let before = w.score.score;
+        w.step(press(Buttons::ENTER));
+        for _ in 0..300 {
+            w.step(press(Buttons::NONE));
+            if w.mission.as_ref().unwrap().cranes[0].cargo().is_some() {
+                break;
+            }
+        }
+        assert!(w.mission.as_ref().unwrap().cranes[0].cargo().is_some());
+        assert!(w.traffic.find_car(serial).is_none());
+        assert_eq!(w.score.score, before);
+        if i == 2 {
+            let mut restored = fresh();
+            restored
+                .restore_checkpoint(&w.checkpoint().unwrap())
+                .unwrap();
+            assert_eq!(restored.hash(), w.hash());
+            w = restored;
+        }
+        run(&mut w, Buttons::NONE, 1600);
+        assert_eq!(w.score.score, expected, "export {i}");
+    }
+    assert_eq!(w.mission.as_ref().unwrap().running()[0].1, 1510);
+}
+
+#[test]
 fn bank_alarms_survive_a_checkpoint_until_mission_reset() {
     let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n241 (128,141,3) DUMMY 0 0\n-1\n\
         0 BANK_ALARM_ON 0 0 -1 241 0\n1 RESET 0 -1 -1 0 0\n-1\n";

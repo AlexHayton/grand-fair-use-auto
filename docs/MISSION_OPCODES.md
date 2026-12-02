@@ -121,6 +121,8 @@ them.
     is unmodeled. `DROP_WANTED_LEVEL` clears heat and resets police traffic;
   - `ADD_A_LIFE` grants the player one life, up to 99, and preserves endless lives.
   - trains: `IS_PLAYER_ON_TRAIN` records the boarded train for `WRECK_A_TRAIN`;
+  - dock exports: `CRANE` takes a car from its bay and pays on delivery.
+    `DO_GTA` waits for the specified dock to receive the ordered model and paint;
   - crates: `POWERUP_ON`, `POWERUP_OFF`, `IS_POWERUP_DONE`;
   - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `SPEECH_BRIEF`,
     `ARROW_OFF`. Their texts go to the HUD's brief box;
@@ -181,9 +183,9 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 51 of them, 15473 of the 20130 lines (76.8%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 53 of them, 15500 of the 20130 lines (76.9%), and 1 more in part (392 lines).
 
-Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 23 of them, 3485 of the 4568 lines (76.2%).
+Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 25 of them, 3515 of the 4568 lines (76.9%).
 
 | No. | Command                    | Lines | [1] | [2] | [102] | [103] | [202] | [203] | gfa-sim |
 | --: | -------------------------- | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
@@ -260,7 +262,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  28 | `UNLOCK_DOOR`              |    27 |   0 |   3 |     6 |     5 |     3 |    10 |         |
 |  66 | `CHANGE_BLOCK`             |    26 |   0 |   0 |     7 |     1 |     9 |     9 |         |
 | 136 | `ADD_A_LIFE`               |    24 |   0 |   0 |    12 |    12 |     0 |     0 | yes     |
-|  22 | `CRANE`                    |    24 |   4 |   4 |     4 |     4 |     4 |     4 |         |
+|  22 | `CRANE`                    |    24 |   4 |   4 |     4 |     4 |     4 |     4 | yes     |
 |  53 | `REMAP_PED`                |    24 |   1 |   4 |     1 |     4 |     7 |     7 |         |
 |  95 | `EXPL_NO_FIRE`             |    23 |   0 |   0 |    12 |    11 |     0 |     0 |         |
 | 148 | `INC_HEADS`                |    22 |   0 |   2 |     0 |     0 |    15 |     5 | yes     |
@@ -301,7 +303,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  34 | `ARMEDMESS`                |     4 |   2 |   2 |     0 |     0 |     0 |     0 |         |
 |  32 | `KILL_DROP`                |     4 |   2 |   2 |     0 |     0 |     0 |     0 |         |
 |  35 | `DISARMMESS`               |     3 |   2 |   1 |     0 |     0 |     0 |     0 |         |
-|  44 | `DO_GTA`                   |     3 |   2 |   1 |     0 |     0 |     0 |     0 |         |
+|  44 | `DO_GTA`                   |     3 |   2 |   1 |     0 |     0 |     0 |     0 | yes     |
 |  30 | `DROP_ON`                  |     3 |   1 |   2 |     0 |     0 |     0 |     0 |         |
 |  57 | `GOTO_DROPOFF`             |     3 |   1 |   2 |     0 |     0 |     0 |     0 |         |
 |   6 | `HUNTOFF`                  |     3 |   0 |   0 |     0 |     0 |     2 |     1 |         |
@@ -340,7 +342,7 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |  20 | `BOMBSHOP`               |    28 |   7 |   7 |     3 |     3 |     4 |     4 | yes     |
 |  11 | `FUTURE`                 |    25 |   3 |   4 |    10 |     2 |     5 |     1 |         |
 |  17 | `BARRIER`                |    24 |   0 |   8 |     8 |     8 |     0 |     0 | yes     |
-|  13 | `CRANE`                  |    24 |   4 |   4 |     4 |     4 |     4 |     4 |         |
+|  13 | `CRANE`                  |    24 |   4 |   4 |     4 |     4 |     4 |     4 | yes     |
 |  59 | `CARDESTROY_TRIG`        |    23 |   0 |   0 |     1 |     4 |     9 |     9 |         |
 |  58 | `GUN_SCREEN_TRIG`        |    23 |   0 |   0 |     3 |     6 |     2 |    12 |         |
 |  60 | `CARWAIT_TRIG`           |    22 |   0 |   0 |     6 |     8 |     2 |     6 |         |
@@ -354,7 +356,7 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |  32 | `MOVING_TRIG`            |     8 |   0 |   0 |     0 |     4 |     0 |     4 |         |
 |  27 | `HELLS`                  |     7 |   4 |   3 |     0 |     0 |     0 |     0 |         |
 |  68 | `MISSION_TOTAL`          |     7 |   1 |   1 |     1 |     2 |     1 |     1 | yes     |
-|  36 | `GTA_DEMAND`             |     6 |   3 |   3 |     0 |     0 |     0 |     0 |         |
+|  36 | `GTA_DEMAND`             |     6 |   3 |   3 |     0 |     0 |     0 |     0 | yes     |
 |   3 | `PLAYER`                 |     6 |   1 |   1 |     1 |     1 |     1 |     1 | yes     |
 |  67 | `SECRET_MISSION_COUNTER` |     6 |   1 |   1 |     1 |     1 |     1 |     1 | yes     |
 |  41 | `TARGET_SCORE`           |     6 |   1 |   1 |     1 |     1 |     1 |     1 |         |

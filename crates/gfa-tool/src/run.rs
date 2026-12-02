@@ -246,6 +246,20 @@ pub fn world_sprites(
         let p = &world.player;
         out.extend(scene.ped_sprite(frame, 0, world.player_pos(), p.draw_angle()));
     }
+    for crane in world.mission.iter().flat_map(|vm| &vm.cranes) {
+        let pos = crane.position();
+        if let Some(car) = crane.cargo() {
+            scene.push_car(
+                &mut out,
+                car.model_index,
+                (car.remap + 1) as u8,
+                pos,
+                car.angle,
+                0,
+            );
+        }
+        out.extend(scene.object_sprite(0x1e, 0, pos, crane.angle));
+    }
     for c in world.standing_cars() {
         scene.push_car(&mut out, c.model, c.remap, c.pos, c.face + 128, c.deltas);
     }

@@ -49,6 +49,7 @@ impl BriefKind {
 pub enum HudText {
     Key(String),
     Literal(String),
+    Price { key: String, value: i32 },
 }
 
 impl HudText {
