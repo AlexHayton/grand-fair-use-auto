@@ -142,6 +142,47 @@ impl Font {
     pub fn glyph(&self, ch: u8) -> Option<&Glyph> {
         self.glyphs.get(self.glyph_index(ch)?)
     }
+
+    /// Encodes the font into `.FON` bytes.
+    pub fn encode(&self) -> Result<Vec<u8>, FormatError> {
+        let count = u8::try_from(self.glyphs.len()).map_err(|_| {
+            FormatError::invalid(
+                WHAT,
+                format!(
+                    "{} glyphs exceeds maximum of {}",
+                    self.glyphs.len(),
+                    u8::MAX
+                ),
+            )
+        })?;
+        let mut total_pixels = 0usize;
+        for (i, glyph) in self.glyphs.iter().enumerate() {
+            let expected = glyph.width as usize * self.height as usize;
+            if glyph.pixels.len() != expected {
+                return Err(FormatError::invalid(
+                    WHAT,
+                    format!(
+                        "glyph {i} has {} pixels, expected {expected} ({}x{})",
+                        glyph.pixels.len(),
+                        glyph.width,
+                        self.height
+                    ),
+                ));
+            }
+            total_pixels += 1 + expected;
+        }
+        let mut out = Vec::with_capacity(2 + total_pixels + 256 * 3);
+        out.push(count);
+        out.push(self.height);
+        for glyph in &self.glyphs {
+            out.push(glyph.width);
+            out.extend_from_slice(&glyph.pixels);
+        }
+        for rgb in &self.palette {
+            out.extend_from_slice(rgb);
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -172,5 +213,57 @@ mod tests {
         assert_eq!(n, 45, "45 accented glyphs, numbered 0..=44");
         assert_eq!(ACCENTS[0xE9 - 0xC0], Some(30)); // é
         assert_eq!(ACCENTS[0xD1 - 0xC0], None); // Ñ
+    }
+
+    #[test]
+    fn encodes_and_round_trips() {
+        let mut palette = [[0u8; 3]; 256];
+        for (i, c) in palette.iter_mut().enumerate() {
+            let v = i as u8;
+            *c = [v, v.wrapping_mul(2), v.wrapping_add(17)];
+        }
+        let font = Font {
+            height: 4,
+            glyphs: vec![
+                Glyph {
+                    width: 2,
+                    pixels: vec![0, 1, 2, 3, 4, 5, 6, 7],
+                },
+                Glyph {
+                    width: 0,
+                    pixels: Vec::new(),
+                },
+                Glyph {
+                    width: 3,
+                    pixels: vec![9; 12],
+                },
+            ],
+            palette,
+        };
+        let encoded = font.encode().unwrap();
+        assert_eq!(Font::parse(&encoded).unwrap(), font);
+
+        let bad_pixels = Font {
+            height: 4,
+            glyphs: vec![Glyph {
+                width: 2,
+                pixels: vec![0; 7],
+            }],
+            palette,
+        };
+        assert!(bad_pixels.encode().is_err());
+
+        let too_many = Font {
+            height: 1,
+            glyphs: vec![
+                Glyph {
+                    width: 1,
+                    pixels: vec![0],
+                };
+                256
+            ],
+            palette,
+        };
+        assert!(too_many.encode().is_err());
     }
 }

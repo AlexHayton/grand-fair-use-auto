@@ -20,7 +20,7 @@ use crate::render;
 
 pub struct RunArgs {
     pub script: PathBuf,
-    pub game: Dataset,
+    pub game: Option<Dataset>,
     pub section: Option<u32>,
     pub ticks: Option<u32>,
     pub hash_every: Option<u32>,
@@ -36,12 +36,16 @@ pub fn run(src: &dyn AssetSource, args: RunArgs) -> Result<()> {
     let text = std::fs::read_to_string(&args.script)
         .with_context(|| format!("reading {}", args.script.display()))?;
     let script = Script::parse(&text)?;
+    let game = match (args.game, script.game.as_deref()) {
+        (Some(g), _) => g,
+        (None, Some(s)) => s
+            .parse::<Dataset>()
+            .map_err(|e| anyhow::anyhow!("parsing script # game {s:?}: {e}"))?,
+        (None, None) => Dataset::Gta,
+    };
     let section = args.section.or(script.section).unwrap_or(1);
-    let files = level::find(src, args.game, section)?;
-    println!(
-        "run: {} [{section}] {} ({})",
-        args.game, files.name, files.map
-    );
+    let files = level::find(src, game, section)?;
+    println!("run: {} [{section}] {} ({})", game, files.name, files.map);
 
     // The style gives the car table; the picture scene is only for --out.
     let level = Level::load(src, files.clone())?;

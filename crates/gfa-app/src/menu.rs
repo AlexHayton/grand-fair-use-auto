@@ -2,9 +2,8 @@
 pub(crate) mod art;
 use art::{Art, Canvas};
 use egui::{Align, Key};
-use gfa_assets::{AssetSource, Dataset, level};
+use gfa_assets::{AssetSource, Dataset, Datasets, level};
 use gfa_audio::MenuSfx;
-use gfa_formats::fxt::Fxt;
 
 use crate::career::NAMES;
 use crate::controls::{Action, Bindings};
@@ -31,6 +30,7 @@ enum Page {
 
 pub struct Menu {
     pub source: Box<dyn AssetSource>,
+    pub dataset: Dataset,
     page: Page,
     pub player: usize,
     pub requested_load: Option<crate::checkpoint::Kind>,
@@ -57,38 +57,76 @@ pub struct Menu {
     error: String,
 }
 
+fn resolve_dataset(source: &dyn AssetSource, preferred: Option<Dataset>) -> Dataset {
+    let detected = Datasets::detect(source);
+    if let Some(p) = preferred
+        && detected.has(p)
+    {
+        return p;
+    }
+    if detected.has(Dataset::Gta) {
+        Dataset::Gta
+    } else {
+        detected.present.first().copied().unwrap_or(Dataset::Gta)
+    }
+}
+
 impl Menu {
-    pub fn new(source: Box<dyn AssetSource>) -> Self {
-        Self::with_store(source, crate::save::platform_store())
+    pub fn new(source: Box<dyn AssetSource>, preferred: Option<Dataset>) -> Self {
+        Self::with_store_for(source, crate::save::platform_store(), preferred)
     }
 
+    #[cfg(test)]
     fn with_store(source: Box<dyn AssetSource>, store: Result<SaveStore, String>) -> Self {
+        Self::with_store_for(source, store, None)
+    }
+
+    fn with_store_for(
+        source: Box<dyn AssetSource>,
+        store: Result<SaveStore, String>,
+        preferred: Option<Dataset>,
+    ) -> Self {
         let save = CareerSave::open(source.as_ref(), store);
         let art = Art::load(source.as_ref());
-        Self::from_career(source, save, art)
+        Self::from_career(source, save, art, preferred)
     }
-    pub fn from_career(source: Box<dyn AssetSource>, save: CareerSave, art: Art) -> Self {
-        let career = &save.career;
 
-        let english = source
-            .read("GTADATA/ENGLISH.FXT")
-            .ok()
-            .and_then(|b| Fxt::parse(&b).ok());
+    pub fn from_career(
+        source: Box<dyn AssetSource>,
+        save: CareerSave,
+        art: Art,
+        preferred: Option<Dataset>,
+    ) -> Self {
+        let career = &save.career;
+        let dataset = resolve_dataset(source.as_ref(), preferred);
+        let english = crate::hud::load_fxt(source.as_ref(), dataset);
         let o = &career.options;
         let settings = [o.sound_volume, o.music_volume, o.text_speed, o.music_mode];
         let bindings = o.keybindings.clone();
         let player = career.current_slot;
         let mut error = String::new();
         let mut chapters = Vec::new();
-        match level::sections(source.as_ref(), Dataset::Gta) {
+        match level::sections(source.as_ref(), dataset) {
             Ok(sections) => {
-                for id in SECTIONS {
-                    if let Some(s) = sections.iter().find(|s| s.id == id && s.map().is_some()) {
+                if dataset == Dataset::Gta {
+                    for id in SECTIONS {
+                        if let Some(s) = sections.iter().find(|s| s.id == id && s.map().is_some()) {
+                            chapters.push((
+                                id,
+                                english
+                                    .as_ref()
+                                    .and_then(|f| f.string(&format!("mission{id}")))
+                                    .unwrap_or_else(|| s.name().to_owned()),
+                            ));
+                        }
+                    }
+                } else {
+                    for s in sections.iter().filter(|s| s.id < 1000 && s.map().is_some()) {
                         chapters.push((
-                            id,
+                            s.id,
                             english
                                 .as_ref()
-                                .and_then(|f| f.string(&format!("mission{id}")))
+                                .and_then(|f| f.string(&format!("mission{}", s.id)))
                                 .unwrap_or_else(|| s.name().to_owned()),
                         ));
                     }
@@ -110,6 +148,7 @@ impl Menu {
             reset_row: 0,
             sounds: Vec::new(),
             source,
+            dataset,
             page: Page::Title,
             save,
             player,
@@ -421,10 +460,8 @@ impl Menu {
                 c.text("MTEXT", "Scores", 500., 202., Center);
                 {
                     let mut y = 226.;
-                    for id in &SECTIONS {
-                        if let Some(score) = self.save.career.players[self.player].best.get(id)
-                            && let Some((_, title)) = self.chapters.iter().find(|(s, _)| s == id)
-                        {
+                    for (id, title) in &self.chapters {
+                        if let Some(score) = self.save.career.players[self.player].best.get(id) {
                             c.text("MMISS", title, 414., y, Min);
                             c.text("MMISS", &score.to_string(), 612., y, Max);
                             y += 12.;
@@ -506,12 +543,12 @@ impl Menu {
                     self.sounds.push(MenuSfx::Confirm);
                     self.save.career.current_slot = self.player;
                     self.save.commit();
-                    self.checkpoints = match self.save.checkpoints(self.player, Dataset::Gta) {
+                    self.checkpoints = match self.save.checkpoints(self.player, self.dataset) {
                         Ok(mut slots) => {
                             crate::checkpoint::check_slots(
                                 &mut slots,
                                 self.source.as_ref(),
-                                Dataset::Gta,
+                                self.dataset,
                                 None,
                             );
                             slots
@@ -605,9 +642,9 @@ impl Menu {
             }
             Page::Chapter => {
                 let group = |id: u32| id / 100;
-                let cities: Vec<_> = (0..3)
-                    .filter(|city| self.chapters.iter().any(|(id, _)| group(*id) == *city))
-                    .collect();
+                let mut cities: Vec<_> = self.chapters.iter().map(|(id, _)| group(*id)).collect();
+                cities.sort_unstable();
+                cities.dedup();
                 let mut city = group(self.chapters[self.chapter].0);
                 if dx != 0 {
                     self.sounds.push(if dx < 0 {
@@ -643,7 +680,7 @@ impl Menu {
                     let index = SECTIONS
                         .iter()
                         .position(|&s| s == self.chapters[self.chapter].0)
-                        .unwrap();
+                        .unwrap_or(self.chapter % career.high_scores.len());
                     for (line, row) in (0..3).rev().enumerate() {
                         let entry = &career.high_scores[index][row];
                         let y = 154. + 12. * line as f32;
@@ -652,10 +689,19 @@ impl Menu {
                     }
                 }
                 for city_id in cities {
-                    let (name, icon, ix, iy, x, y, tx) = match city_id {
-                        0 => ("Liberty City", "CITY4", 470., 242., 470., 306., 488.),
-                        1 => ("San Andreas", "CITY1", 82., 230., 80., 302., 88.),
-                        _ => ("Vice City", "CITY3", 374., 338., 368., 410., 368.),
+                    let (name, icon, ix, iy, x, y, tx) = match (self.dataset, city_id) {
+                        (Dataset::WindyCity, 0) => {
+                            ("Chicago", "CITY4", 224., 240., 212., 308., 200.)
+                        }
+                        (Dataset::WindyCity, 1) => {
+                            ("South Side", "CITY1", 82., 230., 80., 302., 88.)
+                        }
+                        (Dataset::WindyCity, _) => {
+                            ("North Side", "CITY3", 374., 338., 368., 410., 368.)
+                        }
+                        (_, 0) => ("Liberty City", "CITY4", 470., 242., 470., 306., 488.),
+                        (_, 1) => ("San Andreas", "CITY1", 82., 230., 80., 302., 88.),
+                        (_, _) => ("Vice City", "CITY3", 374., 338., 368., 410., 368.),
                     };
                     c.icon(icon, frame, ix, iy);
                     if c.action("MTEXT", name, x, y, Min).clicked()
@@ -794,6 +840,50 @@ mod tests {
                 MenuSfx::Confirm,
             ]
         );
+    }
+
+    #[test]
+    fn windy_city_menu_detects_dataset_and_launches_chapter() {
+        let mut source = gfa_assets::MemSource::new();
+        source.insert(
+            "GTADATA/MISSION.INI",
+            b"[1]\nThe El Train Tail,22,windy.cmp,0,\n0\n-1\n-1\n[3]\nLower Wacker,22,windy.cmp,0,\n0\n-1\n-1\n[1001]\nMultiplayer,1,windy.cmp,0,\n0\n-1\n-1\n"
+                .to_vec(),
+        );
+        source.insert("GTADATA/WINDY.CMP", vec![]);
+        let mut menu =
+            Menu::with_store_for(Box::new(source), SaveStore::memory(), Some(Dataset::Gta));
+        assert_eq!(menu.dataset, Dataset::WindyCity);
+        assert_eq!(
+            menu.chapters,
+            vec![
+                (1, "The El Train Tail".to_string()),
+                (3, "Lower Wacker".to_string()),
+            ]
+        );
+        let ctx = egui::Context::default();
+        let mut press = |key| {
+            let mut launch = None;
+            for pressed in [true, false] {
+                let mut input = egui::RawInput::default();
+                input.events.push(egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                });
+                let mut output = ctx.run_ui(input, |ui| {
+                    launch = launch.or(menu.draw(ui, ""));
+                });
+                output.textures_delta.clear();
+            }
+            launch
+        };
+        assert_eq!(press(Key::Enter), None);
+        assert_eq!(press(Key::Enter), None);
+        assert_eq!(press(Key::ArrowDown), None);
+        assert_eq!(press(Key::Enter), Some(3));
     }
 }
 

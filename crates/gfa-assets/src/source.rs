@@ -78,7 +78,7 @@ pub fn is_play_file(game_path: &str) -> bool {
     };
     if first.eq_ignore_ascii_case("MUSIC") {
         return parts.len() == 3
-            && parts[1].eq_ignore_ascii_case("GTA")
+            && (parts[1].eq_ignore_ascii_case("GTA") || parts[1].eq_ignore_ascii_case("WINDY"))
             && (name.eq_ignore_ascii_case("CDAUDIO.DAT")
                 || (2..=11).any(|n| name.eq_ignore_ascii_case(&format!("Track{n:02}.ogg"))));
     }

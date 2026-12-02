@@ -77,15 +77,36 @@ impl Fxt {
             });
             pos += end + 1;
         };
+        let mut fxt = Self::from_entries(entries);
+        fxt.trailing = trailing;
+        Ok(fxt)
+    }
+
+    /// Builds a text table from `entries` (first entry wins on duplicate keys).
+    pub fn from_entries(entries: Vec<FxtEntry>) -> Self {
         let mut index = HashMap::with_capacity(entries.len());
         for (i, e) in entries.iter().enumerate() {
             index.entry(e.key.clone()).or_insert(i);
         }
-        Ok(Self {
+        Self {
             entries,
-            trailing,
+            trailing: 0,
             index,
-        })
+        }
+    }
+
+    /// Encodes the table using the `0xBF` cipher (`key = 0x63`, `offset = -1`).
+    pub fn encode(&self) -> Vec<u8> {
+        let mut plain = Vec::new();
+        for entry in &self.entries {
+            plain.push(b'[');
+            plain.extend(entry.key.chars().map(|c| c as u8));
+            plain.push(b']');
+            plain.extend_from_slice(&entry.text);
+            plain.push(0);
+        }
+        plain.extend_from_slice(b"[]");
+        encipher(&plain)
     }
 
     /// The text for `key` (the first record with it).
@@ -141,6 +162,27 @@ pub fn decipher(data: &[u8]) -> Result<Vec<u8>, FormatError> {
     Ok(out)
 }
 
+/// Applies the `0xBF` cipher: `key = 0x63`, `offset = -1`.
+fn encipher(plain: &[u8]) -> Vec<u8> {
+    const KEY: u8 = 0x63;
+    const OFFSET: u8 = 0u8.wrapping_sub(1);
+    let mut out = Vec::with_capacity(plain.len());
+    for &b in plain {
+        if b >= 0xC0 || b == ESCAPE {
+            out.push(ESCAPE.wrapping_sub(OFFSET));
+            out.push(b.wrapping_sub(64).wrapping_sub(OFFSET));
+        } else {
+            out.push(b.wrapping_sub(OFFSET));
+        }
+    }
+    let mut key = KEY;
+    for b in out.iter_mut().take(8) {
+        *b = b.wrapping_add(key);
+        key = key.wrapping_shl(1);
+    }
+    out
+}
+
 /// Windows-1252 to Unicode. The 0x80–0x9F block differs from Latin-1.
 pub fn cp1252_to_string(bytes: &[u8]) -> String {
     const HIGH: [char; 32] = [
@@ -160,26 +202,6 @@ pub fn cp1252_to_string(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Applies the 0xBF cipher: the inverse of [`decipher`]. Bytes from 0xC0
-    /// up are escaped, as the original files do for accented letters.
-    fn encipher(plain: &[u8]) -> Vec<u8> {
-        let mut raw = Vec::new();
-        for &p in plain {
-            if p >= 0xC0 {
-                raw.push(ESCAPE.wrapping_add(1));
-                raw.push(p.wrapping_sub(64).wrapping_add(1));
-            } else {
-                raw.push(p.wrapping_add(1));
-            }
-        }
-        let mut key: u8 = 0x63;
-        for b in raw.iter_mut().take(8) {
-            *b = b.wrapping_add(key);
-            key = key.wrapping_shl(1);
-        }
-        raw
-    }
 
     #[test]
     fn parses_records_padding_duplicates_and_the_end_marker() {
@@ -206,5 +228,44 @@ mod tests {
     fn rejects_unknown_ciphers_and_missing_end_markers() {
         assert!(Fxt::parse(&[0x00, 1, 2]).is_err());
         assert!(Fxt::parse(&encipher(b"[1]abc\0")).is_err());
+    }
+
+    #[test]
+    fn encodes_and_round_trips_ascii_and_cp1252() {
+        let entries = vec![
+            FxtEntry {
+                key: "1001".into(),
+                text: b"Hello, Windy City!".to_vec(),
+            },
+            FxtEntry {
+                key: "1002".into(),
+                text: b"Caf\xe9 \x80 \x9c \xc0 \xc3 \xff".to_vec(),
+            },
+            FxtEntry {
+                key: "1003".into(),
+                text: vec![0xBF, 0xC0, 0xC3, 0xDF, 0xE9, 0xFC, 0xFF],
+            },
+            FxtEntry {
+                key: "1001".into(),
+                text: b"Duplicate".to_vec(),
+            },
+        ];
+        let fxt = Fxt::from_entries(entries.clone());
+        let encoded = fxt.encode();
+        assert_eq!(encoded[0], 0xBF);
+        let decoded = Fxt::parse(&encoded).unwrap();
+        assert_eq!(decoded.entries, entries);
+        assert_eq!(decoded.trailing, 0);
+        assert_eq!(decoded.get("1001"), Some(&b"Hello, Windy City!"[..]));
+        assert_eq!(decoded.string("1002").unwrap(), "Café € œ À Ã ÿ");
+        assert_eq!(
+            decoded.get("1003"),
+            Some(&[0xBF, 0xC0, 0xC3, 0xDF, 0xE9, 0xFC, 0xFF][..])
+        );
+
+        let empty = Fxt::from_entries(Vec::new());
+        let empty_decoded = Fxt::parse(&empty.encode()).unwrap();
+        assert!(empty_decoded.entries.is_empty());
+        assert!(empty_decoded.is_empty());
     }
 }

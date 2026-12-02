@@ -32,20 +32,24 @@
       #data-panel { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
         overflow-y: auto; background: radial-gradient(ellipse at top, #1d2028, #000 70%); }
       #data-panel[hidden] { display: none; }
-      .card { width: 100%; max-width: 460px; box-sizing: border-box; background: var(--panel);
+      .card { width: 100%; max-width: 540px; box-sizing: border-box; background: var(--panel);
         border: 1px solid var(--line); border-radius: 10px; padding: 24px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
-      .card h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: .01em; }
+      .card h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: .01em; color: var(--accent); }
       .card .lede { margin: 0 0 18px; color: var(--muted); }
-      .card ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
-      .card li { position: relative; padding-left: 36px; margin-bottom: 18px; counter-increment: step; }
-      .card li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 24px; height: 24px;
-        border-radius: 50%; background: var(--line); color: var(--text); font-weight: 600; font-size: 13px;
-        display: grid; place-items: center; }
-      .card li p { margin: 0 0 8px; }
-      .search { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-      .search a { font-size: 17px; color: var(--accent); }
-      #drop-zone { border: 2px dashed var(--muted); border-radius: 6px; padding: 18px; margin-bottom: 10px; }
-      #drop-zone.dragging { border-color: var(--accent); }
+      .menu-section { border: 1px solid var(--line); border-radius: 8px; padding: 16px;
+        margin-bottom: 14px; background: #191c24; }
+      .menu-section.featured { border-color: rgba(76, 224, 138, .48); }
+      .section-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+      .section-head h2 { margin: 0; font-size: 16px; letter-spacing: .02em; }
+      .badge { font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 2px 7px; border-radius: 4px;
+        color: #4ce08a; background: rgba(76, 224, 138, .12); border: 1px solid rgba(76, 224, 138, .45); }
+      .menu-section p { margin: 0 0 10px; }
+      .supported { font-size: 13.5px; color: #dfe1e8; }
+      .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+      .search { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+      .search a { font-size: 14px; color: var(--accent); }
+      #drop-zone { border: 2px dashed var(--muted); border-radius: 6px; padding: 14px; margin-bottom: 10px; color: var(--muted); }
+      #drop-zone.dragging { border-color: var(--accent); color: var(--text); }
       .note { margin: 0; color: var(--muted); font-size: 13px; }
       button { font: inherit; cursor: pointer; border-radius: 6px; padding: 8px 14px;
         border: 1px solid var(--line); background: #22252d; color: var(--text); }
@@ -155,26 +159,36 @@
     <div id="data-panel">
       <div class="card">
         <h1>Grand Fair Use Auto</h1>
-        <p class="lede">The 1997 game, played in your browser from your own copy of its data.
-          None of the game comes with this page.</p>
-        <ol>
-          <li>
-            <div class="search"><a href="https://www.google.com/search?q=GTA+1+Directors+Cut" target="_blank" rel="noopener noreferrer">Search Google for GTA 1 Directors Cut</a></div>
-          </li>
-          <li>
-            <p id="drop-zone">Drop a .rar or .zip archive here from Downloads</p>
-            <button id="archive-button" class="primary" type="button">Select game archive</button>
+        <p class="lede">Play the built-in Payphone City campaign or bring your own 1997 game data.</p>
+
+        <section class="menu-section featured" aria-label="Payphone City">
+          <div class="section-head">
+            <h2>Payphone City</h2>
+            <span class="badge">BUILT-IN</span>
+          </div>
+          <p class="note">Original 1993 Chicago-inspired campaign — 5 payphone missions, elevated El tracks, Lower Wacker, and original 5-station radio. Play natively via the desktop download below, or select a packed <code>campaigns/windy_city/dist</code> folder or zip below to play in the browser.</p>
+        </section>
+
+        <section class="menu-section" aria-label="Bring Your Own Game">
+          <div class="section-head">
+            <h2>Bring Your Own Game</h2>
+          </div>
+          <p class="supported">Supports Classic Grand Theft Auto, GTA London 1969, and GTA London 1961.</p>
+          <p id="drop-zone">Drop a .rar or .zip archive here from Downloads</p>
+          <div class="actions">
+            <button id="archive-button" class="primary" type="button">Select .rar / .zip archive</button>
             <input id="archive" type="file" accept=".rar,.zip" hidden />
-          </li>
-        </ol>
-        <p class="note">The archive is read here, in this browser. Nothing is uploaded. The files the game
-          needs are kept in this browser's storage for next time.</p>
-        <div class="row">
-          <button id="folder-button" class="link" type="button">Unpacked it already? Select the folder instead</button>
-          <input id="folder" type="file" webkitdirectory multiple hidden />
-          <button id="continue-stale" class="link" type="button" hidden>Continue with saved files anyway</button>
-          <button id="forget" class="link" type="button" hidden>Forget saved files</button>
-        </div>
+            <button id="folder-button" type="button">Select game folder</button>
+            <input id="folder" type="file" webkitdirectory multiple hidden />
+          </div>
+          <p class="note">The archive or folder is read here, in this browser. Nothing is uploaded. The files the game needs are kept in this browser's storage for next time.</p>
+          <div class="search"><a href="https://www.google.com/search?q=GTA+1+Directors+Cut" target="_blank" rel="noopener noreferrer">Search Google for GTA 1 Directors Cut</a></div>
+          <div class="row">
+            <button id="continue-stale" class="link" type="button" hidden>Continue with saved files anyway</button>
+            <button id="forget" class="link" type="button" hidden>Forget saved files</button>
+          </div>
+        </section>
+
         <progress id="progress" hidden></progress>
         <div id="status" role="status"></div>
         <section id="desktop-downloads" hidden aria-label="Desktop downloads">

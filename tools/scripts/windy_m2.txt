@@ -1,0 +1,75 @@
+# Windy City Mission 2: Lower Wacker Dead Drop (Lake St Ramp -> Lower Wacker Dock -> Western Scrapyard).
+#
+# game: windy
+# section: 2
+# mission: on
+# expect: mission: trigger 3 starts line 1010
+# expect: mission: phones 2 to 2 ring
+# expect: mission: phone 2 answered
+# expect: mission: brief 1101 (phone)
+# expect: mission: pager 1102
+# expect: car: the mission's model 22 parked at (73,86)
+# expect: mission: car 4 parked
+# expect: mission: arrow at car 4
+# expect: car: in - model 22 at (73,86)
+# expect: score: mission +500
+# expect: mission: he has car 4
+# expect: pickups: crate
+# expect: mission: arrow at 9
+# expect: mission: pager 1103
+# expect: score: mission +1000
+# expect: mission: pager 1104
+# expect: mission: arrow at 6
+# expect: mission: trigger 7 starts line 1040
+# expect: mission: brief 1105 (phone)
+# expect: mission: message 2500
+# expect: score: mission +50000
+# reject: no free slot
+# reject: car: wall hit
+# reject: MPHONE waits
+# reject: PARKED_ON waits
+# reject: STEAL waits
+# reject: POWERUP_ON waits
+# reject: IS_POWERUP_DONE waits
+# reject: MISSION_END waits
+wait 10
+goto 74 82
+wait 10
+goto 73 86
+enter
+wait 46
+# Nudge south to center of Lake St ramp trench (y=86.8) and descend
+run 5 1 0 -1 0
+run 4 1 0 1 0
+run 84 1 0 0 0
+# Turn left (South) onto Lower Wacker Drive (x=62..63, z=1)
+run 23 1 0 -1 0
+run 8 1 0 0 0
+run 4 1 0 1 0
+run 24 1 0 0 0
+run 4 1 0 -1 0
+run 56 1 0 0 0
+# Turn left (East) into Loading Dock to grab the gym bag at (69,112)
+run 19 1 0 -1 0
+run 12 1 0 0 0
+# Reverse west across Lower Wacker to x=63.5 so turning South lands in x=66..67
+run 106 0 1 0 0
+run 20 1 0 0 0
+# Turn right (South) onto Lower Wacker (x=66..67) and climb Van Buren South Ramp
+run 34 1 0 1 0
+run 148 1 0 0 0
+# Turn right (West) onto Van Buren St (y=156..157, z=3) toward Ashland Ave
+run 19 1 0 1 0
+run 59 1 0 0 0
+# Turn left (South) onto Ashland Ave (x=46..47) toward 18th St
+run 21 1 0 -1 0
+run 57 1 0 0 0
+# Turn right (West) onto 18th St (y=176..177) into Western Ave Scrapyard East Gate
+run 20 1 0 1 0
+run 22 1 0 0 0
+# Turn right (North) into Scrapyard Garage Apron (36,172) and brake
+run 22 1 0 1 0
+run 5 1 0 0 0
+run 15 0 1 0 0
+wait 10
+wait 10

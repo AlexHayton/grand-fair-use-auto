@@ -40,7 +40,7 @@ fn wander(world: &mut World, ticks: u32) -> (i32, u64) {
 fn every_level_is_walkable() {
     let src = data();
     let mut levels = 0;
-    for dataset in Dataset::ALL {
+    for dataset in [Dataset::Gta, Dataset::London69, Dataset::London61] {
         let Ok(sections) = level::sections(&src, dataset) else {
             println!("{dataset}: not in the data folder");
             continue;
@@ -147,6 +147,17 @@ fn g24_and_gry_cars_agree() {
     }
 }
 
+fn level_for(src: &FsSource, dataset: Dataset, section: u32) -> common::LevelData {
+    let files = level::find(src, dataset, section).unwrap();
+    let (map, style_path, style) = load_map(src, &files.map, dataset).unwrap();
+    common::LevelData {
+        files,
+        map,
+        cars: style.cars,
+        style_path,
+    }
+}
+
 /// Every script in tools/scripts/ passes its own `# expect:` and
 /// `# reject:` checks, and runs the same twice.
 #[test]
@@ -155,6 +166,7 @@ fn every_script_passes() {
     use gfa_sim::replay::{self, RunOptions};
     use gfa_sim::script::Script;
     let src = data();
+    let windy_src = gfa_assets::find_windy_city_dir().map(FsSource::new);
     let opts = RunOptions {
         ticks: None,
         hash_every: Some(50),
@@ -162,19 +174,39 @@ fn every_script_passes() {
     let mut failed = Vec::new();
     for (name, text) in common::scripts() {
         let script = Script::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let lv = common::level(&src, script.section.unwrap_or(1));
-        let report = replay::run(
-            &mut common::world(&lv, &script, false),
-            &script,
-            opts,
-            |_, _| {},
-        );
-        let again = replay::run(
-            &mut common::world(&lv, &script, false),
-            &script,
-            opts,
-            |_, _| {},
-        );
+        let dataset: Dataset = script
+            .game
+            .as_deref()
+            .map(|g| g.parse().unwrap_or_else(|e| panic!("{name}: {e}")))
+            .unwrap_or(Dataset::Gta);
+        let active_src = if dataset == Dataset::WindyCity
+            && !gfa_assets::Datasets::detect(&src)
+                .present
+                .contains(&Dataset::WindyCity)
+        {
+            match windy_src.as_ref() {
+                Some(w) => w,
+                None => continue,
+            }
+        } else {
+            &src
+        };
+        let lv = level_for(active_src, dataset, script.section.unwrap_or(1));
+        let gta = dataset == Dataset::Gta;
+        let build_world = || {
+            level_world(
+                lv.map.clone(),
+                lv.cars.clone(),
+                &lv.files.mission,
+                gta,
+                SimView::GAME,
+                script.start,
+                true,
+            )
+            .unwrap()
+        };
+        let report = replay::run(&mut build_world(), &script, opts, |_, _| {});
+        let again = replay::run(&mut build_world(), &script, opts, |_, _| {});
         assert_eq!(report.hashes, again.hashes, "{name}: not deterministic");
         let checks = script.expect.len() + script.reject.len();
         if report.failures.is_empty() {

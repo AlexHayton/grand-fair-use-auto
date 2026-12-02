@@ -152,6 +152,9 @@ pub fn sprite_palette(style: &Style, sprite: usize, colours: SpriteColours) -> u
     }
 }
 
+/// Sprite instance flag: render silhouette as a translucent ground shadow.
+pub const FLAG_SHADOW: u16 = 1;
+
 /// One sprite to draw. 28 bytes.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -160,7 +163,7 @@ pub struct SpriteInstance {
     /// clockwise ([`draw_angle`]).
     pub pos: [f32; 4],
     pub rect: AtlasRect,
-    /// Palette, then flags (reserved).
+    /// Palette, then flags (e.g. [`FLAG_SHADOW`]).
     pub palette_flags: [u16; 2],
 }
 
@@ -341,6 +344,9 @@ pub fn push_car(
     }
 }
 
+/// Sun-projected diagonal offset in render pixels for elevated train shadows.
+const CARRIAGE_SHADOW_OFFSET: [f32; 2] = [10.0, 12.0];
+
 /// A train carriage from the style's train sprites: a body between two
 /// bogie pieces, all at the body's height and turned `angle` radians. The
 /// engine's leading piece is train sprite 4 and the last carriage's
@@ -359,14 +365,72 @@ pub fn push_carriage(
     first: bool,
     last: bool,
 ) {
+    push_carriage_with_flags(
+        out, style, atlas, body, front, back, z, angle, first, last, 0,
+    );
+}
+
+/// Projected ground shadow for an elevated train carriage at `street_z`,
+/// offset diagonally so it stays visible along the street below the girders.
+#[allow(clippy::too_many_arguments)]
+pub fn push_carriage_shadow(
+    out: &mut Vec<SpriteInstance>,
+    style: &Style,
+    atlas: &SpriteAtlas,
+    body: [f32; 2],
+    front: [f32; 2],
+    back: [f32; 2],
+    street_z: f32,
+    angle: f32,
+    first: bool,
+    last: bool,
+) {
+    let shift = |p: [f32; 2]| {
+        [
+            p[0] + CARRIAGE_SHADOW_OFFSET[0],
+            p[1] + CARRIAGE_SHADOW_OFFSET[1],
+        ]
+    };
+    push_carriage_with_flags(
+        out,
+        style,
+        atlas,
+        shift(body),
+        shift(front),
+        shift(back),
+        street_z,
+        angle,
+        first,
+        last,
+        FLAG_SHADOW,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_carriage_with_flags(
+    out: &mut Vec<SpriteInstance>,
+    style: &Style,
+    atlas: &SpriteAtlas,
+    body: [f32; 2],
+    front: [f32; 2],
+    back: [f32; 2],
+    z: f32,
+    angle: f32,
+    first: bool,
+    last: bool,
+    flags: u16,
+) {
     let pieces = [
         (front, if first { 4 } else { 2 }),
         (back, if last { 3 } else { 2 }),
         (body, if first { 1 } else { 0 }),
     ];
     for (at, n) in pieces {
-        if let Some(sprite) = style.sprite_index(SpriteCategory::Train, n) {
-            out.extend(own_sprite(style, atlas, sprite, [at[0], at[1], z], angle));
+        if let Some(sprite) = style.sprite_index(SpriteCategory::Train, n)
+            && let Some(mut inst) = own_sprite(style, atlas, sprite, [at[0], at[1], z], angle)
+        {
+            inst.palette_flags[1] = flags;
+            out.push(inst);
         }
     }
 }
@@ -650,7 +714,11 @@ impl SpriteRenderer {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
-                targets: &[Some(target_format.into())],
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
             }),
             multiview_mask: None,
             cache: None,
@@ -752,5 +820,71 @@ mod tests {
         assert_eq!(startup_object_height(27, 255), 136.0);
         assert_eq!(startup_object_height(28, 255), 136.0);
         assert_eq!(startup_object_height(1, 255), 128.0);
+    }
+
+    #[test]
+    fn carriage_shadow_sets_flag_and_sorts_before_elevated_carriage() {
+        let mut builder = gfa_formats::style::StyleBuilder::new();
+        let clut = builder.add_clut([[255, 255, 255, 255]; 256]);
+        let sprite_clut = builder.add_sprite_clut(clut);
+        for _ in 0..5 {
+            builder
+                .add_sprite(SpriteCategory::Train, 4, 4, sprite_clut, vec![1; 16])
+                .unwrap();
+        }
+        let style = builder.build_style().unwrap();
+        let atlas = SpriteAtlas::new(&style);
+
+        let mut instances = Vec::new();
+        push_carriage(
+            &mut instances,
+            &style,
+            &atlas,
+            [100.0, 200.0],
+            [100.0, 180.0],
+            [100.0, 220.0],
+            256.0,
+            0.0,
+            true,
+            false,
+        );
+        push_carriage_shadow(
+            &mut instances,
+            &style,
+            &atlas,
+            [100.0, 200.0],
+            [100.0, 180.0],
+            [100.0, 220.0],
+            192.0,
+            0.0,
+            true,
+            false,
+        );
+
+        assert_eq!(instances.len(), 6);
+        assert!(instances[..3].iter().all(|i| i.palette_flags[1] == 0));
+        assert!(
+            instances[3..]
+                .iter()
+                .all(|i| i.palette_flags[1] == FLAG_SHADOW)
+        );
+        assert_eq!(instances[3].pos[0], 100.0 + CARRIAGE_SHADOW_OFFSET[0]);
+        assert_eq!(instances[3].pos[1], 180.0 + CARRIAGE_SHADOW_OFFSET[1]);
+
+        let mut batch = SpriteBatch::default();
+        for inst in instances {
+            batch.push(inst);
+        }
+        let sorted = batch.sorted();
+        assert!(
+            sorted[..3]
+                .iter()
+                .all(|i| i.palette_flags[1] == FLAG_SHADOW && i.pos[2] == 192.0)
+        );
+        assert!(
+            sorted[3..]
+                .iter()
+                .all(|i| i.palette_flags[1] == 0 && i.pos[2] == 256.0)
+        );
     }
 }

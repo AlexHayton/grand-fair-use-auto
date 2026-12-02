@@ -100,7 +100,7 @@ pub fn style_path(
     let dir = map_path.rsplit_once('/').map_or("", |(d, _)| d);
     let stems: &[&str] = match dataset {
         Dataset::London61 => &["STY", "STYLE"],
-        Dataset::Gta | Dataset::London69 => &["STYLE"],
+        Dataset::Gta | Dataset::London69 | Dataset::WindyCity => &["STYLE"],
     };
     stems
         .iter()
@@ -109,10 +109,28 @@ pub fn style_path(
 }
 
 /// Which game plays a map: the first whose mission file names it, London
-/// 1961 first (it shares the UK folder with 1969). GTA if none does.
+/// 1961 first (it shares the UK folder with 1969), Windy City when `WINDY.CMP`
+/// is present without `NYC.CMP` (or for `WINDY.CMP` itself). GTA if none does.
 pub fn dataset_for_map(src: &dyn AssetSource, map_path: &str) -> Dataset {
     let file = map_path.rsplit('/').next().unwrap_or(map_path);
-    [Dataset::London61, Dataset::London69, Dataset::Gta]
+    let windy_preferred = file.eq_ignore_ascii_case("windy.cmp")
+        || (src.exists("GTADATA/WINDY.CMP") && !src.exists("GTADATA/NYC.CMP"));
+    let order = if windy_preferred {
+        [
+            Dataset::London61,
+            Dataset::London69,
+            Dataset::WindyCity,
+            Dataset::Gta,
+        ]
+    } else {
+        [
+            Dataset::London61,
+            Dataset::London69,
+            Dataset::Gta,
+            Dataset::WindyCity,
+        ]
+    };
+    order
         .into_iter()
         .find(|&d| {
             sections(src, d).is_ok_and(|ss| {

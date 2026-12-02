@@ -24,6 +24,7 @@ struct VsOut {
     // Atlas rectangle: x, y, width, height.
     @location(1) @interpolate(flat) rect: vec4<u32>,
     @location(2) @interpolate(flat) palette: u32,
+    @location(3) @interpolate(flat) flags: u32,
 };
 
 @vertex
@@ -53,6 +54,7 @@ fn vs_main(
     out.uv = c * size;
     out.rect = rect;
     out.palette = palette_flags.x;
+    out.flags = palette_flags.y;
     return out;
 }
 
@@ -63,6 +65,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let index = textureLoad(atlas, vec2<i32>(in.rect.xy + t), 0).r;
     if (index == 0u) {
         discard;
+    }
+    if ((in.flags & 1u) != 0u) {
+        return vec4<f32>(0.0, 0.0, 0.0, 0.42);
     }
     let p = in.palette;
     let at = vec2<i32>(i32((p % PALETTES_PER_ROW) * 256u + index), i32(p / PALETTES_PER_ROW));

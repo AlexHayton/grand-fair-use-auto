@@ -81,7 +81,7 @@ pub fn load_fonts(src: &dyn AssetSource, dataset: Dataset) -> HudFonts {
 /// Load the default English text table for `dataset`.
 pub fn load_fxt(src: &dyn AssetSource, dataset: Dataset) -> Option<Fxt> {
     let candidates: &[&str] = match dataset {
-        Dataset::Gta => &["GTADATA/ENGLISH.FXT"],
+        Dataset::Gta | Dataset::WindyCity => &["GTADATA/ENGLISH.FXT"],
         Dataset::London69 => &["GTADATA/UK/ENGUK.FXT", "GTADATA/ENGLISH.FXT"],
         Dataset::London61 => &[
             "GTADATA/UK/ENGUKE.FXT",

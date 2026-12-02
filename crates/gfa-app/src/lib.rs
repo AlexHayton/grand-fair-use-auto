@@ -46,16 +46,35 @@ use scene::Scene;
 
 pub const TITLE: &str = "Grand Fair Use Auto";
 
-#[derive(Debug)]
+/// Information shown on the top-level main menu / launcher.
+#[derive(Debug, Clone, Default)]
+pub struct LauncherInfo {
+    pub has_payphone_city: bool,
+    pub saved_label: Option<String>,
+    pub saved_datasets: Vec<Dataset>,
+}
+
+/// Selected game data and optional target dataset returned by [`SetupHandler`].
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone)]
+pub struct SetupSelection {
+    pub data: DataPath,
+    pub game: Option<Dataset>,
+}
+
+#[derive(Debug, Clone)]
 pub enum SetupAction {
+    PlayPayphoneCity,
+    PlaySaved(Dataset),
     ChooseArchive,
     ChooseFolder,
     Dropped(std::path::PathBuf),
     Search,
+    Quit,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub type SetupHandler = fn(SetupAction) -> Result<Option<DataPath>, String>;
+pub type SetupHandler = fn(SetupAction) -> Result<Option<SetupSelection>, String>;
 
 /// Start-up options.
 #[derive(Debug, Clone)]
@@ -67,6 +86,7 @@ pub struct AppConfig {
     pub game: Dataset,
     pub level: u32,
     pub show_menu: bool,
+    pub launcher: LauncherInfo,
     #[cfg(not(target_arch = "wasm32"))]
     pub setup: Option<SetupHandler>,
     /// `--nohd`: ignore HD packs even if present.
@@ -84,6 +104,7 @@ impl Default for AppConfig {
             game: Dataset::Gta,
             level: 1,
             show_menu: true,
+            launcher: LauncherInfo::default(),
             #[cfg(not(target_arch = "wasm32"))]
             setup: None,
             no_hd: false,
@@ -252,9 +273,39 @@ impl App {
             return;
         };
         match handler(action) {
-            Ok(Some(data)) => match data.open() {
+            Ok(Some(sel)) => match sel.data.open() {
                 Ok(src) => {
-                    self.config.data = Some(data);
+                    let detected = gfa_assets::Datasets::detect(src.as_ref());
+                    let target_game = sel.game.unwrap_or_else(|| {
+                        if detected.has(Dataset::Gta) {
+                            Dataset::Gta
+                        } else {
+                            detected.present.first().copied().unwrap_or(Dataset::Gta)
+                        }
+                    });
+                    if target_game != Dataset::WindyCity {
+                        let label = sel
+                            .data
+                            .root
+                            .file_name()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| sel.data.root.display().to_string());
+                        let non_windy: Vec<Dataset> = detected
+                            .present
+                            .iter()
+                            .copied()
+                            .filter(|d| *d != Dataset::WindyCity)
+                            .collect();
+                        self.config.launcher.saved_label = Some(label);
+                        self.config.launcher.saved_datasets = if non_windy.is_empty() {
+                            detected.present
+                        } else {
+                            non_windy
+                        };
+                    }
+                    self.config.game = target_game;
+                    self.config.show_menu = true;
+                    self.config.data = Some(sel.data);
                     self.accept_data(src);
                 }
                 Err(e) => self.status = e.to_string(),
@@ -296,16 +347,23 @@ impl App {
             self.status.clear();
             #[cfg(target_arch = "wasm32")]
             web::set_playing(false);
-            let menu = menu::Menu::new(src);
+            let menu = menu::Menu::new(src, Some(self.config.game));
+            self.config.game = menu.dataset;
             self.apply_options(&menu.save.career.options);
             self.audio.start_menu(
                 menu.source.as_ref(),
-                self.config.game,
+                menu.dataset,
                 menu.sound_volume(),
                 menu.music_volume(),
             );
             self.menu = Some(menu);
         } else {
+            let detected = gfa_assets::Datasets::detect(src.as_ref());
+            if !detected.has(self.config.game)
+                && let Some(&first) = detected.present.first()
+            {
+                self.config.game = first;
+            }
             if self.config.screenshot.is_none() {
                 let save = save::CareerSave::open(src.as_ref(), save::platform_store());
                 self.apply_options(&save.career.options);
@@ -424,7 +482,14 @@ impl App {
         if let Some(src) = self.source.take() {
             self.audio.stop_music();
             self.config.show_menu = true;
-            self.config.game = Dataset::Gta;
+            if self.config.game != Dataset::WindyCity {
+                let detected = gfa_assets::Datasets::detect(src.as_ref());
+                self.config.game = if detected.has(Dataset::Gta) {
+                    Dataset::Gta
+                } else {
+                    detected.present.first().copied().unwrap_or(Dataset::Gta)
+                };
+            }
             self.accept_data(src);
         }
     }
@@ -494,8 +559,8 @@ impl App {
                 self.playing_career.as_ref().ok_or("No career")?,
             )
         };
-        let dataset = if self.menu.is_some() {
-            Dataset::Gta
+        let dataset = if let Some(menu) = &self.menu {
+            menu.dataset
         } else {
             self.config.game
         };
@@ -855,6 +920,7 @@ impl App {
             if let Some(o) = overlay.as_mut() {
                 let info = OverlayInfo {
                     needs_setup,
+                    launcher: &self.config.launcher,
                     show_notice,
                     fps,
                     frames,
@@ -950,21 +1016,37 @@ impl App {
                 self.persist_checkpoint();
             }
             pause::PauseAction::NextChapter => {
-                let next = menu::SECTIONS
-                    .iter()
-                    .position(|s| *s == self.config.level)
-                    .and_then(|i| menu::SECTIONS.get(i + 1))
-                    .copied();
-                if self.config.game == Dataset::Gta
-                    && let Some(next) = next
-                    && let Some(src) = self.source.take()
-                {
-                    self.config.level = next;
-                    self.load_level(src.as_ref());
-                    self.source = Some(src);
-                    self.last_frame = Instant::now();
-                } else {
-                    self.title();
+                if let Some(src) = self.source.take() {
+                    let next = match self.config.game {
+                        Dataset::Gta => menu::SECTIONS
+                            .iter()
+                            .position(|s| *s == self.config.level)
+                            .and_then(|i| menu::SECTIONS.get(i + 1))
+                            .copied(),
+                        Dataset::WindyCity => level::sections(src.as_ref(), self.config.game)
+                            .ok()
+                            .and_then(|ss| {
+                                let ids: Vec<u32> = ss
+                                    .into_iter()
+                                    .filter(|s| s.id < 1000 && s.map().is_some())
+                                    .map(|s| s.id)
+                                    .collect();
+                                ids.iter()
+                                    .position(|&id| id == self.config.level)
+                                    .and_then(|i| ids.get(i + 1))
+                                    .copied()
+                            }),
+                        Dataset::London69 | Dataset::London61 => None,
+                    };
+                    if let Some(next) = next {
+                        self.config.level = next;
+                        self.load_level(src.as_ref());
+                        self.source = Some(src);
+                        self.last_frame = Instant::now();
+                    } else {
+                        self.source = Some(src);
+                        self.title();
+                    }
                 }
             }
             pause::PauseAction::Save => self.capture(None),
@@ -983,7 +1065,7 @@ impl App {
                     self.playing_career.take(),
                     self.pause_art.take(),
                 ) {
-                    let mut m = menu::Menu::from_career(src, save, art);
+                    let mut m = menu::Menu::from_career(src, save, art, Some(self.config.game));
                     m.in_game = true;
                     m.open_options();
                     self.menu = Some(m);
@@ -1003,6 +1085,11 @@ impl App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(action) = actions.setup {
+            if matches!(action, SetupAction::Quit) {
+                self.audio.stop_music();
+                event_loop.exit();
+                return;
+            }
             self.setup_action(action);
         }
         if let (Some(overlay), Some(save)) = (&self.overlay, &mut self.playing_career)
@@ -1039,7 +1126,19 @@ impl App {
         if self.menu.as_ref().is_some_and(|m| m.quit) {
             self.audio.stop_music();
             #[cfg(not(target_arch = "wasm32"))]
-            event_loop.exit();
+            {
+                if self.config.setup.is_some() {
+                    self.menu = None;
+                    self.config.data = None;
+                    self.status.clear();
+                    if let Some(w) = &self.window {
+                        w.set_title(TITLE);
+                    }
+                    window.request_redraw();
+                    return;
+                }
+                event_loop.exit();
+            }
             #[cfg(target_arch = "wasm32")]
             {
                 self.menu = None;
@@ -1050,6 +1149,7 @@ impl App {
         if let Some(section) = actions.launch
             && let Some(menu) = self.menu.take()
         {
+            self.config.game = menu.dataset;
             self.config.level = section;
             self.apply_options(&menu.save.career.options);
             self.load_level(menu.source.as_ref());

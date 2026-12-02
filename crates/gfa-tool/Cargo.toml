@@ -18,4 +18,7 @@ gfa-sim.workspace = true
 pollster.workspace = true
 anyhow.workspace = true
 clap.workspace = true
+claxon.workspace = true
 png.workspace = true
+serde.workspace = true
+toml.workspace = true

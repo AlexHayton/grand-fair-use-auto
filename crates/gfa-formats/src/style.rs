@@ -721,7 +721,7 @@ impl Style {
         Ok(style)
     }
 
-    fn validate(&self) -> Result<(), FormatError> {
+    pub fn validate(&self) -> Result<(), FormatError> {
         let total: usize = self.sprite_numbers.iter().map(|&n| n as usize).sum();
         if total != self.sprites.len() {
             return Err(FormatError::invalid(
@@ -904,6 +904,118 @@ impl Style {
 
     pub fn object_sprite(&self, object: &ObjectInfo) -> Option<usize> {
         self.sprite_index(SpriteCategory::Object, object.sprite as usize)
+    }
+
+    /// Encodes a G24 (`version 336`) style into its binary representation.
+    pub fn encode_g24(&self) -> Result<Vec<u8>, FormatError> {
+        if self.kind != StyleKind::G24 {
+            return Err(FormatError::invalid(
+                WHAT,
+                "cannot encode a GRY style as G24",
+            ));
+        }
+        let Colour::G24(colour) = &self.colour else {
+            return Err(FormatError::invalid(WHAT, "G24 style has non-G24 colour"));
+        };
+        self.validate()?;
+
+        let expected_tiles = self.tile_total().next_multiple_of(TILES_PER_ROW) * TILE_AREA;
+        if self.tiles.len() != expected_tiles {
+            return Err(FormatError::invalid(
+                WHAT,
+                format!(
+                    "tiles buffer is {} bytes, expected {expected_tiles}",
+                    self.tiles.len()
+                ),
+            ));
+        }
+
+        let logical_cluts =
+            colour.tile_cluts + colour.sprite_cluts + colour.remap_cluts + colour.font_cluts;
+        if logical_cluts != colour.palette_index.len() {
+            return Err(FormatError::invalid(
+                WHAT,
+                format!(
+                    "G24 CLUT counts sum to {logical_cluts} but palette_index has {}",
+                    colour.palette_index.len()
+                ),
+            ));
+        }
+        if let Some(&bad) = colour
+            .palette_index
+            .iter()
+            .find(|&&p| p as usize >= colour.cluts.len())
+        {
+            return Err(FormatError::invalid(
+                WHAT,
+                format!(
+                    "G24 palette index {bad} is past the {} palettes",
+                    colour.cluts.len()
+                ),
+            ));
+        }
+
+        let anim_buf = encode_animations(&self.animations)?;
+        let clut_buf = page_cluts(&colour.cluts);
+        let mut pal_idx_buf = Vec::with_capacity(colour.palette_index.len() * 2);
+        for &p in &colour.palette_index {
+            pal_idx_buf.extend_from_slice(&p.to_le_bytes());
+        }
+        let objects_buf = encode_objects(&self.objects)?;
+        let cars_buf = encode_cars(&self.cars)?;
+        let sprite_info_buf = encode_sprites(&self.sprites)?;
+        let mut sprite_numbers_buf = Vec::with_capacity(SpriteCategory::COUNT * 2);
+        for &n in &self.sprite_numbers {
+            sprite_numbers_buf.extend_from_slice(&n.to_le_bytes());
+        }
+
+        let clut_bytes = colour.cluts.len() * CLUT_BYTES;
+        let header_words = [
+            G24_VERSION as usize,
+            self.side_tiles * TILE_AREA,
+            self.lid_tiles * TILE_AREA,
+            self.aux_tiles * TILE_AREA,
+            anim_buf.len(),
+            clut_bytes,
+            colour.tile_cluts * CLUT_BYTES,
+            colour.sprite_cluts * CLUT_BYTES,
+            colour.remap_cluts * CLUT_BYTES,
+            colour.font_cluts * CLUT_BYTES,
+            pal_idx_buf.len(),
+            objects_buf.len(),
+            cars_buf.len(),
+            sprite_info_buf.len(),
+            self.sprite_graphics.len(),
+            sprite_numbers_buf.len(),
+        ];
+
+        let total_len = 64
+            + self.tiles.len()
+            + anim_buf.len()
+            + clut_buf.len()
+            + pal_idx_buf.len()
+            + objects_buf.len()
+            + cars_buf.len()
+            + sprite_info_buf.len()
+            + self.sprite_graphics.len()
+            + sprite_numbers_buf.len();
+        let mut out = Vec::with_capacity(total_len);
+        for (idx, word) in header_words.into_iter().enumerate() {
+            let v = u32::try_from(word).map_err(|_| {
+                FormatError::invalid(WHAT, format!("header field {idx} ({word}) exceeds u32"))
+            })?;
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&self.tiles);
+        out.extend_from_slice(&anim_buf);
+        out.extend_from_slice(&clut_buf);
+        out.extend_from_slice(&pal_idx_buf);
+        out.extend_from_slice(&objects_buf);
+        out.extend_from_slice(&cars_buf);
+        out.extend_from_slice(&sprite_info_buf);
+        out.extend_from_slice(&self.sprite_graphics);
+        out.extend_from_slice(&sprite_numbers_buf);
+        Ok(out)
     }
 }
 
@@ -1190,6 +1302,604 @@ fn parse_sprites(mut r: Reader<'_>, kind: StyleKind) -> Result<Vec<Sprite>, Form
     Ok(out)
 }
 
+fn encode_animations(animations: &[TileAnimation]) -> Result<Vec<u8>, FormatError> {
+    if animations.is_empty() {
+        return Ok(Vec::new());
+    }
+    let count = u8::try_from(animations.len()).map_err(|_| {
+        FormatError::invalid(
+            WHAT,
+            format!("{} animations exceed u8::MAX", animations.len()),
+        )
+    })?;
+    let mut out = Vec::new();
+    out.push(count);
+    for a in animations {
+        let n = u8::try_from(a.frames.len()).map_err(|_| {
+            FormatError::invalid(
+                WHAT,
+                format!(
+                    "animation of tile {} has {} frames (> u8::MAX)",
+                    a.tile,
+                    a.frames.len()
+                ),
+            )
+        })?;
+        out.extend_from_slice(&[a.tile, a.which, a.speed, n]);
+        out.extend_from_slice(&a.frames);
+    }
+    Ok(out)
+}
+
+fn page_cluts(cluts: &[[[u8; 4]; 256]]) -> Vec<u8> {
+    let clut_bytes = cluts.len() * CLUT_BYTES;
+    let clut_stored = clut_bytes.div_ceil(CLUT_PAGE) * CLUT_PAGE;
+    let mut out = vec![0u8; clut_stored];
+    for (p, pal) in cluts.iter().enumerate() {
+        let page = p / PALETTES_PER_CLUT_PAGE;
+        let column = p % PALETTES_PER_CLUT_PAGE;
+        for (entry, &[r, g, b, a]) in pal.iter().enumerate() {
+            let at = page * CLUT_PAGE + (entry * PALETTES_PER_CLUT_PAGE + column) * 4;
+            out[at..at + 4].copy_from_slice(&[b, g, r, a]);
+        }
+    }
+    out
+}
+
+fn encode_objects(objects: &[ObjectInfo]) -> Result<Vec<u8>, FormatError> {
+    let mut out = Vec::with_capacity(objects.len() * OBJECT_RECORD);
+    for (i, obj) in objects.iter().enumerate() {
+        let n = u8::try_from(obj.into.len()).map_err(|_| {
+            FormatError::invalid(
+                WHAT,
+                format!("object {i} has {} into entries (> u8::MAX)", obj.into.len()),
+            )
+        })?;
+        out.extend_from_slice(&obj.width.to_le_bytes());
+        out.extend_from_slice(&obj.height.to_le_bytes());
+        out.extend_from_slice(&obj.depth.to_le_bytes());
+        out.extend_from_slice(&obj.sprite.to_le_bytes());
+        out.extend_from_slice(&obj.weight.to_le_bytes());
+        out.extend_from_slice(&obj.aux.to_le_bytes());
+        out.push(obj.status);
+        out.push(n);
+        for &into_id in &obj.into {
+            out.extend_from_slice(&into_id.to_le_bytes());
+        }
+    }
+    Ok(out)
+}
+
+fn encode_cars(cars: &[CarInfo]) -> Result<Vec<u8>, FormatError> {
+    let mut out = Vec::with_capacity(cars.len() * 174);
+    for (i, car) in cars.iter().enumerate() {
+        if car.doors.len() > CAR_DOORS {
+            return Err(FormatError::invalid(
+                WHAT,
+                format!("car {i} has {} doors (max {CAR_DOORS})", car.doors.len()),
+            ));
+        }
+        for v in [
+            car.width,
+            car.length,
+            car.vert,
+            car.sprite,
+            car.weight,
+            car.max_speed,
+            car.min_speed,
+            car.accel,
+            car.braking,
+            car.grip,
+            car.handling,
+        ] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for hls in &car.hls_remaps {
+            for &v in hls {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        out.extend_from_slice(&car.remap8);
+        out.push(car.vtype);
+        out.push(car.model);
+        out.push(car.turning as u8);
+        out.push(car.damagable as u8);
+        for &v in &car.value {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.push(car.cx as u8);
+        out.push(car.cy as u8);
+        for v in [
+            car.moment,
+            car.mass,
+            car.thrust,
+            car.tyre_adhesion_x,
+            car.tyre_adhesion_y,
+            car.handbrake_friction,
+            car.footbrake_friction,
+            car.front_brake_bias,
+        ] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [
+            car.turn_ratio,
+            car.drive_wheel_offset,
+            car.steering_wheel_offset,
+        ] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&car.back_end_slide.to_le_bytes());
+        out.extend_from_slice(&car.handbrake_slide.to_le_bytes());
+        out.extend_from_slice(&[
+            car.convertible,
+            car.engine,
+            car.radio,
+            car.horn,
+            car.sound_function,
+            car.fast_change,
+        ]);
+        out.extend_from_slice(&(car.doors.len() as i16).to_le_bytes());
+        for door in &car.doors {
+            for v in [door.rpy, door.rpx, door.object, door.delta] {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn encode_sprites(sprites: &[Sprite]) -> Result<Vec<u8>, FormatError> {
+    let mut out = Vec::with_capacity(sprites.len() * 12);
+    for (i, s) in sprites.iter().enumerate() {
+        if s.size as usize != s.width as usize * s.height as usize {
+            return Err(FormatError::invalid(
+                WHAT,
+                format!(
+                    "sprite {i} is {}x{} but has size {}",
+                    s.width, s.height, s.size
+                ),
+            ));
+        }
+        let clut = s.clut.ok_or_else(|| {
+            FormatError::invalid(WHAT, format!("sprite {i} is missing a G24 CLUT"))
+        })?;
+        let n_deltas = u8::try_from(s.deltas.len()).map_err(|_| {
+            FormatError::invalid(
+                WHAT,
+                format!("sprite {i} has {} deltas (> u8::MAX)", s.deltas.len()),
+            )
+        })?;
+        out.extend_from_slice(&[s.width, s.height, n_deltas, s.pad]);
+        out.extend_from_slice(&s.size.to_le_bytes());
+        out.extend_from_slice(&clut.to_le_bytes());
+        out.push(s.page_x);
+        out.push(s.page_y);
+        out.extend_from_slice(&s.page.to_le_bytes());
+        for d in &s.deltas {
+            out.extend_from_slice(&d.size.to_le_bytes());
+            out.extend_from_slice(&d.offset.to_le_bytes());
+        }
+    }
+    Ok(out)
+}
+
+/// Encodes non-zero pixels from a `width * height` delta diff into a G24/GRY
+/// delta run stream (`u16 skip, u8 len, len pixels` in 256-pixel page stride).
+fn encode_delta_runs(width: u8, height: u8, diff: &[u8]) -> Result<Vec<u8>, FormatError> {
+    let w = width as usize;
+    let h = height as usize;
+    if diff.len() != w * h {
+        return Err(FormatError::invalid(
+            WHAT,
+            format!(
+                "delta diff has {} bytes, expected {} ({w}x{h})",
+                diff.len(),
+                w * h
+            ),
+        ));
+    }
+    let mut stream = Vec::new();
+    let mut cursor = 0usize;
+    for y in 0..h {
+        let row = &diff[y * w..(y + 1) * w];
+        let mut x = 0usize;
+        while x < w {
+            if row[x] == 0 {
+                x += 1;
+                continue;
+            }
+            let start = x;
+            while x < w && row[x] != 0 {
+                x += 1;
+            }
+            let len = x - start;
+            let target = y * PAGE_DIM + start;
+            let skip = u16::try_from(target - cursor)
+                .map_err(|_| FormatError::invalid(WHAT, "delta run skip exceeds u16::MAX"))?;
+            stream.extend_from_slice(&skip.to_le_bytes());
+            stream.push(len as u8);
+            stream.extend_from_slice(&row[start..x]);
+            cursor = target + len;
+        }
+    }
+    Ok(stream)
+}
+
+#[derive(Debug, Clone)]
+struct SpriteInput {
+    width: u8,
+    height: u8,
+    clut: u16,
+    pixels: Vec<u8>,
+    deltas: Vec<Vec<u8>>,
+}
+
+/// Builds a G24 (`version 336`) [`Style`] from tiles, CLUTs, sprites, deltas,
+/// objects, vehicles, and tile animations.
+#[derive(Debug, Clone, Default)]
+pub struct StyleBuilder {
+    side_tiles: Vec<[u8; TILE_AREA]>,
+    side_cluts: Vec<[u16; 4]>,
+    lid_tiles: Vec<[u8; TILE_AREA]>,
+    lid_cluts: Vec<[u16; 4]>,
+    aux_tiles: Vec<[u8; TILE_AREA]>,
+    aux_cluts: Vec<[u16; 4]>,
+    animations: Vec<TileAnimation>,
+    cluts: Vec<[[u8; 4]; 256]>,
+    sprite_cluts: Vec<u16>,
+    remap_cluts: Vec<u16>,
+    font_cluts: Vec<u16>,
+    objects: Vec<ObjectInfo>,
+    cars: Vec<CarInfo>,
+    sprites: [Vec<SpriteInput>; SpriteCategory::COUNT],
+}
+
+impl StyleBuilder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a physical 256-entry `[r, g, b, a]` CLUT and returns its index.
+    pub fn add_clut(&mut self, palette: [[u8; 4]; 256]) -> u16 {
+        let idx = u16::try_from(self.cluts.len()).expect("G24 CLUT count exceeds u16::MAX");
+        self.cluts.push(palette);
+        idx
+    }
+
+    fn push_tile(
+        tiles: &mut Vec<[u8; TILE_AREA]>,
+        cluts: &mut Vec<[u16; 4]>,
+        pixels: [u8; TILE_AREA],
+        remaps: [u16; 4],
+    ) -> usize {
+        let idx = tiles.len();
+        tiles.push(pixels);
+        cluts.push(remaps);
+        idx
+    }
+
+    /// Adds a 64×64 side tile with its 4 physical CLUT indices (one per lid remap).
+    pub fn add_side_tile(&mut self, pixels: [u8; TILE_AREA], remaps: [u16; 4]) -> usize {
+        Self::push_tile(&mut self.side_tiles, &mut self.side_cluts, pixels, remaps)
+    }
+
+    /// Adds a 64×64 lid tile with its 4 physical CLUT indices (one per lid remap).
+    pub fn add_lid_tile(&mut self, pixels: [u8; TILE_AREA], remaps: [u16; 4]) -> usize {
+        Self::push_tile(&mut self.lid_tiles, &mut self.lid_cluts, pixels, remaps)
+    }
+
+    /// Adds a 64×64 aux tile with its 4 physical CLUT indices (one per lid remap).
+    pub fn add_aux_tile(&mut self, pixels: [u8; TILE_AREA], remaps: [u16; 4]) -> usize {
+        Self::push_tile(&mut self.aux_tiles, &mut self.aux_cluts, pixels, remaps)
+    }
+
+    pub fn add_animation(&mut self, anim: TileAnimation) -> &mut Self {
+        self.animations.push(anim);
+        self
+    }
+
+    /// Registers a logical sprite CLUT pointing to `physical_clut`, returning
+    /// the sprite CLUT number to pass to [`Self::add_sprite`].
+    pub fn add_sprite_clut(&mut self, physical_clut: u16) -> u16 {
+        let idx =
+            u16::try_from(self.sprite_cluts.len()).expect("G24 sprite CLUT count exceeds u16::MAX");
+        self.sprite_cluts.push(physical_clut);
+        idx
+    }
+
+    /// Registers a logical remap CLUT pointing to `physical_clut`, returning
+    /// its remap CLUT index.
+    pub fn add_remap_clut(&mut self, physical_clut: u16) -> usize {
+        let idx = self.remap_cluts.len();
+        self.remap_cluts.push(physical_clut);
+        idx
+    }
+
+    /// Registers a logical font CLUT pointing to `physical_clut`, returning
+    /// its font CLUT index.
+    pub fn add_font_clut(&mut self, physical_clut: u16) -> usize {
+        let idx = self.font_cluts.len();
+        self.font_cluts.push(physical_clut);
+        idx
+    }
+
+    pub fn add_object(&mut self, object: ObjectInfo) -> usize {
+        let idx = self.objects.len();
+        self.objects.push(object);
+        idx
+    }
+
+    pub fn add_car(&mut self, car: CarInfo) -> usize {
+        let idx = self.cars.len();
+        self.cars.push(car);
+        idx
+    }
+
+    /// Adds a sprite to `category` and returns its index within that category.
+    pub fn add_sprite(
+        &mut self,
+        category: SpriteCategory,
+        width: u8,
+        height: u8,
+        clut: u16,
+        pixels: Vec<u8>,
+    ) -> Result<u16, FormatError> {
+        if width == 0 || height == 0 {
+            return Err(FormatError::invalid(
+                WHAT,
+                format!("sprite dimensions {width}x{height} must be non-zero"),
+            ));
+        }
+        let expected = width as usize * height as usize;
+        if pixels.len() != expected {
+            return Err(FormatError::invalid(
+                WHAT,
+                format!(
+                    "sprite has {} pixels, expected {expected} ({width}x{height})",
+                    pixels.len()
+                ),
+            ));
+        }
+        let cat = &mut self.sprites[category as usize];
+        let idx = u16::try_from(cat.len()).map_err(|_| {
+            FormatError::invalid(
+                WHAT,
+                format!("category {} exceeds u16::MAX sprites", category.name()),
+            )
+        })?;
+        cat.push(SpriteInput {
+            width,
+            height,
+            clut,
+            pixels,
+            deltas: Vec::new(),
+        });
+        Ok(idx)
+    }
+
+    /// Attaches a delta overlay (`width * height` diff bytes, `0` = unchanged)
+    /// to sprite `sprite_index` in `category`, returning the delta's index.
+    pub fn add_sprite_delta(
+        &mut self,
+        category: SpriteCategory,
+        sprite_index: u16,
+        diff_pixels: Vec<u8>,
+    ) -> Result<u16, FormatError> {
+        let s = self.sprites[category as usize]
+            .get_mut(sprite_index as usize)
+            .ok_or_else(|| {
+                FormatError::invalid(
+                    WHAT,
+                    format!("no sprite {sprite_index} in category {}", category.name()),
+                )
+            })?;
+        let expected = s.width as usize * s.height as usize;
+        if diff_pixels.len() != expected {
+            return Err(FormatError::invalid(
+                WHAT,
+                format!(
+                    "delta has {} pixels, expected {expected} ({}x{})",
+                    diff_pixels.len(),
+                    s.width,
+                    s.height
+                ),
+            ));
+        }
+        let idx = u16::try_from(s.deltas.len())
+            .map_err(|_| FormatError::invalid(WHAT, "sprite delta count exceeds u8::MAX"))?;
+        if s.deltas.len() >= u8::MAX as usize {
+            return Err(FormatError::invalid(
+                WHAT,
+                "sprite delta count exceeds u8::MAX",
+            ));
+        }
+        s.deltas.push(diff_pixels);
+        Ok(idx)
+    }
+
+    /// Packs tiles, sprites, deltas, and colour tables into a validated [`Style`].
+    pub fn build_style(&self) -> Result<Style, FormatError> {
+        let side_tiles = self.side_tiles.len();
+        let lid_tiles = self.lid_tiles.len();
+        let aux_tiles = self.aux_tiles.len();
+        let total_tiles = side_tiles + lid_tiles + aux_tiles;
+        let padded_tiles = total_tiles.next_multiple_of(TILES_PER_ROW);
+        let mut tiles = vec![0u8; padded_tiles * TILE_AREA];
+        for (linear, tile_px) in self
+            .side_tiles
+            .iter()
+            .chain(&self.lid_tiles)
+            .chain(&self.aux_tiles)
+            .enumerate()
+        {
+            let page = linear / (TILES_PER_ROW * TILES_PER_ROW);
+            let in_page = linear % (TILES_PER_ROW * TILES_PER_ROW);
+            let start = page * PAGE_AREA
+                + (in_page / TILES_PER_ROW) * TILE_DIM * PAGE_DIM
+                + (in_page % TILES_PER_ROW) * TILE_DIM;
+            for y in 0..TILE_DIM {
+                let dst = start + y * PAGE_DIM;
+                let src = y * TILE_DIM;
+                tiles[dst..dst + TILE_DIM].copy_from_slice(&tile_px[src..src + TILE_DIM]);
+            }
+        }
+
+        let tile_cluts = total_tiles * 4;
+        let mut palette_index = Vec::with_capacity(
+            tile_cluts + self.sprite_cluts.len() + self.remap_cluts.len() + self.font_cluts.len(),
+        );
+        for remaps in self
+            .side_cluts
+            .iter()
+            .chain(&self.lid_cluts)
+            .chain(&self.aux_cluts)
+        {
+            palette_index.extend_from_slice(remaps);
+        }
+        palette_index.extend_from_slice(&self.sprite_cluts);
+        palette_index.extend_from_slice(&self.remap_cluts);
+        palette_index.extend_from_slice(&self.font_cluts);
+
+        if let Some(&bad) = palette_index
+            .iter()
+            .find(|&&p| p as usize >= self.cluts.len())
+        {
+            return Err(FormatError::invalid(
+                WHAT,
+                format!(
+                    "G24 palette index {bad} is past the {} palettes",
+                    self.cluts.len()
+                ),
+            ));
+        }
+
+        let mut sprite_numbers = [0u16; SpriteCategory::COUNT];
+        let total_sprites: usize = self.sprites.iter().map(|v| v.len()).sum();
+        let mut placements = Vec::with_capacity(total_sprites);
+        let mut page = 0usize;
+        let mut cursor_x = 0usize;
+        let mut cursor_y = 0usize;
+        let mut shelf_height = 0usize;
+
+        for (cat_idx, cat_sprites) in self.sprites.iter().enumerate() {
+            sprite_numbers[cat_idx] = u16::try_from(cat_sprites.len()).map_err(|_| {
+                FormatError::invalid(WHAT, "sprite category count exceeds u16::MAX")
+            })?;
+            for s in cat_sprites {
+                if (s.clut as usize) >= self.sprite_cluts.len() {
+                    return Err(FormatError::invalid(
+                        WHAT,
+                        format!(
+                            "sprite CLUT {} is past {} sprite CLUTs",
+                            s.clut,
+                            self.sprite_cluts.len()
+                        ),
+                    ));
+                }
+                let w = s.width as usize;
+                let h = s.height as usize;
+                if cursor_x + w > PAGE_DIM {
+                    cursor_x = 0;
+                    cursor_y += shelf_height;
+                    shelf_height = 0;
+                }
+                if cursor_y + h > PAGE_DIM {
+                    page += 1;
+                    cursor_x = 0;
+                    cursor_y = 0;
+                    shelf_height = 0;
+                }
+                let page_u16 = u16::try_from(page).map_err(|_| {
+                    FormatError::invalid(WHAT, "sprite page index exceeds u16::MAX")
+                })?;
+                placements.push((s, page_u16, cursor_x as u8, cursor_y as u8));
+                cursor_x += w;
+                shelf_height = shelf_height.max(h);
+            }
+        }
+
+        let mut sprite_graphics = if placements.is_empty() {
+            Vec::new()
+        } else {
+            vec![0u8; (page + 1) * PAGE_AREA]
+        };
+
+        let mut sprites = Vec::with_capacity(placements.len());
+        for (s, page_u16, page_x, page_y) in placements {
+            let w = s.width as usize;
+            let h = s.height as usize;
+            let base = page_u16 as usize * PAGE_AREA + page_y as usize * PAGE_DIM + page_x as usize;
+            for y in 0..h {
+                let dst = base + y * PAGE_DIM;
+                let src = y * w;
+                sprite_graphics[dst..dst + w].copy_from_slice(&s.pixels[src..src + w]);
+            }
+
+            let mut deltas = Vec::with_capacity(s.deltas.len());
+            for diff in &s.deltas {
+                let stream = encode_delta_runs(s.width, s.height, diff)?;
+                let offset = u32::try_from(sprite_graphics.len()).map_err(|_| {
+                    FormatError::invalid(WHAT, "sprite graphics exceed u32::MAX bytes")
+                })?;
+                let size = u16::try_from(stream.len()).map_err(|_| {
+                    FormatError::invalid(WHAT, "delta run stream exceeds u16::MAX bytes")
+                })?;
+                sprite_graphics.extend_from_slice(&stream);
+                deltas.push(SpriteDelta { size, offset });
+            }
+
+            sprites.push(Sprite {
+                width: s.width,
+                height: s.height,
+                pad: 0,
+                size: (w * h) as u16,
+                clut: Some(s.clut),
+                page_x,
+                page_y,
+                page: page_u16,
+                deltas,
+            });
+        }
+
+        let animations_declared = u8::try_from(self.animations.len()).map_err(|_| {
+            FormatError::invalid(
+                WHAT,
+                format!("{} animations exceed u8::MAX", self.animations.len()),
+            )
+        })?;
+
+        let style = Style {
+            kind: StyleKind::G24,
+            side_tiles,
+            lid_tiles,
+            aux_tiles,
+            tiles,
+            animations: self.animations.clone(),
+            animations_declared,
+            colour: Colour::G24(G24Colour {
+                cluts: self.cluts.clone(),
+                palette_index,
+                tile_cluts,
+                sprite_cluts: self.sprite_cluts.len(),
+                remap_cluts: self.remap_cluts.len(),
+                font_cluts: self.font_cluts.len(),
+            }),
+            objects: self.objects.clone(),
+            cars: self.cars.clone(),
+            sprites,
+            sprite_graphics,
+            sprite_numbers,
+        };
+        style.validate()?;
+        Ok(style)
+    }
+
+    /// Encodes the built G24 style into a binary `.G24` buffer.
+    pub fn build(&self) -> Result<Vec<u8>, FormatError> {
+        self.build_style()?.encode_g24()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1288,5 +1998,280 @@ mod tests {
         let at = data.len() - 42 - 1024 + 600;
         data[at + 1] = 2;
         assert!(Style::parse(&data).is_err());
+    }
+
+    #[test]
+    fn g24_builder_round_trip() {
+        let mut b = StyleBuilder::new();
+
+        // Build 66 physical CLUTs so multi-page CLUT paging (> 64 palettes) is tested.
+        let mut clut_ids = Vec::new();
+        for p in 0..66u8 {
+            let mut pal = [[0u8; 4]; 256];
+            for (i, entry) in pal.iter_mut().enumerate() {
+                *entry = [
+                    p.wrapping_mul(3).wrapping_add(i as u8),
+                    (i as u8).wrapping_mul(2),
+                    255u8.wrapping_sub(p),
+                    255,
+                ];
+            }
+            clut_ids.push(b.add_clut(pal));
+        }
+
+        // Tiles: 2 side, 1 lid, 2 aux (total 5 -> padded to 8 in file).
+        let mut side0 = [0u8; TILE_AREA];
+        side0[0] = 10;
+        side0[TILE_AREA - 1] = 20;
+        let mut side1 = [1u8; TILE_AREA];
+        side1[64 + 7] = 99;
+        let mut lid0 = [2u8; TILE_AREA];
+        lid0[128 + 3] = 77;
+        let mut aux0 = [3u8; TILE_AREA];
+        aux0[5] = 44;
+        let mut aux1 = [4u8; TILE_AREA];
+        aux1[64 * 63 + 63] = 55;
+
+        b.add_side_tile(side0, [clut_ids[0], clut_ids[1], clut_ids[2], clut_ids[0]]);
+        b.add_side_tile(side1, [clut_ids[1]; 4]);
+        b.add_lid_tile(
+            lid0,
+            [clut_ids[64], clut_ids[65], clut_ids[0], clut_ids[64]],
+        );
+        b.add_aux_tile(aux0, [clut_ids[2]; 4]);
+        b.add_aux_tile(aux1, [clut_ids[3]; 4]);
+
+        b.add_animation(TileAnimation {
+            tile: 1,
+            which: 0,
+            speed: 4,
+            frames: vec![0, 1],
+        });
+        b.add_animation(TileAnimation {
+            tile: 0,
+            which: 1,
+            speed: 2,
+            frames: vec![1, 0],
+        });
+
+        let sp_clut_car = b.add_sprite_clut(clut_ids[65]);
+        let sp_clut_obj = b.add_sprite_clut(clut_ids[10]);
+        let sp_clut_ped = b.add_sprite_clut(clut_ids[20]);
+        let remap_idx = b.add_remap_clut(clut_ids[30]);
+        let font_idx = b.add_font_clut(clut_ids[40]);
+
+        // Sprites across multiple categories, including shelf-wrap and page-wrap.
+        let car_px = vec![
+            1, 2, 3, 4, //
+            5, 6, 7, 8, //
+            9, 10, 11, 12,
+        ];
+        let car_sp = b
+            .add_sprite(SpriteCategory::Car, 4, 3, sp_clut_car, car_px.clone())
+            .unwrap();
+        // Multi-row, multi-run delta diff on car sprite.
+        let car_delta_diff = vec![
+            0, 21, 22, 0, // row 0: run of 2 at x=1
+            0, 0, 0, 0, // row 1: empty
+            31, 0, 32, 33, // row 2: run of 1 at x=0, run of 2 at x=2
+        ];
+        let delta_idx = b
+            .add_sprite_delta(SpriteCategory::Car, car_sp, car_delta_diff)
+            .unwrap();
+        assert_eq!(delta_idx, 0);
+
+        // Two wide sprites to force page wrap (200x150 + 200x150 > 256 height).
+        let big1_px = vec![7u8; 200 * 150];
+        let big2_px = vec![8u8; 200 * 150];
+        let obj_sp = b
+            .add_sprite(
+                SpriteCategory::Object,
+                200,
+                150,
+                sp_clut_obj,
+                big1_px.clone(),
+            )
+            .unwrap();
+        let ped_sp = b
+            .add_sprite(SpriteCategory::Ped, 200, 150, sp_clut_ped, big2_px.clone())
+            .unwrap();
+        // Also an Arrow sprite (earlier category than Car) added after Car to test category ordering.
+        let arrow_px = vec![15, 16, 17, 18];
+        let arrow_sp = b
+            .add_sprite(SpriteCategory::Arrow, 2, 2, sp_clut_obj, arrow_px.clone())
+            .unwrap();
+        assert_eq!(arrow_sp, 0);
+
+        b.add_object(ObjectInfo {
+            width: 32,
+            height: 48,
+            depth: 16,
+            sprite: obj_sp,
+            weight: 120,
+            aux: -3,
+            status: 2,
+            into: vec![10, 20],
+        });
+
+        let mut hls_remaps = [[0i16; 3]; CAR_REMAPS];
+        hls_remaps[0] = [10, -20, 30];
+        hls_remaps[11] = [-180, 50, -50];
+        b.add_car(CarInfo {
+            width: 34,
+            length: 72,
+            vert: 24,
+            sprite: car_sp as i16,
+            weight: 1200,
+            max_speed: 180,
+            min_speed: -30,
+            accel: 45,
+            braking: 60,
+            grip: 90,
+            handling: 80,
+            hls_remaps,
+            remap8: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+            vtype: 4, // Car
+            model: 7,
+            turning: -5,
+            damagable: 1,
+            value: [1000, 2000, 3000, 4000],
+            cx: -2,
+            cy: 3,
+            moment: 0x0001_8000,
+            mass: 0x0002_0000,
+            thrust: 0x0003_4000,
+            tyre_adhesion_x: 111,
+            tyre_adhesion_y: 222,
+            handbrake_friction: 333,
+            footbrake_friction: 444,
+            front_brake_bias: 555,
+            turn_ratio: 12,
+            drive_wheel_offset: -14,
+            steering_wheel_offset: 18,
+            back_end_slide: 666,
+            handbrake_slide: 777,
+            convertible: 1,
+            engine: 2,
+            radio: 3,
+            horn: 4,
+            sound_function: 5,
+            fast_change: 6,
+            doors: vec![
+                CarDoor {
+                    rpy: -10,
+                    rpx: 15,
+                    object: 0,
+                    delta: delta_idx as i16,
+                },
+                CarDoor {
+                    rpy: -10,
+                    rpx: -15,
+                    object: 1,
+                    delta: -1,
+                },
+            ],
+        });
+
+        let built = b.build_style().unwrap();
+        let bytes = built.encode_g24().unwrap();
+        assert_eq!(bytes, b.build().unwrap());
+
+        let parsed = Style::parse(&bytes).unwrap();
+        parsed.validate().unwrap();
+
+        assert_eq!(parsed.kind, StyleKind::G24);
+        assert_eq!(
+            (parsed.side_tiles, parsed.lid_tiles, parsed.aux_tiles),
+            (2, 1, 2)
+        );
+        assert_eq!(parsed.tile(0).unwrap().to_vec(), side0.to_vec());
+        assert_eq!(parsed.tile(1).unwrap().to_vec(), side1.to_vec());
+        assert_eq!(
+            parsed
+                .tile(parsed.tile_linear(TileKind::Lid, 0).unwrap())
+                .unwrap()
+                .to_vec(),
+            lid0.to_vec()
+        );
+        assert_eq!(
+            parsed
+                .tile(parsed.tile_linear(TileKind::Aux, 0).unwrap())
+                .unwrap()
+                .to_vec(),
+            aux0.to_vec()
+        );
+        assert_eq!(
+            parsed
+                .tile(parsed.tile_linear(TileKind::Aux, 1).unwrap())
+                .unwrap()
+                .to_vec(),
+            aux1.to_vec()
+        );
+        assert!(parsed.tile(5).is_none());
+
+        assert_eq!(parsed.animations, built.animations);
+        assert_eq!(parsed.colour, built.colour);
+        let Colour::G24(c) = &parsed.colour else {
+            panic!("expected G24 colour");
+        };
+        assert_eq!(c.cluts.len(), 66);
+        assert_eq!(c.tile_palette(2, 1), Some(clut_ids[65]));
+        assert_eq!(c.sprite_palette(sp_clut_car), Some(clut_ids[65]));
+        assert_eq!(c.remap_palette(remap_idx), Some(clut_ids[30]));
+        assert_eq!(c.font_palette(font_idx), Some(clut_ids[40]));
+
+        assert_eq!(parsed.objects, built.objects);
+        assert_eq!(parsed.cars, built.cars);
+        assert_eq!(parsed.sprites, built.sprites);
+        assert_eq!(parsed.sprite_numbers, built.sprite_numbers);
+
+        // Verify sprite pixels by category lookup.
+        let abs_arrow = parsed
+            .sprite_index(SpriteCategory::Arrow, arrow_sp as usize)
+            .unwrap();
+        let abs_car = parsed.car_sprite(&parsed.cars[0]).unwrap();
+        let abs_obj = parsed.object_sprite(&parsed.objects[0]).unwrap();
+        let abs_ped = parsed
+            .sprite_index(SpriteCategory::Ped, ped_sp as usize)
+            .unwrap();
+        assert_eq!(parsed.sprite(abs_arrow).unwrap().to_vec(), arrow_px);
+        assert_eq!(parsed.sprite(abs_car).unwrap().to_vec(), car_px);
+        assert_eq!(parsed.sprite(abs_obj).unwrap().to_vec(), big1_px);
+        assert_eq!(parsed.sprite(abs_ped).unwrap().to_vec(), big2_px);
+
+        // Verify sprite delta runs and patched pixels.
+        let mut patched = parsed.sprite(abs_car).unwrap().to_vec();
+        parsed.apply_delta(abs_car, 0, &mut patched).unwrap();
+        assert_eq!(
+            patched,
+            vec![
+                1, 21, 22, 4, //
+                5, 6, 7, 8, //
+                31, 10, 32, 33,
+            ]
+        );
+
+        // Re-encoding the parsed Style produces identical bytes.
+        assert_eq!(parsed.encode_g24().unwrap(), bytes);
+    }
+
+    #[test]
+    fn g24_builder_empty_and_validation_errors() {
+        let empty = StyleBuilder::new().build().unwrap();
+        assert_eq!(empty.len(), 64 + 42);
+        let parsed = Style::parse(&empty).unwrap();
+        parsed.validate().unwrap();
+        assert_eq!(parsed.tile_total(), 0);
+        assert!(parsed.sprites.is_empty());
+
+        let gry = Style::parse(&tiny_gry()).unwrap();
+        assert!(gry.encode_g24().is_err());
+
+        let mut b = StyleBuilder::new();
+        assert!(b.add_sprite(SpriteCategory::Car, 0, 4, 0, vec![]).is_err());
+        assert!(
+            b.add_sprite(SpriteCategory::Car, 2, 2, 0, vec![1, 2, 3])
+                .is_err()
+        );
     }
 }

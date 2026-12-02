@@ -53,7 +53,7 @@ pub fn set_touch_stick_sink(sink: impl Fn(bool, f32, f32) + 'static) {
     TOUCH_STICK.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
 }
 
-/// Options from the page's address: `?game=london69&level=2`.
+/// Options from the page's address: `?game=london69&level=2` or `?game=windy&level=1`.
 pub fn config_from_url() -> crate::AppConfig {
     let mut config = crate::AppConfig::default();
     let search = web_sys::window()
@@ -70,10 +70,9 @@ pub fn config_from_url() -> crate::AppConfig {
             Some(("game", v)) => {
                 config.show_menu = false;
                 config.game = match v.to_ascii_lowercase().as_str() {
-                    "london69" | "london" => gfa_assets::Dataset::London69,
-                    "london61" => gfa_assets::Dataset::London61,
-                    _ => gfa_assets::Dataset::Gta,
-                }
+                    "windy" | "windy_city" | "windycity" => gfa_assets::Dataset::WindyCity,
+                    _ => v.parse().unwrap_or(gfa_assets::Dataset::Gta),
+                };
             }
             _ => {}
         }

@@ -100,6 +100,8 @@ pub struct Line {
 pub struct Script {
     /// `start bx by`.
     pub start: Option<(i32, i32)>,
+    /// `# game: <dataset>` (e.g. `windy`).
+    pub game: Option<String>,
     /// `# section: N`.
     pub section: Option<u32>,
     /// `# mission: on`: run the section's mission script (M7).
@@ -303,6 +305,16 @@ impl Script {
                     why: "section must be a number",
                 })?);
             }
+            "game" => {
+                if value.is_empty() {
+                    return Err(ParseError {
+                        line: number,
+                        text: line.to_string(),
+                        why: "game must not be empty",
+                    });
+                }
+                self.game = Some(value.to_string());
+            }
             _ => {}
         }
         Ok(())
@@ -325,11 +337,12 @@ mod tests {
     #[test]
     fn both_formats() {
         let s = Script::parse(
-            "# section: 1\n# expect: layer 2 -> 3\n# a note: not a check\nstart 9 44\n\
+            "# game: windy\n# section: 1\n# expect: layer 2 -> 3\n# a note: not a check\nstart 9 44\n\
              -1 0 0 13\n0 1 0 40\nwait 5\nrun 20 1 0 -1 0\ngoto 62 60 face 128\n\
              goto 1 2\nface 64\nenter\npark 3 10 0 64\ndump\nfilm 0\n",
         )
         .unwrap();
+        assert_eq!(s.game.as_deref(), Some("windy"));
         assert_eq!(s.section, Some(1));
         assert_eq!(s.start, Some((9, 44)));
         assert_eq!(s.expect, ["layer 2 -> 3"]);
@@ -368,7 +381,7 @@ mod tests {
                 args: vec![3, 10, 0, 64]
             }
         );
-        assert_eq!(s.lines[8].number, 13);
+        assert_eq!(s.lines[8].number, 14);
         // 13 + 40 + 5 + 20 + 1*6 + film 0 counts as 1.
         assert_eq!(s.ticks(), 13 + 40 + 5 + 20 + 6 + 1);
     }
@@ -380,5 +393,6 @@ mod tests {
         assert!(Script::parse("park 1 2").is_err());
         assert!(Script::parse("wait -1").is_err());
         assert!(Script::parse("# section: one").is_err());
+        assert!(Script::parse("# game: ").is_err());
     }
 }

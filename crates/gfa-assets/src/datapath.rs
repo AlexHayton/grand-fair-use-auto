@@ -282,6 +282,57 @@ fn find_upwards(start: &Path, name: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+fn has_gtadata_dir(root: &Path) -> bool {
+    std::fs::read_dir(root)
+        .map(|rd| {
+            rd.flatten().any(|e| {
+                e.file_type().is_ok_and(|t| t.is_dir())
+                    && e.file_name()
+                        .to_str()
+                        .is_some_and(|n| n.eq_ignore_ascii_case("GTADATA"))
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// Locate the compiled Windy City campaign folder (`campaigns/windy_city/dist`,
+/// or `windy_city/` beside the executable) if present and containing `GTADATA/`.
+pub fn find_windy_city_dir() -> Option<PathBuf> {
+    let cwd = std::env::current_dir().ok();
+    let manifest = std::env::var_os("CARGO_MANIFEST_DIR")
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))));
+    let exe_dirs = std::env::current_exe()
+        .ok()
+        .map(|exe| program_dirs(&exe))
+        .unwrap_or_default();
+    find_windy_city_dir_from(cwd.as_deref(), manifest.as_deref(), &exe_dirs)
+}
+
+fn find_windy_city_dir_from(
+    cwd: Option<&Path>,
+    manifest: Option<&Path>,
+    exe_dirs: &[PathBuf],
+) -> Option<PathBuf> {
+    for start in [cwd, manifest].into_iter().flatten() {
+        for anc in start.ancestors() {
+            let cand = anc.join("campaigns/windy_city/dist");
+            if cand.is_dir() && has_gtadata_dir(&cand) {
+                return Some(cand);
+            }
+        }
+    }
+    for dir in exe_dirs {
+        for sub in ["windy_city", "campaigns/windy_city/dist"] {
+            let cand = dir.join(sub);
+            if cand.is_dir() && has_gtadata_dir(&cand) {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
 /// The settings folder, if the platform has one.
 pub fn settings_dir() -> Option<PathBuf> {
     let env = |k: &str| {
@@ -413,5 +464,27 @@ mod tests {
         let top = scratch("reject");
         let err = DataPath::resolve_from(Some(&top), None, &top).unwrap_err();
         assert!(matches!(err, DataPathError::NoGtaData { .. }));
+    }
+
+    #[test]
+    fn find_windy_city_dir_locates_dist_or_beside_exe() {
+        let top = scratch("windy-dir");
+        let nested = top.join("crates/gfa-tool");
+        std::fs::create_dir_all(&nested).unwrap();
+        assert_eq!(find_windy_city_dir_from(Some(&nested), None, &[]), None);
+
+        let dist_gtadata = top.join("campaigns/windy_city/dist/GTADATA");
+        std::fs::create_dir_all(&dist_gtadata).unwrap();
+        assert_eq!(
+            find_windy_city_dir_from(Some(&nested), None, &[]),
+            Some(top.join("campaigns/windy_city/dist"))
+        );
+
+        let exe_dir = scratch("windy-exe");
+        std::fs::create_dir_all(exe_dir.join("windy_city/GTADATA")).unwrap();
+        assert_eq!(
+            find_windy_city_dir_from(None, None, std::slice::from_ref(&exe_dir)),
+            Some(exe_dir.join("windy_city"))
+        );
     }
 }

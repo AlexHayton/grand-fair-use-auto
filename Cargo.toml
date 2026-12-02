@@ -50,6 +50,9 @@ console_log = "1"
 console_error_panic_hook = "0.1"
 web-time = "1"
 
+# Campaign sound effects are stored as FLAC; `gfa-tool pack` decodes them.
+claxon = "0.4"
+
 # General
 log = "0.4"
 env_logger = "0.11"

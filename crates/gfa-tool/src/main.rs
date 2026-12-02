@@ -4,6 +4,7 @@
 //! (M2), and script runs against the simulation (M3).
 
 mod export;
+mod pack;
 mod probe;
 mod sheet;
 
@@ -147,9 +148,9 @@ enum Command {
         /// Script file: AmiGTA1 orders (`wait`, `run`, `goto`, …) or walk
         /// legs (`turn forward walk ticks`).
         script: PathBuf,
-        /// Which game: gta, london69 or london61.
-        #[arg(long, default_value = "gta", value_parser = Dataset::from_str)]
-        game: Dataset,
+        /// Which game: gta, london69, london61 or windy (overrides `# game:`).
+        #[arg(long, value_parser = Dataset::from_str)]
+        game: Option<Dataset>,
         /// Mission section to load; overrides the script's `# section:`.
         #[arg(long)]
         section: Option<u32>,
@@ -198,6 +199,11 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Compile a campaign directory (e.g. `campaigns/windy_city`) into `dist/`.
+    Pack {
+        /// Campaign root directory containing `src/`.
+        campaign_dir: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -242,11 +248,16 @@ fn main() -> Result<()> {
     if let Command::ProbeOverlay { preset, out } = &cli.command {
         return probe::probe_overlay(preset, out);
     }
+    if let Command::Pack { campaign_dir } = &cli.command {
+        return pack::pack(campaign_dir);
+    }
     let data = DataPath::resolve(cli.data.as_deref()).context("finding the game data")?;
     let owned = data.open()?;
     let src: &dyn AssetSource = owned.as_ref();
     match cli.command {
-        Command::Archive { .. } | Command::ProbeOverlay { .. } => unreachable!("handled above"),
+        Command::Archive { .. } | Command::ProbeOverlay { .. } | Command::Pack { .. } => {
+            unreachable!("handled above")
+        }
         Command::Info { files } => info(&data, src, files),
         Command::Map {
             path,

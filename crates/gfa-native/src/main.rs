@@ -30,7 +30,7 @@ struct Args {
     /// in. Overrides GFA_DATA and gfa.local.toml.
     #[arg(long)]
     data: Option<PathBuf>,
-    /// Which game: gta, london69 or london61.
+    /// Which game: gta, london69, london61 or windy.
     #[arg(long, value_parser = Dataset::from_str)]
     game: Option<Dataset>,
     /// Mission script section to start in, e.g. 1, 102, 202 (London: 2, 3, 4).
@@ -78,9 +78,71 @@ fn remembered() -> Option<DataPath> {
         .ok()
 }
 
-fn setup(action: gfa_app::SetupAction) -> Result<Option<DataPath>, String> {
-    use gfa_app::SetupAction;
+fn windy_bundle() -> Option<DataPath> {
+    gfa_assets::find_windy_city_dir().and_then(|dir| {
+        DataPath::check(&dir, DataPathOrigin::BesideProgram)
+            .inspect_err(|e| {
+                log::warn!("Windy City data at {} cannot be used: {e}", dir.display());
+            })
+            .ok()
+    })
+}
+
+fn user_saved_data(configured: Option<DataPath>) -> Option<DataPath> {
+    configured.or_else(beside_program).or_else(remembered)
+}
+
+fn build_launcher_info(has_payphone_city: bool, saved: Option<&DataPath>) -> gfa_app::LauncherInfo {
+    let mut info = gfa_app::LauncherInfo {
+        has_payphone_city,
+        ..Default::default()
+    };
+    if let Some(dp) = saved
+        && let Ok(src) = dp.open()
+    {
+        let detected = gfa_assets::Datasets::detect(src.as_ref()).present;
+        if !detected.is_empty() {
+            let non_windy: Vec<Dataset> = detected
+                .iter()
+                .copied()
+                .filter(|d| *d != Dataset::WindyCity)
+                .collect();
+            if !non_windy.is_empty() {
+                info.saved_datasets = non_windy;
+                info.saved_label = Some(
+                    dp.root
+                        .file_name()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| dp.root.display().to_string()),
+                );
+            }
+        }
+    }
+    info
+}
+
+fn setup(action: gfa_app::SetupAction) -> Result<Option<gfa_app::SetupSelection>, String> {
+    use gfa_app::{SetupAction, SetupSelection};
     let path = match action {
+        SetupAction::PlayPayphoneCity => {
+            let data = windy_bundle().ok_or_else(|| {
+                "Payphone City data is not packed yet. Run `cargo run -p gfa-tool -- pack campaigns/windy_city`.".to_string()
+            })?;
+            return Ok(Some(SetupSelection {
+                data,
+                game: Some(Dataset::WindyCity),
+            }));
+        }
+        SetupAction::PlaySaved(ds) => {
+            let configured = DataPath::resolve(None).ok();
+            let data = user_saved_data(configured).ok_or_else(|| {
+                "Could not find the saved game folder or archive anymore.".to_string()
+            })?;
+            return Ok(Some(SetupSelection {
+                data,
+                game: Some(ds),
+            }));
+        }
         SetupAction::Dropped(path) => Some(path),
         SetupAction::ChooseArchive => rfd::FileDialog::new()
             .add_filter("Game archive", &["rar", "zip", "RAR", "ZIP"])
@@ -106,6 +168,7 @@ fn setup(action: gfa_app::SetupAction) -> Result<Option<DataPath>, String> {
             }
             return Ok(None);
         }
+        SetupAction::Quit => return Ok(None),
     };
     let Some(path) = path else { return Ok(None) };
     let data = DataPath::check(&path, DataPathOrigin::Chosen).map_err(|e| e.to_string())?;
@@ -120,7 +183,7 @@ fn setup(action: gfa_app::SetupAction) -> Result<Option<DataPath>, String> {
     if let Err(e) = remember::save(&data.root) {
         log::warn!("Could not remember game data: {e}");
     }
-    Ok(Some(data))
+    Ok(Some(SetupSelection { data, game: None }))
 }
 
 fn main() -> ExitCode {
@@ -153,7 +216,27 @@ fn main() -> ExitCode {
         }
     };
     let unattended = args.screenshot.is_some();
-    let data = configured.or_else(beside_program).or_else(remembered);
+    let explicit_launch =
+        args.data.is_some() || args.game.is_some() || args.level.is_some() || unattended;
+    let saved = user_saved_data(configured);
+    let launcher = build_launcher_info(windy_bundle().is_some(), saved.as_ref());
+    let mut default_game = Dataset::Gta;
+    let data = if !explicit_launch {
+        None
+    } else if args.game == Some(Dataset::WindyCity) && args.data.is_none() {
+        windy_bundle()
+    } else {
+        saved.or_else(|| {
+            if args.game.is_none()
+                && let Some(d) = windy_bundle()
+            {
+                default_game = Dataset::WindyCity;
+                Some(d)
+            } else {
+                None
+            }
+        })
+    };
     if data.is_none() && unattended {
         log::error!(
             "no game chosen: select the game's .rar or .zip, put it beside the program, \
@@ -166,7 +249,8 @@ fn main() -> ExitCode {
         data,
         setup: Some(setup),
         show_menu: args.game.is_none() && args.level.is_none() && !unattended,
-        game: args.game.unwrap_or(Dataset::Gta),
+        launcher,
+        game: args.game.unwrap_or(default_game),
         level: args.level.unwrap_or(1),
         no_hd: args.nohd,
         screenshot: args.screenshot,

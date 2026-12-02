@@ -103,6 +103,22 @@ impl SoundBank {
         }
         at == raw_len as u64
     }
+
+    /// Encodes `(rate, sample_bytes)` pairs into contiguous `(.SDT, .RAW)` buffers.
+    pub fn encode(samples: &[(u32, &[u8])]) -> (Vec<u8>, Vec<u8>) {
+        let total_raw: usize = samples.iter().map(|(_, data)| data.len()).sum();
+        let mut sdt = Vec::with_capacity(samples.len() * RECORD);
+        let mut raw = Vec::with_capacity(total_raw);
+        for &(rate, data) in samples {
+            let offset = u32::try_from(raw.len()).expect("sound bank exceeds u32 offset");
+            let length = u32::try_from(data.len()).expect("sample exceeds u32 length");
+            sdt.extend_from_slice(&offset.to_le_bytes());
+            sdt.extend_from_slice(&length.to_le_bytes());
+            sdt.extend_from_slice(&rate.to_le_bytes());
+            raw.extend_from_slice(data);
+        }
+        (sdt, raw)
+    }
 }
 
 #[cfg(test)]
@@ -129,5 +145,26 @@ mod tests {
         assert!(SoundBank::parse(&sdt[..20], 5).is_err());
         assert_eq!(SampleFormat::for_bank("level000"), SampleFormat::I16);
         assert_eq!(SampleFormat::for_bank("LEVEL001"), SampleFormat::U8);
+    }
+
+    #[test]
+    fn encodes_and_round_trips() {
+        let s0 = [0x80u8, 0x90, 0xA0];
+        let s1 = [0x10u8, 0x20, 0x30, 0x40, 0x50];
+        let s2: [u8; 0] = [];
+        let samples = [(11025, &s0[..]), (22050, &s1[..]), (44100, &s2[..])];
+        let (sdt, raw) = SoundBank::encode(&samples);
+        assert_eq!(sdt.len(), 3 * RECORD);
+        assert_eq!(raw, &[0x80, 0x90, 0xA0, 0x10, 0x20, 0x30, 0x40, 0x50]);
+
+        let bank = SoundBank::parse(&sdt, raw.len()).unwrap();
+        assert!(bank.is_contiguous(raw.len()));
+        assert_eq!(bank.entries.len(), 3);
+        assert_eq!(bank.entries[0].rate, 11025);
+        assert_eq!(bank.entries[1].rate, 22050);
+        assert_eq!(bank.entries[2].rate, 44100);
+        assert_eq!(bank.sample(&raw, 0), Some(&s0[..]));
+        assert_eq!(bank.sample(&raw, 1), Some(&s1[..]));
+        assert_eq!(bank.sample(&raw, 2), Some(&s2[..]));
     }
 }

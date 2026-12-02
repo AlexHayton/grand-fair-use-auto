@@ -32,6 +32,15 @@ pub fn parse_palette(data: &[u8]) -> Result<Palette, FormatError> {
     Ok(std::array::from_fn(|i| chunks[i]))
 }
 
+/// Encodes a 256-entry 8-bit RGB palette into 768 bytes (`F_PAL.RAW`, `*.ACT`).
+pub fn encode_palette(palette: &Palette) -> Vec<u8> {
+    let mut out = Vec::with_capacity(256 * 3);
+    for rgb in palette {
+        out.extend_from_slice(rgb);
+    }
+    out
+}
+
 /// The width and height of a front-end or briefing picture, from its file
 /// stem and pixel count. The pictures that differ between the base game and
 /// London are told apart by size.
@@ -74,6 +83,11 @@ pub fn parse_rat(data: &[u8], stem: &str) -> Result<Image<u8>, FormatError> {
     })
 }
 
+/// Encodes a palette-indexed `.RAT` image.
+pub fn encode_rat(image: &Image<u8>) -> Vec<u8> {
+    image.pixels.clone()
+}
+
 /// A `.RAW`: 24-bit RGB.
 pub fn parse_raw(data: &[u8], stem: &str) -> Result<Image<[u8; 3]>, FormatError> {
     let (rgb, rest) = data.as_chunks::<3>();
@@ -89,6 +103,15 @@ pub fn parse_raw(data: &[u8], stem: &str) -> Result<Image<[u8; 3]>, FormatError>
         height,
         pixels: rgb.to_vec(),
     })
+}
+
+/// Encodes a 24-bit RGB `.RAW` image.
+pub fn encode_raw(image: &Image<[u8; 3]>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(image.pixels.len() * 3);
+    for rgb in &image.pixels {
+        out.extend_from_slice(rgb);
+    }
+    out
 }
 
 fn size_of(stem: &str, pixels: usize) -> Result<(usize, usize), FormatError> {
@@ -121,5 +144,38 @@ mod tests {
         assert_eq!(parse_rat(&[1; 9000], "F_PLAYN").unwrap().pixels.len(), 9000);
         assert_eq!(parse_palette(&[5; 768]).unwrap()[255], [5, 5, 5]);
         assert!(parse_palette(&[5; 767]).is_err());
+    }
+
+    #[test]
+    fn encodes_and_round_trips_palette_rat_and_raw() {
+        let palette: Palette = std::array::from_fn(|i| {
+            let v = i as u8;
+            [v, 255 - v, v.wrapping_mul(3)]
+        });
+        let pal_bytes = encode_palette(&palette);
+        assert_eq!(pal_bytes.len(), 768);
+        assert_eq!(parse_palette(&pal_bytes).unwrap(), palette);
+
+        let rat = Image {
+            width: 180,
+            height: 50,
+            pixels: (0..9000).map(|i| (i % 256) as u8).collect(),
+        };
+        assert_eq!(parse_rat(&encode_rat(&rat), "F_PLAYN").unwrap(), rat);
+
+        let raw = Image {
+            width: 75,
+            height: 90,
+            pixels: (0..6750)
+                .map(|i| {
+                    [
+                        (i % 251) as u8,
+                        ((i * 3) % 256) as u8,
+                        ((i * 7) % 256) as u8,
+                    ]
+                })
+                .collect(),
+        };
+        assert_eq!(parse_raw(&encode_raw(&raw), "F_BMG").unwrap(), raw);
     }
 }

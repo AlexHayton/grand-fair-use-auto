@@ -1,0 +1,55 @@
+# Windy City Mission 3: Bascule Bridge Gauntlet (Windy Pier -> Michigan Ave Stunt Jump).
+#
+# game: windy
+# section: 3
+# mission: on
+# expect: mission: trigger 3 starts line 1010
+# expect: mission: phones 2 to 2 ring
+# expect: mission: phone 2 answered
+# expect: mission: brief 1201 (phone)
+# expect: mission: pager 1202
+# expect: car: the mission's model 31 parked at (192,76)
+# expect: car: the mission's model 18 parked at (152,85)
+# expect: mission: car 4 parked
+# expect: mission: arrow at car 4
+# expect: car: in - model 31 at (192,76)
+# expect: score: mission +500
+# expect: mission: he has car 4
+# expect: mission: pager 1203, 40 seconds
+# expect: mission: arrow at 6
+# expect: car: jump from (153,78) layer 3
+# expect: car: landed at
+# expect: mission: trigger 7 starts line 1040
+# expect: mission: the pager is taken down
+# expect: mission: brief 1204 (phone)
+# expect: mission: message 2500
+# expect: score: mission +60000
+# reject: no free slot
+# reject: car: wall hit
+# reject: car: into the water
+# reject: MPHONE waits
+# reject: PARKED_ON waits
+# reject: STEAL waits
+# reject: SURVIVE waits
+# reject: KILL_SIDE_PROC waits
+# reject: CANCEL_BRIEFING waits
+# reject: MISSION_END waits
+wait 10
+goto 194 75
+wait 10
+goto 192 76
+enter
+wait 46
+# Drive west off Windy Pier onto Lake Shore Drive southbound (x=192 -> x=169)
+run 81 1 0 0 0
+# Turn left (South) onto Lake Shore Drive (x=168..169) toward Lake St / Grant Park
+run 20 1 0 -1 0
+run 35 1 0 0 0
+# Turn right (West) toward Michigan Ave
+run 18 1 0 1 0
+run 33 1 0 0 0
+# Turn right (North) onto Michigan Ave (x=153) and jump the Bascule Bridge!
+run 19 1 0 1 0
+run 110 1 0 0 0
+run 15 0 1 0 0
+wait 20

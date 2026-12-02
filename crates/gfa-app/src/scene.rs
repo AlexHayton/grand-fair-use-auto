@@ -380,15 +380,34 @@ impl Scene {
                 let r = from_sim([p.0 as i32, p.1 as i32, 0]);
                 [r[0], r[1]]
             };
+            let body = xy(c.body);
+            let front = xy(c.front);
+            let back = xy(c.back);
+            let angle = sim_angle(c.angle + 128);
+            if c.layer >= 4 {
+                let street_z = world.map.ground_z(x, y, 3);
+                gfa_render::sprites::push_carriage_shadow(
+                    &mut out,
+                    style,
+                    &self.atlas,
+                    body,
+                    front,
+                    back,
+                    from_sim([0, 0, street_z])[2],
+                    angle,
+                    c.first,
+                    c.last,
+                );
+            }
             gfa_render::sprites::push_carriage(
                 &mut out,
                 style,
                 &self.atlas,
-                xy(c.body),
-                xy(c.front),
-                xy(c.back),
+                body,
+                front,
+                back,
                 from_sim([0, 0, z])[2],
-                sim_angle(c.angle + 128),
+                angle,
                 c.first,
                 c.last,
             );

@@ -60,15 +60,20 @@ impl MenuSfx {
     }
 }
 
-/// Read the front-end title theme Ogg bytes (CD track 3, `Track03.ogg`).
+/// Read the front-end title theme Ogg bytes (CD track 3, `Track03.ogg`; or
+/// `Track02.ogg` for Windy City).
 pub fn load_menu_music(src: &dyn AssetSource, dataset: Dataset) -> Option<Vec<u8>> {
     let dir = dataset.music_dir();
+    let (number, fallback) = match dataset {
+        Dataset::WindyCity => (2, "Track02.ogg"),
+        _ => (3, "Track03.ogg"),
+    };
     let file = src
         .read(&format!("{dir}/CDAUDIO.DAT"))
         .ok()
         .and_then(|b| cue::parse(&b).ok())
-        .and_then(|tracks| tracks.into_iter().find(|t| t.number == 3).map(|t| t.file))
-        .unwrap_or_else(|| "Track03.ogg".to_string());
+        .and_then(|tracks| tracks.into_iter().find(|t| t.number == number))
+        .map_or_else(|| fallback.to_string(), |t| t.file);
     src.read(&format!("{dir}/{file}")).ok()
 }
 
@@ -99,6 +104,25 @@ mod tests {
         assert_eq!(
             load_menu_music(&fallback, Dataset::Gta).as_deref(),
             Some(b"fallback".as_slice())
+        );
+    }
+
+    #[test]
+    fn windy_city_title_theme_is_track02() {
+        let dir = Dataset::WindyCity.music_dir();
+        let mut src = MemSource::new();
+        src.insert(
+            &format!("{dir}/CDAUDIO.DAT"),
+            b"FILE \"Track02.ogg\" MP3\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n\
+              FILE \"Track02.ogg\" MP3\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n\
+              FILE \"Track03.ogg\" MP3\n  TRACK 03 AUDIO\n    INDEX 01 00:00:00\n"
+                .to_vec(),
+        );
+        src.insert(&format!("{dir}/Track02.ogg"), b"title".to_vec());
+        src.insert(&format!("{dir}/Track03.ogg"), b"blues".to_vec());
+        assert_eq!(
+            load_menu_music(&src, Dataset::WindyCity).as_deref(),
+            Some(b"title".as_slice())
         );
     }
 }
