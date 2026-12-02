@@ -362,6 +362,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::BankAlarmOn,
     Op::BankAlarmOff,
     Op::FreezeTimed,
+    Op::Goto,
     Op::Steal,
     Op::Mphone,
     Op::Reset,

@@ -126,6 +126,9 @@ them.
   - crates: `POWERUP_ON`, `POWERUP_OFF`, `IS_POWERUP_DONE`;
   - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `SPEECH_BRIEF`,
     `ARROW_OFF`. Their texts go to the HUD's brief box;
+  - `GOTO` waits for the player to enter the target’s X/Y block, on foot or
+    in a car. Arrival pays p5 and takes p2, even on the final frame. A
+    positive p4 sets the timeout in frames and expiry takes p3 without pay.
   - `GENERAL_ONSCREEN` tests the current target position against the camera
     rectangle on each visit, using declaration coordinates for unspawned targets;
   - `ARROW` marks a fixed position, including the declared position of an
@@ -183,7 +186,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 53 of them, 15500 of the 20130 lines (76.9%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 54 of them, 15533 of the 20130 lines (77.1%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 25 of them, 3515 of the 4568 lines (76.9%).
 
@@ -253,7 +256,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  75 | `PED_OUT_OF_CAR`           |    40 |   0 |   3 |     6 |    11 |    10 |    10 |         |
 |  49 | `RETURN_CONTROL`           |    37 |   0 |   5 |     6 |     8 |     9 |     9 |         |
 |  24 | `SETBOMB`                  |    35 |   7 |   6 |     1 |     1 |    10 |    10 |         |
-|  21 | `GOTO`                     |    33 |   0 |   0 |    13 |     6 |    12 |     2 |         |
+|  21 | `GOTO`                     |    33 |   0 |   0 |    13 |     6 |    12 |     2 | yes     |
 | 139 | `KF_BRIEF_GENERAL`         |    32 |   0 |   0 |     0 |     0 |    15 |    17 |         |
 | 140 | `KF_CANCEL_GENERAL`        |    32 |   0 |   0 |     0 |     0 |    15 |    17 |         |
 | 100 | `POWERUP_OFF`              |    32 |   0 |   0 |     0 |     0 |    15 |    17 | yes     |

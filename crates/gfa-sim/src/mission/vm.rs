@@ -1421,7 +1421,7 @@ impl Vm {
         self.success(slot)
     }
 
-    /// The timeout `IS_POWERUP_DONE` and `STEAL` share. Arriving, the
+    /// The timeout shared by `GOTO`, `IS_POWERUP_DONE` and `STEAL`. Arriving, the
     /// state becomes p4 + 5, or 0 when p4 is not above 0.
     fn arm_timeout(&mut self, slot: usize, p4: i32) {
         if self.procs[slot].state == 1 {
@@ -1901,6 +1901,22 @@ impl Vm {
                     self.paid(slot, w)
                 } else {
                     self.failure(slot)
+                }
+            }
+            // AmiGTA1's GOTO checks the target's current X/Y block. Reaching
+            // it on the last frame still succeeds.
+            Op::Goto => {
+                self.arm_timeout(slot, p4);
+                let (x, y, _) = w.player_pos(); // 16.16, 32 world pixels per block
+                if self
+                    .target_pixels(p1, w)
+                    .is_some_and(|[tx, ty, _]| (x >> 21, y >> 21) == (tx >> 6, ty >> 6))
+                {
+                    self.paid(slot, w)
+                } else if self.timeout_over(slot) {
+                    self.failure(slot)
+                } else {
+                    Step::Stay
                 }
             }
             // 0x7bea0. Arriving, the state becomes p4 + 5 (0 when p4 is not
@@ -3545,6 +3561,57 @@ mod tests {
         frames(&mut v, &mut w, 1);
         assert_eq!(v.triggers[0].state, TriggerState::Started);
         assert!(jobs(&v).iter().any(|j| j.1 == 100));
+    }
+
+    #[test]
+    fn goto_waits_outside_either_edge_and_pays_once_on_arrival() {
+        let mut v = vm("3 (191,255,320) FUTUREPED 0 0\n-1\n\
+            1 GOTO 3 8 -1 0 40\n8 DONOWT 0 -1 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        for pos in [(127, 192), (128, 191)] {
+            w.at = Some(pos);
+            frames(&mut v, &mut w, 50);
+            assert_eq!(on(&v), (1, "GOTO"));
+            assert!(w.paid.is_empty());
+        }
+        w.at = Some((128, 192));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (8, "DONOWT"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.paid, [40]);
+    }
+
+    #[test]
+    fn goto_rechecks_a_moving_target_on_the_expiry_frame_while_driving() {
+        let mut v = vm("3 (100,100,4) FUTURECAR 18 0\n-1\n\
+            1 PARKED_ON 3 0 0 0 0\n2 GOTO 3 8 -1 2 60\n8 DONOWT 0 -1 0 0 0\n-1\n");
+        let mut w = Fake {
+            block: Some((10, 10)),
+            car: Some(7),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (2, "GOTO"));
+        let mut missed = v.clone();
+        frames(&mut missed, &mut w, 1);
+        assert!(missed.running().is_empty());
+        assert!(w.paid.is_empty());
+        w.made[0].at = (672 << 16, 672 << 16);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (8, "DONOWT"));
+        assert_eq!(w.paid, [60]);
+    }
+
+    #[test]
+    fn goto_section_102_takes_the_timeout_branch_on_frame_1500() {
+        let mut v = vm("200 (195,137,4) CORRECT_CAR_TRIG 3170 0 190\n-1\n\
+            3165 GOTO 200 -1 3220 1500 0\n3220 DONOWT 0 -1 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1499);
+        assert_eq!(on(&v), (3165, "GOTO"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (3220, "DONOWT"));
+        assert!(w.paid.is_empty());
     }
 
     #[test]
