@@ -61,7 +61,8 @@ pub mod snd {
         }
     }
 
-    /// Radio snippet sample played when opening another car's door.
+    /// Radio snippet sample played when opening another car's door or when a
+    /// convertible passes by.
     pub const fn for_car_radio(radio: u8) -> Option<u8> {
         match radio {
             0 => Some(RADIO_BASE),

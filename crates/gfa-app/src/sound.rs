@@ -306,6 +306,12 @@ pub fn tick(
         None => audio.set_wreck_fire(None, 0.0, 0.0),
     }
 
+    // 4b. Nearest passing convertible with a blaring radio ("street noise").
+    match nearest_car_radio(world, lx, ly, |id| audio.level_sample_audible(id)) {
+        Some((sample, gain, pan)) => audio.set_car_radio(Some(sample), gain, pan),
+        None => audio.set_car_radio(None, 0.0, 0.0),
+    }
+
     // Bank bells carry 32 blocks. Positions in the mission VM use 64 pixels
     // per block, while the listener uses 32 pixels per block in 16.16.
     let listener = [lx >> 15, ly >> 15];
@@ -458,6 +464,39 @@ fn drive_ai_horn(audio: &mut Audio, world: &World, lx: i32, ly: i32) {
     }
 }
 
+/// Pick the loudest audible passing convertible radio within 16 blocks:
+/// `(sample, gain, pan)`.
+fn nearest_car_radio(
+    world: &World,
+    lx: i32,
+    ly: i32,
+    audible: impl Fn(u8) -> bool,
+) -> Option<(u8, f32, f32)> {
+    let mut best: Option<(u8, f32, f32)> = None;
+    for c in world.traffic.live() {
+        if c.wrecked || (c.abandoned && !c.driver) {
+            continue;
+        }
+        let Some(ci) = world.cars.get(c.model) else {
+            continue;
+        };
+        if ci.convertible & 1 == 0 {
+            continue;
+        }
+        let Some(sample) = snd::for_car_radio(ci.radio).filter(|&id| audible(id)) else {
+            continue;
+        };
+        let cov = covered(&world.map, c.x as i32, c.y as i32, c.layer);
+        if let Some((gain, pan)) = positional(c.x as i32, c.y as i32, lx, ly, cov) {
+            let scaled = gain * 0.8;
+            if best.is_none_or(|b| scaled > b.1) {
+                best = Some((sample, scaled, pan));
+            }
+        }
+    }
+    best
+}
+
 /// Signed speed in original units (half a sim pixel per physics step), positive
 /// when moving along the nose and negative in reverse.
 fn signed_speed(vx: i64, vy: i64, angle: i32) -> i32 {
@@ -496,4 +535,154 @@ fn covered(map: &SimMap, x: i32, y: i32, layer: i32) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gfa_formats::cmp::{Block, Cmp, CmpBuilder};
+    use gfa_formats::style::{CarDoor, CarInfo};
+
+    fn test_car(convertible: u8, radio: u8) -> CarInfo {
+        CarInfo {
+            width: 30,
+            length: 62,
+            vert: 10,
+            sprite: 0,
+            weight: 0,
+            max_speed: 30,
+            min_speed: -10,
+            accel: 0,
+            braking: 0,
+            grip: 0,
+            handling: 0,
+            hls_remaps: [[0; 3]; 12],
+            remap8: [0; 12],
+            vtype: 4,
+            model: 0,
+            turning: 0,
+            damagable: 1,
+            value: [0; 4],
+            cx: 0,
+            cy: -5,
+            moment: 1360,
+            mass: 10 << 16,
+            thrust: 15 << 16,
+            tyre_adhesion_x: 9175,
+            tyre_adhesion_y: 60000,
+            handbrake_friction: 30000,
+            footbrake_friction: 0,
+            front_brake_bias: 0,
+            turn_ratio: 12,
+            drive_wheel_offset: -25,
+            steering_wheel_offset: 25,
+            back_end_slide: 0,
+            handbrake_slide: 0,
+            convertible,
+            engine: 0,
+            radio,
+            horn: 0,
+            sound_function: 0,
+            fast_change: 0,
+            doors: vec![CarDoor {
+                rpy: 0,
+                rpx: 0,
+                object: 0,
+                delta: 0,
+            }],
+        }
+    }
+
+    fn flat_world(cars: Vec<CarInfo>) -> World {
+        use gfa_sim::map::WallTiles;
+        use gfa_sim::view::SimView;
+        use gfa_sim::world::Start;
+
+        let mut b = CmpBuilder::new(1);
+        let floor = Block {
+            faces: [0, 0, 0, 0, 1],
+            ..Block::default()
+        };
+        let road = Block {
+            type_map: 0x0081,
+            ..Block::default()
+        };
+        for x in 0..40u8 {
+            for y in 0..40u8 {
+                b.set(x, y, 1, floor).set(x, y, 2, road);
+            }
+        }
+        let cmp = Cmp::parse(&b.build()).unwrap();
+        let map = SimMap::new(cmp, WallTiles::gta(1));
+        World::new(
+            map,
+            cars,
+            SimView::GAME,
+            Start {
+                bx: 20,
+                by: 20,
+                angle: None,
+            },
+        )
+    }
+
+    #[test]
+    fn passing_convertible_radio_picks_loudest_audible_driven_car() {
+        let cars = vec![
+            test_car(0, 0), // 0: closed-roof
+            test_car(1, 0), // 1: convertible, radio 0 -> 0x7e
+            test_car(1, 3), // 2: convertible, radio 3 -> 0x80
+            test_car(1, 2), // 3: convertible, radio 2 -> None
+        ];
+        let mut w = flat_world(cars);
+        let [lx, ly, _] = w.player_pos();
+
+        // Closed-roof car right next to the player is silent.
+        let s_closed = w
+            .traffic
+            .abandon(&w.cars, 0, i64::from(lx) + (16 << 16), i64::from(ly), 0, 2, -1, 0)
+            .unwrap();
+        w.traffic.wake(s_closed);
+        assert_eq!(nearest_car_radio(&w, lx, ly, |_| true), None);
+
+        // Abandoned (parked, no driver) convertible is silent.
+        let s_parked = w
+            .traffic
+            .abandon(&w.cars, 1, i64::from(lx) + (32 << 16), i64::from(ly), 0, 2, -1, 0)
+            .unwrap();
+        assert_eq!(nearest_car_radio(&w, lx, ly, |_| true), None);
+
+        // Once driven, it plays 0x7e panned right.
+        w.traffic.wake(s_parked);
+        let (sample, gain, pan) = nearest_car_radio(&w, lx, ly, |_| true).unwrap();
+        assert_eq!(sample, snd::RADIO_BASE);
+        assert!(gain > 0.7 && gain < 0.8, "unexpected gain {gain}");
+        assert!(pan > 0.0);
+
+        // Closer convertible with radio 2 (no snippet) does not override it.
+        let s_none = w
+            .traffic
+            .abandon(&w.cars, 3, i64::from(lx) - (16 << 16), i64::from(ly), 0, 2, -1, 0)
+            .unwrap();
+        w.traffic.wake(s_none);
+        assert_eq!(
+            nearest_car_radio(&w, lx, ly, |_| true).unwrap().0,
+            snd::RADIO_BASE
+        );
+
+        // Closer convertible with radio 3 (0x80) wins when audible, but is skipped
+        // when 0x80 is a silent placeholder in the city's bank.
+        let s_close = w
+            .traffic
+            .abandon(&w.cars, 2, i64::from(lx) - (20 << 16), i64::from(ly), 0, 2, -1, 0)
+            .unwrap();
+        w.traffic.wake(s_close);
+        let (s_all, _, pan_all) = nearest_car_radio(&w, lx, ly, |_| true).unwrap();
+        assert_eq!(s_all, snd::RADIO_BASE + 2);
+        assert!(pan_all < 0.0);
+        let (s_filtered, _, pan_filtered) =
+            nearest_car_radio(&w, lx, ly, |id| id != snd::RADIO_BASE + 2).unwrap();
+        assert_eq!(s_filtered, snd::RADIO_BASE);
+        assert!(pan_filtered > 0.0);
+    }
 }
