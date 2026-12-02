@@ -25,6 +25,8 @@ pub mod snd {
     pub const PUNCH: u8 = 0x10;
     pub const DEATH: u8 = 0x11;
     pub const SPLASH: u8 = 0x12;
+    pub const FOOTSTEP_WALK: u8 = 0x13;
+    pub const FOOTSTEP_RUN: u8 = 0x14;
     pub const SCREAM_HIGH: u8 = 0x17;
     pub const IGNITE: u8 = 0x18;
     pub const BURN_DEATH: u8 = 0x19;

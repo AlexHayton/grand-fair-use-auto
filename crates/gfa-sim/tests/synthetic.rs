@@ -3119,3 +3119,77 @@ fn vehicles_crash_through_barricades() {
     );
     assert_eq!(w.barricades.stat_crashed, 2);
 }
+
+#[test]
+fn player_footsteps_emit_walk_and_run_sfx() {
+    use gfa_sim::audio::{AudioEvent, snd};
+    use gfa_sim::input::TwinStick;
+
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 10..25, 10..25);
+    let mut w = world(&b, south(15, 12));
+    w.drain_audio();
+
+    // Standing still emits no footsteps.
+    run(&mut w, Buttons::NONE, 20);
+    assert!(w.drain_audio().is_empty());
+
+    // Walking one full 8-frame cycle (8 * 7 = 56 ticks): FOOTSTEP_WALK on
+    // frames 1 (tick 7) and 6 (tick 42).
+    let mut walk_ticks = Vec::new();
+    for tick in 1..=56 {
+        w.step(press(Buttons::UP.with(Buttons::WALK, true)));
+        for ev in w.drain_audio() {
+            if let AudioEvent::Sfx { id, .. } = ev {
+                walk_ticks.push((tick, id));
+            }
+        }
+    }
+    assert_eq!(
+        walk_ticks,
+        vec![(7, snd::FOOTSTEP_WALK), (42, snd::FOOTSTEP_WALK)]
+    );
+
+    // Stopping resets the cycle; running one full 8-frame cycle (8 * 4 = 32
+    // ticks): FOOTSTEP_RUN on frames 1 (tick 4) and 5 (tick 20).
+    w.step(press(Buttons::NONE));
+    w.drain_audio();
+    let mut run_ticks = Vec::new();
+    for tick in 1..=32 {
+        w.step(press(Buttons::UP));
+        for ev in w.drain_audio() {
+            if let AudioEvent::Sfx { id, .. } = ev {
+                run_ticks.push((tick, id));
+            }
+        }
+    }
+    assert_eq!(
+        run_ticks,
+        vec![(4, snd::FOOTSTEP_RUN), (20, snd::FOOTSTEP_RUN)]
+    );
+
+    // Twin-stick walking (low stick magnitude) also emits FOOTSTEP_WALK.
+    w.step(press(Buttons::NONE));
+    w.drain_audio();
+    let mut ts_walk = Vec::new();
+    let slow_south = TickInput {
+        buttons: Buttons::NONE,
+        twin_stick: Some(TwinStick {
+            move_x: 0,
+            move_y: 40,
+            aim_angle: None,
+        }),
+    };
+    for tick in 1..=56 {
+        w.step(slow_south);
+        for ev in w.drain_audio() {
+            if let AudioEvent::Sfx { id, .. } = ev {
+                ts_walk.push((tick, id));
+            }
+        }
+    }
+    assert_eq!(
+        ts_walk,
+        vec![(7, snd::FOOTSTEP_WALK), (42, snd::FOOTSTEP_WALK)]
+    );
+}
