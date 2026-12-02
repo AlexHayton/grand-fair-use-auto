@@ -882,6 +882,395 @@ def _add_pixel_outline(img: Image, outline: Color = (14, 16, 20, 255)) -> Image:
     return out
 
 
+def _generate_explosion_frames(save) -> None:
+    """Synthesize 12 64x64 volumetric action-movie explosion frames (00..=11)."""
+    rng = random.Random(199308)
+
+    # 2D smooth value noise grid + fBM for organic fireball folds & smoke curls.
+    grid_n = 32
+    noise_grid = [[rng.random() for _ in range(grid_n)] for _ in range(grid_n)]
+
+    def vnoise(x: float, y: float) -> float:
+        xi = int(math.floor(x)) % grid_n
+        yi = int(math.floor(y)) % grid_n
+        xf = x - math.floor(x)
+        yf = y - math.floor(y)
+        u = xf * xf * (3.0 - 2.0 * xf)
+        v = yf * yf * (3.0 - 2.0 * yf)
+        x1 = (xi + 1) % grid_n
+        y1 = (yi + 1) % grid_n
+        a = noise_grid[yi][xi]
+        b = noise_grid[yi][x1]
+        c = noise_grid[y1][xi]
+        d = noise_grid[y1][x1]
+        return (a * (1.0 - u) + b * u) * (1.0 - v) + (c * (1.0 - u) + d * u) * v
+
+    def fbm(x: float, y: float) -> float:
+        return (
+            0.55 * vnoise(x, y)
+            + 0.30 * vnoise(x * 2.07 + 7.3, y * 2.07 + 11.1)
+            + 0.15 * vnoise(x * 4.19 + 19.7, y * 4.19 + 3.9)
+        )
+
+    # 4x4 Bayer matrix normalized 0..1 for crisp 1-bit alpha dissipation.
+    bayer4 = (
+        (0.0 / 16.0, 8.0 / 16.0, 2.0 / 16.0, 10.0 / 16.0),
+        (12.0 / 16.0, 4.0 / 16.0, 14.0 / 16.0, 6.0 / 16.0),
+        (3.0 / 16.0, 11.0 / 16.0, 1.0 / 16.0, 9.0 / 16.0),
+        (15.0 / 16.0, 7.0 / 16.0, 13.0 / 16.0, 5.0 / 16.0),
+    )
+
+    # Billowing fireball / smoke lobes evolving continuously over t = 0..1.
+    # Mix large main plumes with medium asymmetric sub-puffs for dramatic variation.
+    lobes: list[tuple[float, float, float, float, float, float, float]] = []
+    lobes.append((0.0, 0.0, 4.5, 14.0, 0.0, 0.22, 1.0))
+    for i in range(22):
+        ang = (2.0 * math.pi * i) / 22.0 + rng.uniform(-0.26, 0.26)
+        big = (i % 3 == 0)
+        reach = rng.uniform(13.5, 22.5) if big else rng.uniform(6.5, 16.0)
+        r_start = rng.uniform(3.0, 6.2)
+        r_peak = rng.uniform(10.5, 14.8) if big else rng.uniform(5.2, 9.6)
+        spin = rng.uniform(-0.42, 0.42)
+        heat_bias = rng.uniform(-0.22, 0.16)
+        phase = rng.uniform(0.0, 6.28)
+        lobes.append((ang, reach, r_start, r_peak, spin, heat_bias, phase))
+
+    # Flying hot debris & spark streaks shooting outward in frames 0..8.
+    sparks: list[tuple[float, float, float, float, float]] = []
+    for i in range(26):
+        ang = rng.uniform(0.0, 2.0 * math.pi)
+        v0 = rng.uniform(26.0, 48.0) if i < 10 else rng.uniform(18.0, 36.0)
+        t_start = rng.uniform(0.0, 0.16)
+        t_life = rng.uniform(0.32, 0.68)
+        size = rng.uniform(1.3, 2.2) if i < 8 else rng.uniform(0.8, 1.5)
+        sparks.append((ang, v0, t_start, t_life, size))
+
+    # Blackbody fire & volumetric smoke color palettes (opaque, crisp 16-color quantization friendly).
+    fire_ramp: list[tuple[float, tuple[int, int, int]]] = [
+        (0.00, (34, 30, 32)),    # deep charcoal soot
+        (0.16, (66, 28, 20)),    # charred ember umber
+        (0.32, (138, 24, 12)),   # deep crimson
+        (0.48, (224, 58, 16)),   # fiery red-orange
+        (0.64, (255, 138, 24)),  # bright orange plasma
+        (0.80, (255, 224, 86)),  # hot yellow flare
+        (0.93, (255, 250, 214)), # incandescent white-gold
+        (1.00, (255, 254, 244)), # blinding flash white
+    ]
+
+    smoke_ramp: list[tuple[float, tuple[int, int, int]]] = [
+        (0.00, (28, 26, 28)),    # deep oily soot
+        (0.35, (52, 48, 46)),    # dark charcoal smoke
+        (0.68, (86, 80, 76)),    # warm grey roll
+        (1.00, (124, 116, 108)), # inner-lit smoke highlight
+    ]
+
+    def sample_ramp(ramp: list[tuple[float, tuple[int, int, int]]], val: float) -> tuple[int, int, int]:
+        v = max(0.0, min(1.0, val))
+        for idx in range(len(ramp) - 1):
+            t0, c0 = ramp[idx]
+            t1, c1 = ramp[idx + 1]
+            if v <= t1:
+                f = (v - t0) / max(1e-6, t1 - t0)
+                return (
+                    int(round(c0[0] + (c1[0] - c0[0]) * f)),
+                    int(round(c0[1] + (c1[1] - c0[1]) * f)),
+                    int(round(c0[2] + (c1[2] - c0[2]) * f)),
+                )
+        return ramp[-1][1]
+
+    for ef in range(12):
+        ex = Image(64, 64)
+        t = ef / 11.0
+        # Rapid aerodynamic expansion with deceleration.
+        exp_curve = 1.0 - math.exp(-4.6 * t)
+        # Central fireball cools steadily into billowing smoke.
+        global_heat = max(0.0, 1.15 - t * 1.32)
+        smoke_fade = 1.0 if t < 0.50 else max(0.0, 1.0 - (t - 0.50) / 0.54)
+
+        # Active lobe centers & radii for this frame.
+        frame_lobes: list[tuple[float, float, float, float]] = []
+        for ang, reach, r_start, r_peak, spin, heat_bias, phase in lobes:
+            dist = reach * exp_curve
+            a = ang + spin * t
+            lx = 32.0 + math.cos(a) * dist
+            ly = 32.0 + math.sin(a) * dist
+            # Lobe puffs up quickly, swells into smoke, then thins at the end.
+            rad = r_start + (r_peak - r_start) * math.sin(min(1.0, t * 1.18) * math.pi * 0.68)
+            if t > 0.72:
+                rad *= 1.0 + (t - 0.72) * 0.45
+            frame_lobes.append((lx, ly, rad, heat_bias + 0.08 * math.sin(phase + t * 4.0)))
+
+        # Faint, broken pressure shockwave ring (frames 0..2).
+        shock_r = 10.5 + 19.0 * (t / 0.22) if ef <= 2 else -1.0
+        shock_w = 1.15 - 0.15 * ef
+
+        for y in range(64):
+            for x in range(64):
+                dx_c = x + 0.5 - 32.0
+                dy_c = y + 0.5 - 32.0
+                dist_c = math.hypot(dx_c, dy_c)
+                if dist_c > 31.5:
+                    continue
+
+                ang_c = math.atan2(dy_c, dx_c)
+                # Advected domain turbulence for crinkled cauliflower flame/smoke edges.
+                turb = fbm((x + 0.5) * 0.13 - math.cos(ang_c) * t * 2.4, (y + 0.5) * 0.13 - math.sin(ang_c) * t * 2.4)
+                turb_fine = fbm((x + 0.5) * 0.28 + 5.1, (y + 0.5) * 0.28 + 9.4)
+                ridge = 1.0 - abs(turb * 2.0 - 1.0)  # Dark rolling smoke fissures between fire plumes
+
+                best_field = 0.0
+                best_heat = 0.0
+                best_rim_light = 0.0
+
+                for lx, ly, rad, h_bias in frame_lobes:
+                    ddx = (x + 0.5) - lx
+                    ddy = (y + 0.5) - ly
+                    d = math.hypot(ddx, ddy)
+                    eff_r = rad * (0.72 + 0.54 * turb)
+                    if d < eff_r:
+                        u = 1.0 - d / eff_r
+                        inner_dot = 0.0
+                        if lx != 32.0 or ly != 32.0:
+                            to_cx = (32.0 - lx) / max(1e-4, math.hypot(32.0 - lx, 32.0 - ly))
+                            to_cy = (32.0 - ly) / max(1e-4, math.hypot(32.0 - lx, 32.0 - ly))
+                            inner_dot = max(0.0, (ddx * to_cx + ddy * to_cy) / max(1.0, d))
+                        # Dark soot veins wrap outer folds while inner pockets glow incandescent.
+                        vein_cool = -0.24 * (1.0 - ridge) * min(1.0, t * 2.2)
+                        local_h = (
+                            global_heat * (0.50 + 0.62 * u)
+                            + h_bias
+                            + 0.20 * inner_dot
+                            + vein_cool
+                            + (turb_fine - 0.5) * 0.26
+                        )
+                        if u > best_field:
+                            best_field = u
+                            best_heat = local_h
+                            best_rim_light = 0.46 * u + 0.36 * inner_dot + 0.24 * turb_fine
+
+                # Blinding star flash spikes on frames 0..2.
+                flash_boost = 0.0
+                if ef <= 2:
+                    rays = 0.5 + 0.5 * math.cos(ang_c * 7.0 + turb * 3.8)
+                    flash_r = (15.5 - ef * 3.2) * (0.58 + 0.62 * rays)
+                    if dist_c < flash_r:
+                        fu = 1.0 - dist_c / flash_r
+                        flash_boost = fu * (1.0 - ef * 0.26)
+                        best_field = max(best_field, fu * 0.96)
+                        best_heat = max(best_heat, 0.74 + 0.34 * fu)
+
+                # Smoke dissipates organically (asymmetric center clearing in frames 8..11).
+                if t > 0.68:
+                    hollow_r = 14.5 * ((t - 0.68) / 0.32) * (0.48 + 1.05 * turb)
+                    if dist_c < hollow_r:
+                        best_field *= max(0.0, (dist_c / max(1.0, hollow_r)) ** 1.6 - 0.18)
+
+                # Density threshold + 4x4 Bayer dithering during late smoke breakup.
+                density = best_field * (0.45 + 0.55 * smoke_fade)
+                threshold = 0.14 + (0.28 * (1.0 - smoke_fade))
+                bayer = bayer4[y & 3][x & 3]
+
+                visible = False
+                if density > threshold + 0.16:
+                    visible = True
+                elif density > threshold - 0.08:
+                    prob = (density - (threshold - 0.08)) / 0.24
+                    visible = prob > bayer
+
+                if visible:
+                    fire_amt = max(0.0, min(1.0, (best_heat - 0.16) / 0.34))
+                    fire_rgb = sample_ramp(fire_ramp, best_heat + flash_boost * 0.35)
+                    smoke_rgb = sample_ramp(smoke_ramp, best_rim_light)
+                    col = (
+                        int(round(smoke_rgb[0] * (1.0 - fire_amt) + fire_rgb[0] * fire_amt)),
+                        int(round(smoke_rgb[1] * (1.0 - fire_amt) + fire_rgb[1] * fire_amt)),
+                        int(round(smoke_rgb[2] * (1.0 - fire_amt) + fire_rgb[2] * fire_amt)),
+                        255,
+                    )
+                    ex.put(x, y, col)
+                elif shock_r > 0.0:
+                    # Faint, broken hot-dust / pressure wave ring on frames 0..2.
+                    ring_d = abs(dist_c - shock_r)
+                    if ring_d <= shock_w * (0.45 + 0.65 * turb_fine) and turb > 0.44:
+                        wave_col = lerp_color((255, 240, 184, 255), (146, 134, 122, 255), min(1.0, ef * 0.42))
+                        ex.put(x, y, (wave_col[0], wave_col[1], wave_col[2], 255))
+
+        # Overlay flying hot debris & sparks with radial trails (frames 0..8).
+        if ef <= 8:
+            for ang, v0, t_start, t_life, size in sparks:
+                if t < t_start or t > t_start + t_life:
+                    continue
+                lt = (t - t_start) / t_life
+                dist = 6.0 + v0 * (1.0 - math.exp(-3.2 * lt)) * 0.72
+                if dist > 30.0:
+                    continue
+                sx = 32.0 + math.cos(ang) * dist
+                sy = 32.0 + math.sin(ang) * dist
+                spark_heat = max(0.32, 0.96 - lt * 0.65)
+                sc = sample_ramp(fire_ramp, spark_heat)
+                trail_len = int(round(2.5 * (1.0 - lt * 0.5) * size))
+                for step in range(trail_len + 1):
+                    px = int(round(sx - math.cos(ang) * step))
+                    py = int(round(sy - math.sin(ang) * step))
+                    if 0 <= px < 64 and 0 <= py < 64:
+                        tc = sample_ramp(fire_ramp, max(0.28, spark_heat - step * 0.14))
+                        ex.put(px, py, (tc[0], tc[1], tc[2], 255))
+                if size > 1.35:
+                    px = int(round(sx))
+                    py = int(round(sy))
+                    for ox, oy in ((1, 0), (0, 1)):
+                        if 0 <= px + ox < 64 and 0 <= py + oy < 64:
+                            ex.put(px + ox, py + oy, (sc[0], sc[1], sc[2], 255))
+
+        save(f"explosion_{ef:02d}.png", ex)
+
+
+def _generate_hud_weapons(save) -> None:
+    """Generate clean, transparent-background HUD weapon icons (64x36, no text)."""
+    gun_dk = (48, 54, 62, 255)
+    gun_md = (84, 92, 104, 255)
+    gun_lt = (134, 144, 158, 255)
+    gun_hi = (196, 208, 220, 255)
+    poly_dk = (32, 36, 42, 255)
+    poly_md = (50, 56, 64, 255)
+    wood_dk = (112, 62, 30, 255)
+    wood_md = (158, 92, 44, 255)
+    wood_hi = (202, 128, 68, 255)
+    olive_dk = (66, 86, 48, 255)
+    olive_md = (98, 124, 70, 255)
+    olive_hi = (138, 168, 98, 255)
+    brass_dk = (164, 114, 30, 255)
+    brass_hi = (232, 184, 68, 255)
+    tank_dk = (142, 28, 22, 255)
+    tank_md = (204, 52, 38, 255)
+    tank_hi = (240, 106, 78, 255)
+
+    # 0: Beretta 92FS Pistol
+    p = Image(64, 36)
+    p.fill_rect(45, 9, 5, 3, gun_lt)
+    p.fill_rect(45, 9, 5, 1, gun_hi)
+    p.fill_rect(14, 8, 32, 6, gun_md)
+    p.fill_rect(14, 8, 32, 1, gun_hi)
+    p.fill_rect(14, 9, 32, 2, gun_lt)
+    p.fill_rect(14, 12, 32, 2, gun_dk)
+    p.fill_rect(31, 8, 8, 3, gun_hi)
+    p.fill_rect(31, 10, 8, 1, gun_lt)
+    p.fill_rect(15, 6, 3, 2, gun_dk)
+    p.fill_rect(43, 6, 2, 2, gun_dk)
+    p.fill_rect(12, 9, 2, 3, gun_lt)
+    for sx in (16, 18, 20, 22):
+        p.draw_line(sx, 9, sx - 1, 12, gun_dk)
+    p.fill_rect(15, 14, 29, 2, poly_md)
+    p.fill_rect(26, 15, 16, 1, poly_dk)
+    p.fill_poly([(15, 15), (24, 15), (20, 29), (12, 29)], poly_md)
+    p.fill_poly([(16, 16), (22, 16), (19, 27), (14, 27)], wood_md)
+    p.fill_poly([(16, 17), (18, 17), (15, 26), (14, 26)], wood_dk)
+    p.put(18, 21, gun_lt)
+    p.fill_rect(11, 29, 10, 2, poly_dk)
+    p.draw_line(23, 16, 24, 21, gun_dk)
+    p.draw_line(24, 21, 31, 21, gun_dk)
+    p.draw_line(31, 21, 32, 16, gun_dk)
+    p.draw_line(26, 16, 27, 19, gun_hi)
+    save("hud_weapon_0.png", _add_pixel_outline(p))
+
+    # 1: H&K MP5 Submachine Gun
+    s = Image(64, 36)
+    s.fill_rect(5, 11, 3, 9, poly_dk)
+    s.fill_rect(7, 12, 8, 2, gun_lt)
+    s.fill_rect(7, 16, 8, 2, gun_dk)
+    s.fill_rect(15, 10, 29, 5, gun_md)
+    s.fill_rect(15, 10, 29, 1, gun_hi)
+    s.fill_rect(15, 14, 29, 2, gun_dk)
+    s.fill_rect(17, 7, 4, 3, gun_dk)
+    s.put(18, 8, gun_lt)
+    s.fill_rect(35, 9, 9, 2, gun_lt)
+    s.fill_rect(36, 7, 2, 2, gun_hi)
+    s.fill_rect(47, 7, 3, 6, gun_dk)
+    s.put(48, 9, gun_lt)
+    s.fill_rect(47, 12, 11, 2, gun_md)
+    s.fill_rect(53, 11, 5, 4, gun_dk)
+    s.fill_rect(54, 12, 3, 1, gun_lt)
+    s.fill_poly([(34, 13), (47, 12), (47, 16), (34, 18)], poly_md)
+    for hx in range(36, 46, 2):
+        s.put(hx, 15, poly_dk)
+    s.fill_rect(15, 15, 18, 3, poly_md)
+    s.fill_poly([(15, 17), (21, 17), (19, 28), (13, 28)], poly_md)
+    s.fill_poly([(15, 18), (17, 18), (15, 27), (13, 27)], poly_dk)
+    s.put(18, 16, (218, 62, 52, 255))
+    s.draw_line(21, 18, 22, 22, poly_dk)
+    s.draw_line(22, 22, 27, 22, poly_dk)
+    s.draw_line(27, 22, 28, 18, poly_dk)
+    s.draw_line(23, 18, 24, 20, gun_lt)
+    s.fill_poly([(28, 17), (33, 17), (36, 31), (31, 31)], gun_md)
+    s.fill_poly([(32, 18), (33, 18), (36, 30), (35, 30)], gun_lt)
+    s.fill_poly([(28, 18), (29, 18), (32, 30), (31, 30)], gun_dk)
+    save("hud_weapon_1.png", _add_pixel_outline(s))
+
+    # 2: Soviet-era RPG-7 Rocket Launcher
+    r = Image(64, 36)
+    r.fill_poly([(3, 12), (12, 15), (12, 20), (3, 23)], gun_md)
+    r.fill_rect(3, 12, 2, 11, gun_dk)
+    r.draw_line(4, 13, 11, 15, gun_lt)
+    r.fill_rect(12, 15, 34, 5, gun_md)
+    r.fill_rect(12, 15, 34, 1, gun_hi)
+    r.fill_rect(12, 19, 34, 1, gun_dk)
+    r.fill_rect(20, 14, 16, 7, wood_md)
+    r.fill_rect(20, 14, 16, 2, wood_hi)
+    r.fill_rect(20, 19, 16, 2, wood_dk)
+    r.fill_rect(20, 14, 2, 7, gun_dk)
+    r.fill_rect(34, 14, 2, 7, gun_dk)
+    r.fill_rect(26, 9, 4, 5, gun_dk)
+    r.fill_rect(27, 10, 2, 2, (98, 212, 224, 255))
+    r.fill_rect(42, 11, 2, 4, gun_dk)
+    r.fill_poly([(24, 21), (28, 21), (27, 28), (23, 28)], wood_md)
+    r.fill_poly([(34, 20), (38, 20), (37, 28), (33, 28)], wood_md)
+    r.draw_line(38, 20, 42, 22, gun_dk)
+    r.draw_line(38, 23, 42, 22, gun_dk)
+    r.fill_rect(45, 16, 4, 3, gun_lt)
+    r.fill_poly([(48, 13), (52, 11), (57, 16), (57, 19), (52, 24), (48, 22)], olive_md)
+    r.fill_poly([(49, 13), (52, 11), (56, 15), (50, 15)], olive_hi)
+    r.fill_poly([(49, 20), (56, 19), (52, 24), (49, 22)], olive_dk)
+    r.fill_rect(57, 16, 4, 3, gun_lt)
+    r.put(60, 17, gun_hi)
+    save("hud_weapon_2.png", _add_pixel_outline(r))
+
+    # 3: Tactical Flamethrower
+    f = Image(64, 36)
+    f.fill_rect(5, 13, 6, 7, poly_dk)
+    f.fill_rect(5, 13, 3, 9, poly_md)
+    f.fill_rect(11, 12, 16, 6, gun_md)
+    f.fill_rect(11, 12, 16, 1, gun_hi)
+    f.fill_rect(16, 8, 17, 2, gun_lt)
+    f.fill_rect(16, 10, 2, 2, gun_dk)
+    f.fill_rect(31, 10, 2, 2, gun_dk)
+    f.fill_rect(27, 12, 20, 5, gun_lt)
+    f.fill_rect(27, 12, 20, 1, gun_hi)
+    f.fill_rect(27, 16, 20, 1, gun_dk)
+    for vx in range(29, 46, 3):
+        f.fill_rect(vx, 13, 2, 3, poly_dk)
+    f.fill_rect(20, 20, 20, 9, tank_md)
+    f.fill_rect(21, 19, 18, 2, tank_hi)
+    f.fill_rect(21, 28, 18, 1, tank_dk)
+    f.fill_rect(22, 21, 15, 1, (255, 172, 148, 255))
+    f.fill_rect(19, 21, 2, 7, gun_dk)
+    f.fill_rect(39, 21, 2, 7, gun_dk)
+    f.fill_rect(24, 19, 2, 10, gun_md)
+    f.fill_rect(35, 19, 2, 10, gun_md)
+    f.draw_line(19, 24, 16, 22, gun_lt)
+    f.draw_line(16, 22, 17, 17, gun_lt)
+    f.fill_poly([(11, 18), (16, 18), (14, 28), (9, 28)], poly_md)
+    f.draw_line(16, 18, 17, 22, gun_dk)
+    f.draw_line(17, 22, 21, 20, gun_dk)
+    f.fill_rect(47, 11, 4, 7, brass_dk)
+    f.fill_rect(47, 12, 4, 2, brass_hi)
+    f.fill_rect(51, 13, 2, 3, brass_hi)
+    f.fill_rect(47, 18, 4, 2, gun_dk)
+    f.fill_poly([(53, 14), (56, 10), (59, 13), (57, 17), (53, 16)], (255, 92, 28, 255))
+    f.fill_poly([(53, 14), (56, 12), (57, 15), (53, 16)], (255, 206, 62, 255))
+    f.put(54, 14, (255, 250, 196, 255))
+    save("hud_weapon_3.png", _add_pixel_outline(f))
+
+
 def _generate_payphones(save) -> None:
     """Detailed top-down 1990s Chicago brushed-steel & glass payphone booth (24x24)."""
     for f in range(3):
@@ -1199,19 +1588,7 @@ def generate_objects(obj_dir: Path, *, overwrite: bool = False) -> list[str]:
         rkt.fill_rect(5, 15, 2, ex_h - 2, (255, 242, 160, 255))
         save(f"rocket_{rf}.png", rkt)
 
-    for ef in range(12):
-        ex = Image(64, 64)
-        t = ef / 11.0
-        r = 8.0 + 22.0 * math.sin(t * math.pi * 0.65)
-        if t < 0.7:
-            ex.fill_circle(32, 32, r, (186, 52, 20, int(235 * (1.0 - t * 0.4))))
-            ex.fill_circle(32, 32, r * 0.72, (255, 148, 36, 240))
-            ex.fill_circle(32, 32, r * 0.4, (255, 242, 156, 255))
-        else:
-            smoke_a = int(200 * (1.0 - (t - 0.7) / 0.3))
-            ex.fill_circle(32, 32, r, (64, 60, 58, smoke_a))
-            ex.fill_circle(32, 32, r * 0.55, (148, 72, 32, smoke_a))
-        save(f"explosion_{ef:02d}.png", ex)
+    _generate_explosion_frames(save)
 
     # 7. Trash can, Dumpster, Crate (+ smash), Cone, Barricade
     tc = Image(16, 16)
@@ -1365,7 +1742,8 @@ def generate_objects(obj_dir: Path, *, overwrite: bool = False) -> list[str]:
         plaque.fill_rect(10, y, 207, 1, c)
     save("hud_car_plaque.png", plaque)
 
-    # hud_weapon_0..3.png (64x36): original pixel-art weapon silhouettes on backlit LCD cards
+    _generate_hud_weapons(save)
+
     amb_hi = (255, 220, 88, 255)
     amb_lo = (206, 132, 34, 255)
     cyn_hi = (104, 244, 248, 255)
@@ -1373,50 +1751,6 @@ def generate_objects(obj_dir: Path, *, overwrite: bool = False) -> list[str]:
     red_hi = (255, 112, 68, 255)
     grn_hi = (146, 252, 112, 255)
     dark_px = (10, 22, 14, 255)
-
-    for w_idx, (w_lbl, rim_c) in enumerate((
-        ("9MM", (184, 142, 52, 255)),
-        ("SMG", (62, 174, 188, 255)),
-        ("RPG", (212, 92, 52, 255)),
-        ("FLM", (224, 132, 48, 255)),
-    )):
-        wi = make_lcd_bezel(64, 36, rim_c)
-        if w_idx == 0:
-            # Semi-auto pistol silhouette
-            wi.fill_rect(12, 10, 28, 5, dark_px)
-            wi.fill_rect(13, 11, 26, 3, amb_hi)
-            wi.fill_rect(13, 13, 26, 2, amb_lo)
-            wi.fill_rect(15, 15, 6, 11, dark_px)
-            wi.fill_rect(16, 15, 4, 10, amb_lo)
-            wi.draw_rect(21, 15, 6, 5, amb_hi)  # trigger guard
-            wi.put(23, 17, amb_hi)
-        elif w_idx == 1:
-            # Compact submachine gun silhouette
-            wi.fill_rect(14, 11, 26, 6, dark_px)
-            wi.fill_rect(15, 12, 22, 4, cyn_hi)
-            wi.fill_rect(37, 13, 8, 2, cyn_lo)  # barrel
-            wi.fill_rect(8, 13, 7, 3, cyn_lo)   # folding stock
-            wi.fill_rect(16, 17, 4, 9, cyn_lo)  # grip
-            wi.fill_rect(26, 17, 4, 11, cyn_hi) # stick mag
-        elif w_idx == 2:
-            # Rocket launcher tube + protruding warhead
-            wi.fill_rect(10, 13, 30, 6, dark_px)
-            wi.fill_rect(11, 14, 28, 4, amb_lo)
-            wi.fill_rect(8, 12, 4, 8, amb_hi)   # flared exhaust bell
-            wi.fill_poly([(40, 12), (48, 16), (40, 20)], red_hi)  # warhead cone
-            wi.fill_rect(20, 19, 4, 6, amb_hi)  # grip
-            wi.fill_rect(27, 10, 3, 4, cyn_hi)  # optical sight
-        else:
-            # Twin-tank flamethrower + wand + pilot flame
-            wi.fill_rect(10, 10, 6, 15, red_hi)
-            wi.fill_rect(17, 10, 6, 15, amb_lo)
-            wi.fill_rect(12, 8, 9, 2, amb_hi)   # manifold
-            wi.draw_line(23, 20, 30, 17, cyn_lo)
-            wi.fill_rect(28, 14, 16, 3, amb_hi) # nozzle wand
-            wi.fill_poly([(44, 15), (50, 11), (52, 15), (50, 19)], amb_hi)
-            wi.fill_circle(47, 15, 2.0, red_hi)
-        draw_text(wi, w_lbl, 56, 25, 1, 1, grn_hi, center=True)
-        save(f"hud_weapon_{w_idx}.png", wi)
 
     # hud_brief_icon_0..5.png (48x60): handset, speech bubble, mobile phone, dossier, CPD star, skull
     for b_idx, (b_lbl, rim_c) in enumerate((
