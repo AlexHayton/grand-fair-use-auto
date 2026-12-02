@@ -1719,15 +1719,23 @@ impl World {
                 }
                 return;
             }
-            self.player
-                .update_directional(&self.map, move_angle, facing, walk_pace);
+            let step_sfx =
+                self.player
+                    .update_directional(&self.map, move_angle, facing, walk_pace);
             self.car_block(ox, oy);
+            if let Some(id) = step_sfx {
+                self.emit_sfx(id, self.player.x, self.player.y, self.player.layer);
+            }
             if self.player_speed > 0 {
                 self.player_speed -= 1;
                 let (ox2, oy2) = (self.player.x, self.player.y);
-                self.player
-                    .update_directional(&self.map, move_angle, None, walk_pace);
+                let step_sfx =
+                    self.player
+                        .update_directional(&self.map, move_angle, None, walk_pace);
                 self.car_block(ox2, oy2);
+                if let Some(id) = step_sfx {
+                    self.emit_sfx(id, self.player.x, self.player.y, self.player.layer);
+                }
             }
             if self.player.layer != before {
                 let (bx, by) = self.player.block();
@@ -1758,12 +1766,15 @@ impl World {
             p.angle = (p.angle + stick.turn * 5) & 255;
             return;
         }
-        self.player.update(&self.map, stick);
+        let step_sfx = self.player.update(&self.map, stick);
         self.car_block(ox, oy);
+        if let Some(id) = step_sfx {
+            self.emit_sfx(id, self.player.x, self.player.y, self.player.layer);
+        }
         if self.player_speed > 0 {
             self.player_speed -= 1;
             let (ox2, oy2) = (self.player.x, self.player.y);
-            self.player.update(
+            let step_sfx = self.player.update(
                 &self.map,
                 Stick {
                     turn: 0,
@@ -1772,6 +1783,9 @@ impl World {
                 },
             );
             self.car_block(ox2, oy2);
+            if let Some(id) = step_sfx {
+                self.emit_sfx(id, self.player.x, self.player.y, self.player.layer);
+            }
         }
         if self.player.layer != before {
             let (bx, by) = self.player.block();

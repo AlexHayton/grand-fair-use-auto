@@ -75,6 +75,7 @@ struct Backend {
     skid: Option<LoopingVoice>,
     wreck: Option<LoopingVoice>,
     bank_alarm: Option<LoopingVoice>,
+    car_radio: Option<LoopingVoice>,
 }
 
 impl Backend {
@@ -121,6 +122,7 @@ impl Backend {
             skid: None,
             wreck: None,
             bank_alarm: None,
+            car_radio: None,
         })
     }
 
@@ -142,6 +144,7 @@ impl Backend {
             &mut self.skid,
             &mut self.wreck,
             &mut self.bank_alarm,
+            &mut self.car_radio,
         ] {
             if let Some(mut v) = slot.take() {
                 v.handle.stop(LOOP_STOP_TWEEN);
@@ -534,6 +537,11 @@ impl Audio {
         self.update_loop(LoopKind::Wreck, sample, None, gain, pan);
     }
 
+    /// Update the continuous passing-car radio snippet (convertibles in traffic).
+    pub fn set_car_radio(&mut self, sample: Option<u8>, gain: f32, pan: f32) {
+        self.update_loop(LoopKind::CarRadio, sample, None, gain, pan);
+    }
+
     fn update_loop(
         &mut self,
         kind: LoopKind,
@@ -555,6 +563,7 @@ impl Audio {
             LoopKind::Skid => &mut backend.skid,
             LoopKind::Wreck => &mut backend.wreck,
             LoopKind::BankAlarm => &mut backend.bank_alarm,
+            LoopKind::CarRadio => &mut backend.car_radio,
         };
         let Some(id) = sample.filter(|_| gain > 0.01) else {
             if let Some(mut v) = slot.take() {
@@ -618,6 +627,15 @@ impl Audio {
             .map(|s| s.sample_rate)
     }
 
+    /// Whether an entry in the loaded level bank is present and long enough to
+    /// be a real sound (skipping the 60-byte silent placeholders in `LEVEL00x`).
+    pub fn level_sample_audible(&self, id: u8) -> bool {
+        self.level_bank
+            .as_ref()
+            .and_then(|b| b.get(usize::from(id)))
+            .is_some_and(|s| s.frames.len() > 256)
+    }
+
     /// Start playing an Ogg Vorbis music track (looping if `looping` is true).
     pub fn play_music_ogg(&mut self, bytes: Vec<u8>, looping: bool, start_secs: f64) {
         if self.silent {
@@ -674,6 +692,7 @@ enum LoopKind {
     Skid,
     Wreck,
     BankAlarm,
+    CarRadio,
 }
 
 /// Map GTA's `0..=7` volume setting to decibels.
@@ -704,5 +723,21 @@ mod tests {
         assert!(volume_db(1).0 < volume_db(4).0);
         assert!(volume_db(4).0 < volume_db(7).0);
         assert_eq!(volume_db(99), volume_db(7));
+    }
+
+    #[test]
+    fn level_sample_audible_skips_short_placeholders() {
+        let mut raw = vec![128u8; 60];
+        raw.extend_from_slice(&vec![200u8; 1024]);
+        let sdt: Vec<u8> = [(0u32, 60u32, 4000u32), (60, 1024, 11025)]
+            .into_iter()
+            .flat_map(|(o, l, r)| [o, l, r])
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        let mut audio = Audio::silent();
+        audio.level_bank = Some(SfxBank::decode(&sdt, &raw, "LEVEL001").unwrap());
+        assert!(!audio.level_sample_audible(0));
+        assert!(audio.level_sample_audible(1));
+        assert!(!audio.level_sample_audible(2));
     }
 }
