@@ -45,7 +45,7 @@ use gfa_formats::mission::Section;
 use super::{DeclKind, Op};
 use crate::hash::StateHasher;
 use crate::hud::BriefKind;
-use crate::script_world::{DoorPlace, ScriptWorld};
+use crate::script_world::{DoorPlace, DriverExit, ScriptWorld};
 
 /// Process slots.
 pub const SLOTS: usize = 32;
@@ -1858,6 +1858,49 @@ impl Vm {
                 self.seated_drivers.insert(p4, car);
                 self.paid(slot, w)
             }
+            Op::PedOutOfCar => {
+                let Some(&index) = self.decl_labels.get(&p1) else {
+                    return Step::Stay;
+                };
+                let seated = self.seated_drivers.get(&p1).copied();
+                let Some(car) = seated.or_else(|| self.bound_car(index).map(|i| self.cars[i]))
+                else {
+                    return if self.decls[index].kind == Some(DeclKind::Ped)
+                        && self.decls[index].handle >= 0
+                    {
+                        self.paid(slot, w)
+                    } else {
+                        Step::Stay
+                    };
+                };
+                match w.driver_out(car) {
+                    DriverExit::NoPedSlot => Step::Stay,
+                    DriverExit::NoDriver if seated.is_some() => self.paid(slot, w),
+                    DriverExit::NoDriver => self.failure(slot),
+                    DriverExit::OnFoot { slot: ped, serial } => {
+                        let mut permanent = false;
+                        self.seated_drivers.retain(|label, vehicle| {
+                            if *vehicle != car {
+                                return true;
+                            }
+                            let d = &mut self.decls[self.decl_labels[label]];
+                            d.handle = ped as i32;
+                            permanent |= d.flag != 0;
+                            self.ped_serials.insert(*label, serial);
+                            false
+                        });
+                        if !permanent {
+                            self.temporary_peds.push(serial);
+                        }
+                        if let Some(arrow) = &mut self.arrow
+                            && arrow.follows == Follows::Driver(car)
+                        {
+                            arrow.follows = Follows::Ped(ped);
+                        }
+                        self.paid(slot, w)
+                    }
+                }
+            }
             Op::RemapPed => {
                 if p4 >= 0
                     && let Some(&serial) = self.ped_serials.get(&p1)
@@ -2927,6 +2970,9 @@ mod tests {
                 health: 100,
             });
             Some(handle)
+        }
+        fn driver_out(&mut self, _: u64) -> DriverExit {
+            DriverExit::NoDriver
         }
         fn driver_model(&self, _: u64) -> Option<u8> {
             None

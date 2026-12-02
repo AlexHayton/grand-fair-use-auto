@@ -482,6 +482,97 @@ fn get_driver_info_keeps_the_seated_driver_across_a_checkpoint() {
 }
 
 #[test]
+fn ped_out_of_car_rebinds_both_names_and_the_stock_arrow_after_a_retry() {
+    use gfa_sim::mission::vm::Follows;
+
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+        277 1 (12,10,3) PARKED 1 0\n395 (0,0,0) DUMMY 0 0\n396 (0,0,0) DUMMY 0 0\n-1\n\
+        9582 GET_DRIVER_INFO 277 0 0 396 0\n9583 ARROWPED 396 0 0 0 0\n\
+        9584 GET_DRIVER_INFO 277 0 0 395 0\n9585 PED_OUT_OF_CAR 277 0 0 0 0\n\
+        9586 ARROWPED 395 0 0 0 0\n9587 PED_OUT_OF_CAR 396 0 -1 0 17\n\
+        9588 PED_OUT_OF_CAR 277 -1 9590 0 32\n9590 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let b = CmpBuilder::new(1);
+    let mut w = world(&b, south(12, 10));
+    w.load_section(section);
+    assert!(w.start_mission());
+    let mut vm = w.mission.take().unwrap();
+    let car = vm.cars[0];
+    assert!(w.traffic.set_driver(car, true));
+    for _ in 0..3 {
+        vm.run_frame(&mut w);
+    }
+    let mut last = None;
+    while let Some(serial) = w.peds.spawn_mission(0, 0, 0, 0) {
+        last = Some(serial);
+    }
+    let c = w.traffic.car_mut(car).unwrap();
+    c.speed = 123;
+    c.mdest_on = true;
+    c.want_route = true;
+    vm.run_frame(&mut w);
+    assert_eq!(vm.running()[0].1, 9585);
+    let c = w.traffic.car_mut(car).unwrap();
+    assert!(c.driver && c.mdest_on && c.want_route);
+    assert_eq!(c.speed, 123);
+    let expected = (c.x - (14 << 16), c.y, c.layer, 192);
+    w.mission = Some(vm);
+    let mut restored = world(&b, south(12, 10));
+    restored
+        .restore_checkpoint(&w.checkpoint().unwrap())
+        .unwrap();
+    for w in [&mut w, &mut restored] {
+        let mut vm = w.mission.take().unwrap();
+        assert!(w.peds.take_mission(last.unwrap()));
+        vm.run_frame(w);
+        let slot = usize::try_from(vm.decls[1].handle).unwrap();
+        assert_eq!(vm.decls[2].handle, slot as i32);
+        assert_eq!(vm.arrow.unwrap().follows, Follows::Ped(slot));
+        let c = w.traffic.car_mut(car).unwrap();
+        assert!(c.abandoned && !c.driver && !c.mdest_on && !c.want_route);
+        assert_eq!(c.speed, 0);
+        let p = &mut w.peds.p[slot];
+        assert_eq!((p.x, p.y, p.layer, p.angle), expected);
+        p.y += 20 << 16;
+        let xy = [(p.x << 1) as i32, (p.y << 1) as i32];
+        for next in [9587, 9588, 9590] {
+            vm.run_frame(w);
+            assert_eq!(vm.running()[0].1, next);
+            assert_eq!(vm.arrow.unwrap().target[..2], xy);
+        }
+        assert_eq!(w.score.score, 17);
+        w.mission = Some(vm);
+    }
+    assert_eq!(w.hash(), restored.hash());
+}
+
+#[test]
+fn ped_out_of_car_accepts_the_driver_name_and_waits_on_an_unbound_name() {
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+        277 1 (12,10,3) PARKED 1 0\n395 (0,0,0) DUMMY 0 0\n-1\n\
+        10 GET_DRIVER_INFO 277 20 -1 395 0\n20 PED_OUT_OF_CAR 395 30 -1 0 7\n\
+        30 PED_OUT_OF_CAR 999 -1 -1 0 13\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    for remove_car in [false, true] {
+        let mut w = world(&CmpBuilder::new(1), south(12, 10));
+        w.load_section(section);
+        assert!(w.start_mission());
+        let mut vm = w.mission.take().unwrap();
+        let car = vm.cars[0];
+        assert!(w.traffic.set_driver(car, true));
+        vm.run_frame(&mut w);
+        if remove_car {
+            assert!(w.traffic.remove_car(car));
+        }
+        vm.run_frame(&mut w);
+        assert_eq!(vm.decls[1].handle >= 0, !remove_car);
+        vm.run_frame(&mut w);
+        assert_eq!(vm.running()[0].1, 30);
+        assert_eq!(w.score.score, 7);
+    }
+}
+
+#[test]
 fn get_driver_info_pays_only_for_a_live_driver_and_valid_destination() {
     use gfa_sim::mission::vm::Follows;
 

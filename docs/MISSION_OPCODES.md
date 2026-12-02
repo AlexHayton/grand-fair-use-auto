@@ -146,8 +146,10 @@ them.
     p5, and takes p2. An absent car, driver, or destination takes p3 and
     preserves the previous binding. While seated, the driver can be located
     through the car, targeted by `ARROWPED`, and tested by `IS_PED_IN_CAR`.
-    Mission sequences that move the driver onto the street still depend on
-    `PED_OUT_OF_CAR`.
+    `PED_OUT_OF_CAR` accepts the car or a name bound to its driver. It
+    stops the car and rebinds all names for the driver to one pedestrian at
+    the left door. When the pedestrian pool is full the command retries.
+    An empty car takes p3. An already dismounted pedestrian takes paid success.
   - doors: `DOOR_ON` enables automatic operation for garage doors and barriers,
     including their vehicle checks. `DOOR_OFF` disables it.
     `OPEN_DOOR` starts opening them immediately, and `CLOSE_DOOR` closes them.
@@ -197,7 +199,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 57 of them, 15687 of the 20130 lines (77.9%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 58 of them, 15727 of the 20130 lines (78.1%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 25 of them, 3515 of the 4568 lines (76.9%).
 
@@ -264,7 +266,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  68 | `P_BRIEF_TIMED`            |    42 |   6 |   7 |    13 |     7 |     2 |     7 | yes     |
 |  27 | `LOCK_DOOR`                |    41 |   0 |   2 |    14 |    10 |     3 |    12 |         |
 |  78 | `GET_DRIVER_INFO`          |    40 |   0 |   3 |     6 |    11 |    10 |    10 | yes     |
-|  75 | `PED_OUT_OF_CAR`           |    40 |   0 |   3 |     6 |    11 |    10 |    10 |         |
+|  75 | `PED_OUT_OF_CAR`           |    40 |   0 |   3 |     6 |    11 |    10 |    10 | yes     |
 |  49 | `RETURN_CONTROL`           |    37 |   0 |   5 |     6 |     8 |     9 |     9 |         |
 |  24 | `SETBOMB`                  |    35 |   7 |   6 |     1 |     1 |    10 |    10 |         |
 |  21 | `GOTO`                     |    33 |   0 |   0 |    13 |     6 |    12 |     2 | yes     |

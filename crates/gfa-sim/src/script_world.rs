@@ -22,6 +22,12 @@
 
 use crate::world::World;
 
+pub enum DriverExit {
+    OnFoot { slot: usize, serial: u64 },
+    NoDriver,
+    NoPedSlot,
+}
+
 /// A request the world cannot carry out yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unsupported(pub &'static str);
@@ -186,6 +192,7 @@ pub trait ScriptWorld {
 
     /// Model of the traffic car if an NPC occupies its driver seat.
     fn driver_model(&self, car: u64) -> Option<u8>;
+    fn driver_out(&mut self, car: u64) -> DriverExit;
 
     /// Where car `car` is now, in the original's pixels, 16.16; while he
     /// gets into it or drives it, where it is with him. `None` once it is
@@ -494,6 +501,23 @@ impl ScriptWorld for World {
         self.cars
             .get(self.traffic.driven_model(car)?)
             .map(|c| c.model)
+    }
+
+    fn driver_out(&mut self, serial: u64) -> DriverExit {
+        let Some(car) = self.traffic.car_mut(serial) else {
+            return DriverExit::NoDriver;
+        };
+        let Some((x, y, layer, face, _)) = car.driver_exit_position() else {
+            return DriverExit::NoDriver;
+        };
+        let Some(slot) = self.peds.spawn_mission_slot(x, y, layer, face, -1) else {
+            return DriverExit::NoPedSlot;
+        };
+        car.stop_after_driver_exit();
+        DriverExit::OnFoot {
+            slot,
+            serial: self.peds.p[slot].serial,
+        }
     }
 
     fn car_pos(&self, car: u64) -> Option<(i32, i32)> {
