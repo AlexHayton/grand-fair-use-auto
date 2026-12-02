@@ -1,28 +1,24 @@
-//! `gfa`: Grand Fair Use Auto for desktop.
+//! `gfa`: Payphone City / Grand Fair Use Auto for desktop.
 //!
-//! It finds the player's game in the first place that has it:
-//!
-//! 1. `--data`, `GFA_DATA` or `gfa.local.toml`: a folder holding `GTADATA/`
-//!    or the game's archive (`gfa_assets::datapath`);
-//! 2. a `.rar` or `.zip` of the game in the program's folder (or, for an
-//!    app bundle, the folder holding it);
-//! 3. the archive chosen last time ([`remember`]);
-//! 4. the setup screen for picking a folder or picking or dropping an archive.
-//!
-//! An archive is read in place, never unpacked to disk
-//! (`gfa_assets::archive`).
+//! Launches into the responsive Super Mario All-Stars style launcher menu by
+//! default, scanning configured and standard local directories passively for
+//! valid 1997-era `GTADATA/` packs while keeping Card 1 (Windy City '93) ready
+//! to play immediately. Explicit `--data`, `--game`, `--level`, or
+//! `--screenshot` flags launch directly as before.
 
 mod remember;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::str::FromStr;
 
 use clap::Parser;
 use gfa_assets::datapath::program_dirs;
+use gfa_assets::packs;
 use gfa_assets::{DataPath, DataPathError, DataPathOrigin, Dataset};
 
-/// Grand Fair Use Auto: the 1997 game, played from your own data.
+/// Payphone City / Grand Fair Use Auto: original campaign + local 1997-era data packs.
 #[derive(Parser)]
 #[command(version)]
 struct Args {
@@ -92,98 +88,142 @@ fn user_saved_data(configured: Option<DataPath>) -> Option<DataPath> {
     configured.or_else(beside_program).or_else(remembered)
 }
 
-fn build_launcher_info(has_payphone_city: bool, saved: Option<&DataPath>) -> gfa_app::LauncherInfo {
-    let mut info = gfa_app::LauncherInfo {
-        has_payphone_city,
-        ..Default::default()
-    };
-    if let Some(dp) = saved
-        && let Ok(src) = dp.open()
-    {
-        let detected = gfa_assets::Datasets::detect(src.as_ref()).present;
-        if !detected.is_empty() {
-            let non_windy: Vec<Dataset> = detected
-                .iter()
-                .copied()
-                .filter(|d| *d != Dataset::WindyCity)
-                .collect();
-            if !non_windy.is_empty() {
-                info.saved_datasets = non_windy;
-                info.saved_label = Some(
-                    dp.root
-                        .file_name()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| dp.root.display().to_string()),
-                );
-            }
-        }
-    }
-    info
+fn source_label(dp: &DataPath) -> String {
+    dp.root
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| dp.root.display().to_string())
 }
 
-fn setup(action: gfa_app::SetupAction) -> Result<Option<gfa_app::SetupSelection>, String> {
-    use gfa_app::{SetupAction, SetupSelection};
-    let path = match action {
-        SetupAction::PlayPayphoneCity => {
-            let data = windy_bundle().ok_or_else(|| {
-                "Payphone City data is not packed yet. Run `cargo run -p gfa-tool -- pack campaigns/windy_city`.".to_string()
-            })?;
-            return Ok(Some(SetupSelection {
-                data,
-                game: Some(Dataset::WindyCity),
-            }));
-        }
-        SetupAction::PlaySaved(ds) => {
-            let configured = DataPath::resolve(None).ok();
-            let data = user_saved_data(configured).ok_or_else(|| {
-                "Could not find the saved game folder or archive anymore.".to_string()
-            })?;
-            return Ok(Some(SetupSelection {
-                data,
-                game: Some(ds),
-            }));
-        }
-        SetupAction::Dropped(path) => Some(path),
-        SetupAction::ChooseArchive => rfd::FileDialog::new()
-            .add_filter("Game archive", &["rar", "zip", "RAR", "ZIP"])
-            .pick_file(),
-        SetupAction::ChooseFolder => rfd::FileDialog::new()
-            .set_title("Choose the folder containing GTADATA")
-            .pick_folder(),
-        SetupAction::Search => {
-            let url = "https://www.google.com/search?q=GTA+1+Directors+Cut";
-            #[cfg(target_os = "macos")]
-            let mut cmd = std::process::Command::new("open");
-            #[cfg(windows)]
-            let mut cmd = {
-                let mut c = std::process::Command::new("rundll32.exe");
-                c.arg("url.dll,FileProtocolHandler");
-                c
-            };
-            #[cfg(not(any(target_os = "macos", windows)))]
-            let mut cmd = std::process::Command::new("xdg-open");
-            let result = cmd.arg(url).status().map_err(|e| e.to_string())?;
-            if !result.success() {
-                return Err("Could not open Google in your browser".into());
-            }
-            return Ok(None);
-        }
-        SetupAction::Quit => return Ok(None),
+fn inspect_and_build_entries(
+    dp: &DataPath,
+    removable: bool,
+    seen: &mut BTreeSet<(String, String)>,
+) -> Vec<gfa_app::LauncherEntry> {
+    let Ok(src) = dp.open() else {
+        return Vec::new();
     };
-    let Some(path) = path else { return Ok(None) };
-    let data = DataPath::check(&path, DataPathOrigin::Chosen).map_err(|e| e.to_string())?;
-    if gfa_assets::Datasets::detect(data.open().map_err(|e| e.to_string())?.as_ref())
-        .present
-        .is_empty()
+    let detected = packs::inspect_source(src.as_ref());
+    let external: Vec<_> = detected
+        .into_iter()
+        .filter(|p| p.dataset != Dataset::WindyCity)
+        .collect();
+    if external.is_empty() {
+        return Vec::new();
+    }
+
+    let label = source_label(dp);
+    let source_key = dp.root.display().to_string();
+    if let Some(manifest) = packs::build_manifest(&source_key, &label, &external)
+        && let Err(e) = packs::write_manifest(&manifest)
     {
-        return Err(
-            "No game mission file found. Choose the game archive or its installed folder.".into(),
+        log::warn!("could not write pack manifest: {e}");
+    }
+
+    let mut out = Vec::new();
+    for pack in external {
+        let dedup_key = (format!("{:?}", pack.dataset), pack.hash.clone());
+        if !seen.insert(dedup_key) {
+            continue;
+        }
+        let preview = Some(gfa_app::generate_pack_preview(src.as_ref(), &pack));
+        out.push(gfa_app::LauncherEntry {
+            source_key: source_key.clone(),
+            source_label: label.clone(),
+            data: dp.clone(),
+            pack,
+            preview,
+            removable,
+        });
+    }
+    out
+}
+
+fn discover_launcher_entries(
+    configured: Option<DataPath>,
+    cfg: &packs::LauncherConfig,
+) -> Vec<gfa_app::LauncherEntry> {
+    let legacy = remember::load().map(|(p, _)| p);
+    let exe = std::env::current_exe().ok();
+    let cwd = std::env::current_dir().ok();
+    let sources =
+        packs::scan_passive_sources(configured, cfg, legacy, exe.as_deref(), cwd.as_deref());
+
+    let mut seen = BTreeSet::new();
+    let mut entries = Vec::new();
+    for dp in sources {
+        let removable = matches!(
+            dp.origin,
+            DataPathOrigin::Chosen | DataPathOrigin::Remembered(_)
         );
+        entries.extend(inspect_and_build_entries(&dp, removable, &mut seen));
     }
-    if let Err(e) = remember::save(&data.root) {
-        log::warn!("Could not remember game data: {e}");
+    entries
+}
+
+fn setup(action: gfa_app::HostSetupAction) -> Result<Option<gfa_app::HostSetupResult>, String> {
+    use gfa_app::{HostSetupAction, HostSetupResult};
+    match action {
+        HostSetupAction::PlayBuiltInWindy => {
+            let data = windy_bundle().ok_or_else(|| {
+                "Windy City '93 data is not packed yet. Run `cargo run -p gfa-tool -- pack campaigns/windy_city`."
+                    .to_string()
+            })?;
+            let _ = packs::set_last_selected(packs::PackKind::BuiltInWindy.slug());
+            Ok(Some(HostSetupResult::Launch {
+                data,
+                game: Dataset::WindyCity,
+            }))
+        }
+        HostSetupAction::OpenData {
+            data,
+            dataset,
+            pack_id,
+        } => {
+            let _ = packs::set_last_selected(&pack_id);
+            Ok(Some(HostSetupResult::Launch {
+                data,
+                game: dataset,
+            }))
+        }
+        HostSetupAction::RemovePath(path) => {
+            packs::remove_pack_path(&path)?;
+            remember::clear_if_matches(&path);
+            Ok(Some(HostSetupResult::Removed))
+        }
+        HostSetupAction::ChooseArchive
+        | HostSetupAction::ChooseFolder
+        | HostSetupAction::Dropped(_) => {
+            let path = match action {
+                HostSetupAction::Dropped(path) => Some(path),
+                HostSetupAction::ChooseArchive => rfd::FileDialog::new()
+                    .set_title("Select Data Pack Archive (.zip / .rar)")
+                    .add_filter("Data pack archive", &["rar", "zip", "RAR", "ZIP"])
+                    .pick_file(),
+                HostSetupAction::ChooseFolder => rfd::FileDialog::new()
+                    .set_title("Select Local Data Folder (Containing GTADATA)")
+                    .pick_folder(),
+                _ => None,
+            };
+            let Some(path) = path else {
+                return Ok(None);
+            };
+            let data = DataPath::check(&path, DataPathOrigin::Chosen).map_err(|e| e.to_string())?;
+            let mut seen = BTreeSet::new();
+            let entries = inspect_and_build_entries(&data, true, &mut seen);
+            if entries.is_empty() {
+                return Err(
+                    "No valid 1997-era GTADATA pack (.INI, .CMP, .G24/.GRY) found in that location."
+                        .into(),
+                );
+            }
+            if let Err(e) = packs::add_pack_path(&data.root) {
+                log::warn!("Could not save config.ron pointer: {e}");
+            }
+            let focus_id = entries.first().map(|e| e.pack.id.clone());
+            Ok(Some(HostSetupResult::Imported { entries, focus_id }))
+        }
     }
-    Ok(Some(SetupSelection { data, game: None }))
 }
 
 fn main() -> ExitCode {
@@ -218,25 +258,32 @@ fn main() -> ExitCode {
     let unattended = args.screenshot.is_some();
     let explicit_launch =
         args.data.is_some() || args.game.is_some() || args.level.is_some() || unattended;
-    let saved = user_saved_data(configured);
-    let launcher = build_launcher_info(windy_bundle().is_some(), saved.as_ref());
-    let mut default_game = Dataset::Gta;
-    let data = if !explicit_launch {
-        None
-    } else if args.game == Some(Dataset::WindyCity) && args.data.is_none() {
-        windy_bundle()
+    let has_windy_bundle = windy_bundle().is_some();
+
+    let (launcher_entries, initial_selected_id, data, default_game) = if explicit_launch {
+        let mut default_game = Dataset::Gta;
+        let saved = user_saved_data(configured);
+        let data = if args.game == Some(Dataset::WindyCity) && args.data.is_none() {
+            windy_bundle()
+        } else {
+            saved.or_else(|| {
+                if args.game.is_none()
+                    && let Some(d) = windy_bundle()
+                {
+                    default_game = Dataset::WindyCity;
+                    Some(d)
+                } else {
+                    None
+                }
+            })
+        };
+        (Vec::new(), None, data, default_game)
     } else {
-        saved.or_else(|| {
-            if args.game.is_none()
-                && let Some(d) = windy_bundle()
-            {
-                default_game = Dataset::WindyCity;
-                Some(d)
-            } else {
-                None
-            }
-        })
+        let cfg = packs::load_config();
+        let entries = discover_launcher_entries(configured, &cfg);
+        (entries, cfg.last_selected, None, Dataset::WindyCity)
     };
+
     if data.is_none() && unattended {
         log::error!(
             "no game chosen: select the game's .rar or .zip, put it beside the program, \
@@ -249,7 +296,9 @@ fn main() -> ExitCode {
         data,
         setup: Some(setup),
         show_menu: args.game.is_none() && args.level.is_none() && !unattended,
-        launcher,
+        has_windy_bundle,
+        launcher_entries,
+        initial_selected_id,
         game: args.game.unwrap_or(default_game),
         level: args.level.unwrap_or(1),
         no_hd: args.nohd,

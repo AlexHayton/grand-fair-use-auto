@@ -316,12 +316,8 @@ impl Audio {
         }
     }
 
-    /// Load the front-end sound bank (`LEVEL000`) and start the looping title
-    /// theme (`Track03.ogg`).
-    pub fn start_menu(&mut self, src: &dyn AssetSource, dataset: Dataset, sound: u8, music: u8) {
-        self.stop_loops();
-        self.set_sound_volume(sound);
-        self.set_music_volume(music);
+    /// Load only the front-end SFX bank (`LEVEL000`) without starting menu music.
+    pub fn load_frontend_sfx(&mut self, src: &dyn AssetSource, dataset: Dataset) {
         let bank_path = format!("{}/AUDIO/LEVEL000", dataset.base_dir());
         match SfxBank::load(src, &bank_path) {
             Ok(bank) => {
@@ -333,6 +329,15 @@ impl Audio {
                 self.frontend_bank = None;
             }
         }
+    }
+
+    /// Load the front-end sound bank (`LEVEL000`) and start the looping title
+    /// theme (`Track03.ogg`).
+    pub fn start_menu(&mut self, src: &dyn AssetSource, dataset: Dataset, sound: u8, music: u8) {
+        self.stop_loops();
+        self.set_sound_volume(sound);
+        self.set_music_volume(music);
+        self.load_frontend_sfx(src, dataset);
         if let Some(bytes) = frontend::load_menu_music(src, dataset) {
             self.play_music_ogg(bytes, true, 0.0);
         } else {

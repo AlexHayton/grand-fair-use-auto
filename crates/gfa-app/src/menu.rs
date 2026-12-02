@@ -86,9 +86,10 @@ impl Menu {
         store: Result<SaveStore, String>,
         preferred: Option<Dataset>,
     ) -> Self {
+        let dataset = resolve_dataset(source.as_ref(), preferred);
         let save = CareerSave::open(source.as_ref(), store);
-        let art = Art::load(source.as_ref());
-        Self::from_career(source, save, art, preferred)
+        let art = Art::load(source.as_ref(), dataset);
+        Self::from_career(source, save, art, Some(dataset))
     }
 
     pub fn from_career(
@@ -241,8 +242,12 @@ impl Menu {
                 i.pointer.delta().length_sq() > 0.0,
             )
         });
+        let logo_stem = match self.dataset {
+            Dataset::London61 => format!("F_LOGOE{}", frame % 8),
+            _ => format!("F_LOGO{}", frame % 8),
+        };
         c.background(
-            &format!("F_LOGO{}", frame % 8),
+            &logo_stem,
             if self.page == Page::Chapter {
                 "F_LOWER1"
             } else {
@@ -265,8 +270,8 @@ impl Menu {
                     }
                 }
                 c.icon("KEY", frame, 114., 198. + 40. * self.title_row as f32);
-                c.picture("F_BMG", 27., 408.);
-                c.picture("F_DMA", 538., 360.);
+                c.picture_bottom_left("F_BMG", 27., 22.);
+                c.picture_bottom_right("F_DMA", 24., 11.);
                 if let Some(commit) = BUILD_COMMIT.filter(|s| !s.is_empty()) {
                     c.text("MMISS", commit, 632., 464., Max);
                 }
@@ -698,6 +703,12 @@ impl Menu {
                         }
                         (Dataset::WindyCity, _) => {
                             ("North Side", "CITY3", 374., 338., 368., 410., 368.)
+                        }
+                        (Dataset::London69, _) => {
+                            ("London 1969", "CITY4", 252., 240., 212., 308., 200.)
+                        }
+                        (Dataset::London61, _) => {
+                            ("London 1961", "CITY4", 252., 240., 212., 308., 200.)
                         }
                         (_, 0) => ("Liberty City", "CITY4", 470., 242., 470., 306., 488.),
                         (_, 1) => ("San Andreas", "CITY1", 82., 230., 80., 302., 88.),

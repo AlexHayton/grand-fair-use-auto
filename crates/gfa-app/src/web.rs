@@ -10,9 +10,10 @@
 //! leave the user's browser.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use gfa_assets::{
-    Archive, ArchiveError, AssetSource, GameIndex, MemSource, ReadAt, is_play_file,
+    Archive, ArchiveError, AssetSource, Dataset, GameIndex, MemSource, ReadAt, is_play_file,
     split_at_game_dir,
 };
 use gfa_sim::input::Buttons;
@@ -22,13 +23,21 @@ use winit::platform::web::WindowAttributesExtWebSys;
 use winit::window::WindowAttributes;
 
 type Sink = Box<dyn Fn(Box<dyn AssetSource>)>;
+type PackSink = Box<dyn Fn(String, String, Arc<MemSource>, Option<Dataset>)>;
+type PackRemoveSink = Box<dyn Fn(String)>;
+type ProgressSink = Box<dyn Fn(Option<String>, Option<f32>)>;
 type TouchSink = Box<dyn Fn(Buttons, bool)>;
 type TouchStickSink = Box<dyn Fn(bool, f32, f32)>;
 
 thread_local! {
     static CANVAS_ID: RefCell<String> = RefCell::new(String::from("gfa-canvas"));
     static FILES: RefCell<Option<MemSource>> = const { RefCell::new(None) };
+    static PACK_IN_FLIGHT: RefCell<Option<(String, String, MemSource)>> = const { RefCell::new(None) };
     static SINK: RefCell<Option<Sink>> = RefCell::new(None);
+    static PACK_SINK: RefCell<Option<PackSink>> = RefCell::new(None);
+    static PACK_REMOVE_SINK: RefCell<Option<PackRemoveSink>> = RefCell::new(None);
+    static PROGRESS_SINK: RefCell<Option<ProgressSink>> = RefCell::new(None);
+    static RETURN_LAUNCHER: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
     static PAUSE: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
     static TOUCH: RefCell<Option<TouchSink>> = RefCell::new(None);
     static TOUCH_STICK: RefCell<Option<TouchStickSink>> = RefCell::new(None);
@@ -41,6 +50,22 @@ pub fn set_canvas_id(id: &str) {
 /// Where finished file sets go: the event loop.
 pub fn set_data_sink(sink: impl Fn(Box<dyn AssetSource>) + 'static) {
     SINK.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
+}
+
+pub fn set_pack_sink(sink: impl Fn(String, String, Arc<MemSource>, Option<Dataset>) + 'static) {
+    PACK_SINK.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
+}
+
+pub fn set_pack_remove_sink(sink: impl Fn(String) + 'static) {
+    PACK_REMOVE_SINK.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
+}
+
+pub fn set_progress_sink(sink: impl Fn(Option<String>, Option<f32>) + 'static) {
+    PROGRESS_SINK.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
+}
+
+pub fn set_return_launcher_sink(sink: impl Fn() + 'static) {
+    RETURN_LAUNCHER.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
 }
 
 /// Where the touch buttons go: the event loop.
@@ -117,6 +142,74 @@ pub fn gfa_files_done() {
     SINK.with(|s| match s.borrow().as_ref() {
         Some(sink) => sink(Box::new(files)),
         None => log::error!("game files arrived before the game started"),
+    });
+}
+
+/// Begin streaming a named pack into the All-Stars launcher registry.
+#[wasm_bindgen]
+pub fn gfa_begin_pack(source_key: &str, label: &str) {
+    PACK_IN_FLIGHT.with(|p| {
+        *p.borrow_mut() = Some((source_key.to_string(), label.to_string(), MemSource::new()));
+    });
+}
+
+/// Add a file to the pack currently being staged via [`gfa_begin_pack`].
+#[wasm_bindgen]
+pub fn gfa_pack_add_file(path: &str, bytes: Vec<u8>) {
+    PACK_IN_FLIGHT.with(|p| {
+        if let Some((_, _, mem)) = p.borrow_mut().as_mut() {
+            mem.insert(path, bytes);
+        }
+    });
+}
+
+/// Commit the staged pack to the All-Stars launcher, optionally auto-launching
+/// a dataset (`"windy"`, `"gta"`, `"london69"`, `"london61"`).
+#[wasm_bindgen]
+pub fn gfa_pack_done(auto_launch_dataset: Option<String>) {
+    let Some((key, label, mem)) = PACK_IN_FLIGHT.with(|p| p.borrow_mut().take()) else {
+        log::warn!("gfa_pack_done called without gfa_begin_pack");
+        return;
+    };
+    let ds = auto_launch_dataset
+        .as_deref()
+        .and_then(|s| s.parse::<Dataset>().ok());
+    PACK_SINK.with(|s| {
+        if let Some(sink) = s.borrow().as_ref() {
+            sink(key, label, Arc::new(mem), ds);
+        }
+    });
+}
+
+/// Remove a pack from the web All-Stars launcher (e.g. when user clicks "Forget").
+#[wasm_bindgen]
+pub fn gfa_remove_pack(source_key: &str) {
+    PACK_REMOVE_SINK.with(|s| {
+        if let Some(sink) = s.borrow().as_ref() {
+            sink(source_key.to_string());
+        }
+    });
+}
+
+/// Update or clear (`progress < 0.0`) the launcher progress indicator.
+#[wasm_bindgen]
+pub fn gfa_launcher_progress(message: Option<String>, progress: f32) {
+    let msg = message.filter(|m| !m.is_empty());
+    let prog = (progress >= 0.0).then_some(progress.clamp(0.0, 1.0));
+    PROGRESS_SINK.with(|s| {
+        if let Some(sink) = s.borrow().as_ref() {
+            sink(msg, prog);
+        }
+    });
+}
+
+/// Return from a game or game title menu to the top-level All-Stars launcher.
+#[wasm_bindgen]
+pub fn gfa_return_to_launcher() {
+    RETURN_LAUNCHER.with(|s| {
+        if let Some(sink) = s.borrow().as_ref() {
+            sink();
+        }
     });
 }
 
@@ -271,22 +364,50 @@ fn set_root_attr(name: &str, value: &str) {
     if let Some(el) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.document_element())
+        && el.get_attribute(name).as_deref() != Some(value)
     {
-        if el.get_attribute(name).as_deref() != Some(value) {
-            let _ = el.set_attribute(name, value);
-        }
+        let _ = el.set_attribute(name, value);
     }
 }
 
-/// Leave the title screen for the page that chooses the game data.
-pub fn show_data_picker() {
-    if let Some(el) = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id("data-button"))
-        && let Some(button) = el.dyn_ref::<web_sys::HtmlElement>()
-    {
-        button.click();
-    }
+fn call_window_fn(name: &str, arg: Option<JsValue>) {
+    let Some(win) = web_sys::window() else {
+        return;
+    };
+    let Ok(val) = js_sys::Reflect::get(&win, &JsValue::from_str(name)) else {
+        return;
+    };
+    let Ok(func) = val.dyn_into::<js_sys::Function>() else {
+        return;
+    };
+    let _ = match arg {
+        Some(a) => func.call1(&win, &a),
+        None => func.call0(&win),
+    };
+}
+
+/// Signal to the web shell that WebGL2 + egui are ready to paint the launcher.
+pub fn notify_ready() {
+    call_window_fn("gfaReady", None);
+}
+
+/// Tell the web shell whether the top-level All-Stars launcher is visible.
+pub fn set_in_launcher(in_launcher: bool) {
+    set_root_attr(
+        "data-in-launcher",
+        if in_launcher { "true" } else { "false" },
+    );
+    call_window_fn("gfaSetInLauncher", Some(JsValue::from_bool(in_launcher)));
+}
+
+/// Open the native HTML `<dialog id="import-dialog">` from the All-Stars Import card.
+pub fn open_import_modal() {
+    call_window_fn("gfaOpenImportModal", None);
+}
+
+/// Ask the web shell to load/fetch the built-in Windy City '93 pack.
+pub fn request_windy_launch() {
+    call_window_fn("gfaLaunchWindy", None);
 }
 
 pub fn set_pause_sink(f: impl Fn() + 'static) {

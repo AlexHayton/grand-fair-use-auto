@@ -11,6 +11,7 @@ mod controls;
 mod game;
 mod gamepad;
 mod hud;
+mod launcher;
 mod map_view;
 mod menu;
 mod overlay;
@@ -23,6 +24,8 @@ mod sound;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
+#[cfg(target_arch = "wasm32")]
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gfa_assets::level::{self, Level};
@@ -37,6 +40,7 @@ use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 pub use gfa_assets::DataPath;
+pub use launcher::preview::{PackPreview, generate_pack_preview};
 
 use controls::Controls;
 use game::Game;
@@ -44,40 +48,54 @@ use gfa_sim::input::Buttons;
 use overlay::{Overlay, OverlayInfo, SimInfo};
 use scene::Scene;
 
-pub const TITLE: &str = "Grand Fair Use Auto";
+pub const TITLE: &str = "Payphone City";
 
-/// Information shown on the top-level main menu / launcher.
-#[derive(Debug, Clone, Default)]
-pub struct LauncherInfo {
-    pub has_payphone_city: bool,
-    pub saved_label: Option<String>,
-    pub saved_datasets: Vec<Dataset>,
+/// A passively discovered or user-imported local pack shown on the native All-Stars launcher.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone)]
+pub struct LauncherEntry {
+    pub source_key: String,
+    pub source_label: String,
+    pub data: DataPath,
+    pub pack: gfa_assets::packs::DetectedPack,
+    pub preview: Option<PackPreview>,
+    pub removable: bool,
 }
 
-/// Selected game data and optional target dataset returned by [`SetupHandler`].
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone)]
-pub struct SetupSelection {
-    pub data: DataPath,
-    pub game: Option<Dataset>,
-}
-
-#[derive(Debug, Clone)]
-pub enum SetupAction {
-    PlayPayphoneCity,
-    PlaySaved(Dataset),
+pub enum HostSetupAction {
+    PlayBuiltInWindy,
+    OpenData {
+        data: DataPath,
+        dataset: Dataset,
+        pack_id: String,
+    },
     ChooseArchive,
     ChooseFolder,
     Dropped(std::path::PathBuf),
-    Search,
-    Quit,
+    RemovePath(std::path::PathBuf),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub type SetupHandler = fn(SetupAction) -> Result<Option<SetupSelection>, String>;
+#[derive(Clone)]
+pub enum HostSetupResult {
+    Launch {
+        data: DataPath,
+        game: Dataset,
+    },
+    Imported {
+        entries: Vec<LauncherEntry>,
+        focus_id: Option<String>,
+    },
+    Removed,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub type SetupHandler = fn(HostSetupAction) -> Result<Option<HostSetupResult>, String>;
 
 /// Start-up options.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AppConfig {
     /// The user's game data, if found: a folder or an archive. On the web
     /// it arrives later, from the archive or folder the player selects.
@@ -86,7 +104,12 @@ pub struct AppConfig {
     pub game: Dataset,
     pub level: u32,
     pub show_menu: bool,
-    pub launcher: LauncherInfo,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub has_windy_bundle: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub launcher_entries: Vec<LauncherEntry>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub initial_selected_id: Option<String>,
     #[cfg(not(target_arch = "wasm32"))]
     pub setup: Option<SetupHandler>,
     /// `--nohd`: ignore HD packs even if present.
@@ -104,7 +127,12 @@ impl Default for AppConfig {
             game: Dataset::Gta,
             level: 1,
             show_menu: true,
-            launcher: LauncherInfo::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            has_windy_bundle: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            launcher_entries: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            initial_selected_id: None,
             #[cfg(not(target_arch = "wasm32"))]
             setup: None,
             no_hd: false,
@@ -121,6 +149,19 @@ enum UserEvent {
     /// The web build's archive or folder picker delivered the game files.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     DataReady(Box<dyn AssetSource>),
+    #[cfg(target_arch = "wasm32")]
+    WebPackReady {
+        source_key: String,
+        label: String,
+        source: Arc<gfa_assets::MemSource>,
+        auto_launch: Option<Dataset>,
+    },
+    #[cfg(target_arch = "wasm32")]
+    WebPackRemoved(String),
+    #[cfg(target_arch = "wasm32")]
+    LauncherProgress(Option<String>, Option<f32>),
+    #[cfg(target_arch = "wasm32")]
+    ReturnToLauncher,
     /// An on-screen button went down or up (the web page's touch buttons).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Touch(gfa_sim::input::Buttons, bool),
@@ -137,6 +178,12 @@ struct App {
     window: Option<Arc<Window>>,
     gfx: Option<(Gpu, WindowSurface)>,
     overlay: Option<Overlay>,
+    in_launcher: bool,
+    launcher: launcher::Launcher,
+    #[cfg(not(target_arch = "wasm32"))]
+    native_entries: Vec<LauncherEntry>,
+    #[cfg(target_arch = "wasm32")]
+    web_sources: HashMap<String, (String, Arc<gfa_assets::MemSource>)>,
     /// Loaded before the GPU was ready; becomes a [`Scene`] when it is.
     pending: Option<Level>,
     pending_hud: Option<(gfa_render::hud::HudFonts, Option<gfa_formats::fxt::Fxt>)>,
@@ -174,17 +221,44 @@ struct App {
 impl App {
     fn new(config: AppConfig, proxy: EventLoopProxy<UserEvent>) -> Self {
         let centre = 128.0 * 64.0;
-        let audio = if config.screenshot.is_some() {
+        #[allow(unused_mut)]
+        let mut audio = if config.screenshot.is_some() {
             gfa_audio::Audio::silent()
         } else {
             gfa_audio::Audio::new()
         };
-        Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        let in_launcher = config.data.is_none() && config.setup.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let in_launcher = config.show_menu;
+
+        let launcher = launcher::Launcher::new(cfg!(target_arch = "wasm32"));
+        #[cfg(not(target_arch = "wasm32"))]
+        let native_entries = {
+            let entries = config.launcher_entries.clone();
+            if config.has_windy_bundle
+                && let Some(dir) = gfa_assets::find_windy_city_dir()
+                && let Ok(dp) = DataPath::check(&dir, gfa_assets::DataPathOrigin::BesideProgram)
+                && let Ok(src) = dp.open()
+            {
+                audio.load_frontend_sfx(src.as_ref(), Dataset::WindyCity);
+            }
+            entries
+        };
+
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+        let mut app = Self {
             config,
             proxy,
             window: None,
             gfx: None,
             overlay: None,
+            in_launcher,
+            launcher,
+            #[cfg(not(target_arch = "wasm32"))]
+            native_entries,
+            #[cfg(target_arch = "wasm32")]
+            web_sources: HashMap::new(),
             pending: None,
             pending_hud: None,
             menu: None,
@@ -212,7 +286,13 @@ impl App {
             last_frame: Instant::now(),
             occluded: false,
             stats: FrameStats::new(),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let focus = app.config.initial_selected_id.clone();
+            app.rebuild_native_launcher(focus.as_deref());
         }
+        app
     }
 
     fn create_window(&mut self, event_loop: &ActiveEventLoop) {
@@ -256,60 +336,261 @@ impl App {
         }
     }
 
-    fn needs_setup(&self) -> bool {
+    fn has_launcher(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.config.data.is_none() && self.config.setup.is_some()
+            self.config.setup.is_some()
         }
         #[cfg(target_arch = "wasm32")]
         {
-            false
+            true
+        }
+    }
+
+    fn return_to_launcher(&mut self) {
+        self.audio.stop_music();
+        self.audio.pause_game(false);
+        self.menu = None;
+        self.game = None;
+        self.scene = None;
+        self.hud = None;
+        self.source = None;
+        self.pause.close();
+        self.pause_art = None;
+        self.playing_career = None;
+        self.retry_checkpoint = None;
+        self.status.clear();
+        self.in_launcher = true;
+        if let Some(w) = &self.window {
+            w.set_title(TITLE);
+            w.request_redraw();
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            web::set_playing(false);
+            web::set_in_launcher(true);
+            if let Some((_, src)) = self.web_sources.get("windy") {
+                self.audio
+                    .load_frontend_sfx(src.as_ref(), Dataset::WindyCity);
+            }
         }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn setup_action(&mut self, action: SetupAction) {
+    fn rebuild_native_launcher(&mut self, select_id: Option<&str>) {
+        let mut linked_seen = std::collections::BTreeSet::new();
+        let mut linked = Vec::new();
+        let mut cards = Vec::new();
+        for entry in &self.native_entries {
+            if linked_seen.insert(entry.source_key.clone()) {
+                linked.push(launcher::LinkedPathEntry {
+                    source_key: entry.source_key.clone(),
+                    path_display: entry.data.root.display().to_string(),
+                    removable: entry.removable,
+                });
+            }
+            cards.push((
+                launcher::LauncherCard {
+                    id: entry.pack.id.clone(),
+                    kind: launcher::LauncherCardKind::External {
+                        pack: Box::new(entry.pack.clone()),
+                        source_key: entry.source_key.clone(),
+                        source_label: entry.source_label.clone(),
+                        removable: entry.removable,
+                    },
+                    preview: None,
+                },
+                entry.preview.clone(),
+            ));
+        }
+        self.launcher
+            .rebuild_cards(self.config.has_windy_bundle, cards, linked, select_id);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn rebuild_web_launcher(&mut self, select_id: Option<&str>) {
+        let mut cards = Vec::new();
+        let mut linked = Vec::new();
+        let mut has_windy = false;
+        let mut keys: Vec<String> = self.web_sources.keys().cloned().collect();
+        keys.sort();
+        for key in keys {
+            let Some((label, src)) = self.web_sources.get(&key) else {
+                continue;
+            };
+            let packs = gfa_assets::packs::inspect_source(src.as_ref());
+            for pack in packs {
+                if pack.dataset == Dataset::WindyCity {
+                    has_windy = true;
+                    continue;
+                }
+                let prev = launcher::preview::generate_pack_preview(src.as_ref(), &pack);
+                cards.push((
+                    launcher::LauncherCard {
+                        id: pack.id.clone(),
+                        kind: launcher::LauncherCardKind::External {
+                            pack: Box::new(pack),
+                            source_key: key.clone(),
+                            source_label: label.clone(),
+                            removable: true,
+                        },
+                        preview: None,
+                    },
+                    Some(prev),
+                ));
+            }
+            if key != "windy" {
+                linked.push(launcher::LinkedPathEntry {
+                    source_key: key,
+                    path_display: label.clone(),
+                    removable: true,
+                });
+            }
+        }
+        self.launcher
+            .rebuild_cards(has_windy, cards, linked, select_id);
+    }
+
+    fn handle_launcher_action(
+        &mut self,
+        action: launcher::LauncherAction,
+        event_loop: &ActiveEventLoop,
+    ) {
+        use launcher::LauncherAction;
+        match action {
+            LauncherAction::None => {}
+            LauncherAction::Quit => {
+                self.audio.stop_music();
+                #[cfg(not(target_arch = "wasm32"))]
+                event_loop.exit();
+                #[cfg(target_arch = "wasm32")]
+                let _ = event_loop;
+            }
+            LauncherAction::LaunchBuiltInWindy => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.run_host_action(HostSetupAction::PlayBuiltInWindy);
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    if let Some((_, src)) = self.web_sources.get("windy").cloned() {
+                        self.in_launcher = false;
+                        self.config.game = Dataset::WindyCity;
+                        self.config.show_menu = true;
+                        web::set_in_launcher(false);
+                        self.accept_data(Box::new(src));
+                    } else {
+                        self.launcher
+                            .set_loading(Some("Loading Windy City '93…".into()), Some(0.05));
+                        web::request_windy_launch();
+                    }
+                }
+            }
+            LauncherAction::LaunchExternal {
+                source_key,
+                dataset,
+            } => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    if let Some(entry) = self
+                        .native_entries
+                        .iter()
+                        .find(|e| e.source_key == source_key && e.pack.dataset == dataset)
+                        .cloned()
+                    {
+                        self.run_host_action(HostSetupAction::OpenData {
+                            data: entry.data,
+                            dataset,
+                            pack_id: entry.pack.id,
+                        });
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    if let Some((_, src)) = self.web_sources.get(&source_key).cloned() {
+                        self.in_launcher = false;
+                        self.config.game = dataset;
+                        self.config.show_menu = true;
+                        web::set_in_launcher(false);
+                        self.accept_data(Box::new(src));
+                    }
+                }
+            }
+            LauncherAction::OpenImport => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.launcher.import_modal_open = true;
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    web::open_import_modal();
+                }
+            }
+            LauncherAction::ImportChooseFolder => {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.run_host_action(HostSetupAction::ChooseFolder);
+            }
+            LauncherAction::ImportChooseArchive => {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.run_host_action(HostSetupAction::ChooseArchive);
+            }
+            LauncherAction::RemovePack(source_key) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    if let Some(pos) = self
+                        .native_entries
+                        .iter()
+                        .position(|e| e.source_key == source_key)
+                    {
+                        let path = self.native_entries[pos].data.root.clone();
+                        self.native_entries.retain(|e| e.source_key != source_key);
+                        self.run_host_action(HostSetupAction::RemovePath(path));
+                        self.rebuild_native_launcher(None);
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    self.web_sources.remove(&source_key);
+                    self.rebuild_web_launcher(None);
+                }
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn run_host_action(&mut self, action: HostSetupAction) {
         let Some(handler) = self.config.setup else {
             return;
         };
         match handler(action) {
-            Ok(Some(sel)) => match sel.data.open() {
+            Ok(Some(HostSetupResult::Launch { data, game })) => match data.open() {
                 Ok(src) => {
-                    let detected = gfa_assets::Datasets::detect(src.as_ref());
-                    let target_game = sel.game.unwrap_or_else(|| {
-                        if detected.has(Dataset::Gta) {
-                            Dataset::Gta
-                        } else {
-                            detected.present.first().copied().unwrap_or(Dataset::Gta)
-                        }
-                    });
-                    if target_game != Dataset::WindyCity {
-                        let label = sel
-                            .data
-                            .root
-                            .file_name()
-                            .map(|s| s.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| sel.data.root.display().to_string());
-                        let non_windy: Vec<Dataset> = detected
-                            .present
-                            .iter()
-                            .copied()
-                            .filter(|d| *d != Dataset::WindyCity)
-                            .collect();
-                        self.config.launcher.saved_label = Some(label);
-                        self.config.launcher.saved_datasets = if non_windy.is_empty() {
-                            detected.present
-                        } else {
-                            non_windy
-                        };
-                    }
-                    self.config.game = target_game;
+                    self.in_launcher = false;
+                    self.launcher.import_modal_open = false;
+                    self.config.game = game;
                     self.config.show_menu = true;
-                    self.config.data = Some(sel.data);
+                    self.config.data = Some(data);
                     self.accept_data(src);
                 }
                 Err(e) => self.status = e.to_string(),
             },
+            Ok(Some(HostSetupResult::Imported { entries, focus_id })) => {
+                self.status.clear();
+                self.launcher.import_modal_open = false;
+                for e in entries {
+                    let exists = self.native_entries.iter().any(|existing| {
+                        existing.source_key == e.source_key
+                            && existing.pack.dataset == e.pack.dataset
+                    });
+                    if !exists {
+                        self.native_entries.push(e);
+                    }
+                }
+                self.rebuild_native_launcher(focus_id.as_deref());
+            }
+            Ok(Some(HostSetupResult::Removed)) => {
+                self.status.clear();
+            }
             Ok(None) => {}
             Err(e) => self.status = e,
         }
@@ -369,7 +650,7 @@ impl App {
                 self.apply_options(&save.career.options);
                 self.playing_career = Some(save);
             }
-            self.pause_art = Some(menu::art::Art::load(src.as_ref()));
+            self.pause_art = Some(menu::art::Art::load(src.as_ref(), self.config.game));
             self.load_level(src.as_ref());
             self.source = Some(src);
         }
@@ -846,7 +1127,7 @@ impl App {
                 .update(dt, frame.map(|(f, _)| (f.follow.pos, f.zoom)), ceiling);
         }
 
-        let needs_setup = self.needs_setup();
+        let in_launcher = self.in_launcher;
         let Some((gpu, surface)) = self.gfx.as_mut() else {
             return;
         };
@@ -919,8 +1200,7 @@ impl App {
             }
             if let Some(o) = overlay.as_mut() {
                 let info = OverlayInfo {
-                    needs_setup,
-                    launcher: &self.config.launcher,
+                    in_launcher,
                     show_notice,
                     fps,
                     frames,
@@ -963,6 +1243,7 @@ impl App {
                     view,
                     size,
                     &info,
+                    Some(&mut self.launcher),
                     self.menu.as_mut(),
                     pause_draw,
                 );
@@ -1083,14 +1364,14 @@ impl App {
                 return;
             }
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(action) = actions.setup {
-            if matches!(action, SetupAction::Quit) {
-                self.audio.stop_music();
-                event_loop.exit();
+        for sfx in self.launcher.drain_sounds() {
+            self.audio.play_menu(sfx);
+        }
+        if !matches!(actions.launcher, launcher::LauncherAction::None) {
+            self.handle_launcher_action(actions.launcher, event_loop);
+            if self.gfx.is_none() {
                 return;
             }
-            self.setup_action(action);
         }
         if let (Some(overlay), Some(save)) = (&self.overlay, &mut self.playing_career)
             && overlay.hud_filter != save.career.options.hud_filter
@@ -1124,26 +1405,13 @@ impl App {
             self.request_load(Some(kind));
         }
         if self.menu.as_ref().is_some_and(|m| m.quit) {
+            if self.has_launcher() {
+                self.return_to_launcher();
+                return;
+            }
             self.audio.stop_music();
             #[cfg(not(target_arch = "wasm32"))]
-            {
-                if self.config.setup.is_some() {
-                    self.menu = None;
-                    self.config.data = None;
-                    self.status.clear();
-                    if let Some(w) = &self.window {
-                        w.set_title(TITLE);
-                    }
-                    window.request_redraw();
-                    return;
-                }
-                event_loop.exit();
-            }
-            #[cfg(target_arch = "wasm32")]
-            {
-                self.menu = None;
-                web::show_data_picker();
-            }
+            event_loop.exit();
             return;
         }
         if let Some(section) = actions.launch
@@ -1282,7 +1550,7 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                     }
                 }
-                None if self.needs_setup() => {}
+                None if self.in_launcher => {}
                 None => {
                     self.status = if cfg!(target_arch = "wasm32") {
                         "select your game archive to begin".into()
@@ -1322,26 +1590,93 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     self.gfx = Some((gpu, surface));
                     self.build_scene();
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        web::set_in_launcher(self.in_launcher);
+                        web::notify_ready();
+                    }
                 }
                 Err(e) => {
                     log::error!("{e}");
                     event_loop.exit();
                 }
             },
-            UserEvent::DataReady(src) => self.accept_data(src),
+            UserEvent::DataReady(src) => {
+                self.in_launcher = false;
+                #[cfg(target_arch = "wasm32")]
+                web::set_in_launcher(false);
+                self.accept_data(src);
+            }
+            #[cfg(target_arch = "wasm32")]
+            UserEvent::WebPackReady {
+                source_key,
+                label,
+                source,
+                auto_launch,
+            } => {
+                let packs = gfa_assets::packs::inspect_source(source.as_ref());
+                if packs.is_empty() {
+                    self.launcher.set_loading(None, None);
+                    self.status =
+                        "No valid game data pack found in the selected files.".to_string();
+                } else {
+                    if source_key == "windy" {
+                        self.audio
+                            .load_frontend_sfx(source.as_ref(), Dataset::WindyCity);
+                    }
+                    let first_id = packs
+                        .iter()
+                        .find(|p| p.dataset != Dataset::WindyCity)
+                        .or_else(|| packs.first())
+                        .map(|p| p.id.clone());
+                    self.web_sources.insert(source_key, (label, source.clone()));
+                    self.rebuild_web_launcher(first_id.as_deref());
+                    self.launcher.set_loading(None, None);
+                    self.status.clear();
+                    if let Some(ds) = auto_launch {
+                        self.in_launcher = false;
+                        self.config.game = ds;
+                        self.config.show_menu = true;
+                        web::set_in_launcher(false);
+                        self.accept_data(Box::new(source));
+                    }
+                }
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            UserEvent::WebPackRemoved(source_key) => {
+                self.web_sources.remove(&source_key);
+                self.rebuild_web_launcher(None);
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            UserEvent::LauncherProgress(msg, progress) => {
+                self.launcher.set_loading(msg, progress);
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            UserEvent::ReturnToLauncher => {
+                self.return_to_launcher();
+            }
             #[cfg(target_arch = "wasm32")]
             UserEvent::Pause => {
-                if self.game.is_some() && self.menu.is_none() {
+                if self.game.is_some() && self.menu.is_none() && !self.in_launcher {
                     self.pause_game();
                 }
             }
             UserEvent::Touch(b, down) => {
-                if self.menu.is_none() && !self.pause.open {
+                if !self.in_launcher && self.menu.is_none() && !self.pause.open {
                     self.controls.touch(b, down)
                 }
             }
             UserEvent::TouchStick(right, x, y) => {
-                if self.menu.is_none() && !self.pause.open {
+                if !self.in_launcher && self.menu.is_none() && !self.pause.open {
                     self.controls.touch_stick(right, x, y);
                 }
             }
@@ -1367,10 +1702,10 @@ impl ApplicationHandler<UserEvent> for App {
         if matches!(event, WindowEvent::CursorLeft { .. }) {
             self.controls.cursor = None;
         }
-        let setup = self.needs_setup();
+        let in_launcher = self.in_launcher;
         #[cfg(not(target_arch = "wasm32"))]
-        if setup && let WindowEvent::DroppedFile(path) = &event {
-            self.setup_action(SetupAction::Dropped(path.clone()));
+        if in_launcher && let WindowEvent::DroppedFile(path) = &event {
+            self.run_host_action(HostSetupAction::Dropped(path.clone()));
             return;
         }
         if let WindowEvent::PinchGesture { delta, .. } = &event
@@ -1431,12 +1766,12 @@ impl ApplicationHandler<UserEvent> for App {
             }
         }
         if let (Some(o), Some(w)) = (self.overlay.as_mut(), self.window.as_ref())
-            && (o.visible || setup || self.menu.is_some() || self.pause.open)
+            && (o.visible || in_launcher || self.menu.is_some() || self.pause.open)
             && o.event(w, &event)
         {
             return;
         }
-        if (self.menu.is_some() || self.pause.open)
+        if (in_launcher || self.menu.is_some() || self.pause.open)
             && matches!(
                 event,
                 WindowEvent::KeyboardInput { .. }
@@ -1497,7 +1832,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             _ => {}
         }
-        if !setup && self.menu.is_none() && !self.pause.open {
+        if !in_launcher && self.menu.is_none() && !self.pause.open {
             self.controls.event(&event);
         }
     }
@@ -1590,6 +1925,27 @@ pub fn run_web(canvas_id: &str) {
     let proxy = event_loop.create_proxy();
     web::set_data_sink(move |src| {
         let _ = proxy.send_event(UserEvent::DataReady(src));
+    });
+    let proxy = event_loop.create_proxy();
+    web::set_pack_sink(move |source_key, label, source, auto_launch| {
+        let _ = proxy.send_event(UserEvent::WebPackReady {
+            source_key,
+            label,
+            source,
+            auto_launch,
+        });
+    });
+    let proxy = event_loop.create_proxy();
+    web::set_pack_remove_sink(move |source_key| {
+        let _ = proxy.send_event(UserEvent::WebPackRemoved(source_key));
+    });
+    let proxy = event_loop.create_proxy();
+    web::set_progress_sink(move |msg, prog| {
+        let _ = proxy.send_event(UserEvent::LauncherProgress(msg, prog));
+    });
+    let proxy = event_loop.create_proxy();
+    web::set_return_launcher_sink(move || {
+        let _ = proxy.send_event(UserEvent::ReturnToLauncher);
     });
     let proxy = event_loop.create_proxy();
     web::set_pause_sink(move || {

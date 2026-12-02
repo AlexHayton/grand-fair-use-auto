@@ -1719,9 +1719,9 @@ impl World {
                 }
                 return;
             }
-            let step_sfx =
-                self.player
-                    .update_directional(&self.map, move_angle, facing, walk_pace);
+            let step_sfx = self
+                .player
+                .update_directional(&self.map, move_angle, facing, walk_pace);
             self.car_block(ox, oy);
             if let Some(id) = step_sfx {
                 self.emit_sfx(id, self.player.x, self.player.y, self.player.layer);
@@ -1729,9 +1729,9 @@ impl World {
             if self.player_speed > 0 {
                 self.player_speed -= 1;
                 let (ox2, oy2) = (self.player.x, self.player.y);
-                let step_sfx =
-                    self.player
-                        .update_directional(&self.map, move_angle, None, walk_pace);
+                let step_sfx = self
+                    .player
+                    .update_directional(&self.map, move_angle, None, walk_pace);
                 self.car_block(ox2, oy2);
                 if let Some(id) = step_sfx {
                     self.emit_sfx(id, self.player.x, self.player.y, self.player.layer);

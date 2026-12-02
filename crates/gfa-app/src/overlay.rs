@@ -25,8 +25,7 @@ pub struct SimInfo {
 
 /// What the overlay shows this frame.
 pub struct OverlayInfo<'a> {
-    pub needs_setup: bool,
-    pub launcher: &'a crate::LauncherInfo,
+    pub in_launcher: bool,
     pub show_notice: bool,
     pub fps: f32,
     /// Frames presented since the start.
@@ -53,13 +52,24 @@ pub struct OverlayInfo<'a> {
 }
 
 /// What the menu's buttons asked for this frame.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct OverlayActions {
     /// Every gun with 99 rounds (keypad `*`).
     pub top_up: bool,
     pub launch: Option<u32>,
-    pub setup: Option<crate::SetupAction>,
+    pub launcher: crate::launcher::LauncherAction,
     pub pause: crate::pause::PauseAction,
+}
+
+impl Default for OverlayActions {
+    fn default() -> Self {
+        Self {
+            top_up: false,
+            launch: None,
+            launcher: crate::launcher::LauncherAction::None,
+            pause: crate::pause::PauseAction::None,
+        }
+    }
 }
 
 /// Everything the in-game Esc pause menu needs to draw this frame.
@@ -133,16 +143,18 @@ impl Overlay {
         view: &gfa_render::wgpu::TextureView,
         size: (u32, u32),
         info: &OverlayInfo<'_>,
+        mut launcher: Option<&mut crate::launcher::Launcher>,
         mut menu: Option<&mut crate::menu::Menu>,
         mut pause: Option<PauseDraw<'_>>,
     ) -> OverlayActions {
         let mut actions = OverlayActions::default();
         let pause_open = pause.as_ref().is_some_and(|p| p.pause.open);
+        let launcher_open = info.in_launcher && launcher.is_some();
         let draw_reticle =
-            info.reticle.is_some() && menu.is_none() && !pause_open && !info.needs_setup;
+            info.reticle.is_some() && menu.is_none() && !pause_open && !launcher_open;
         if !self.visible
             && menu.is_none()
-            && !info.needs_setup
+            && !launcher_open
             && !pause_open
             && !info.show_notice
             && !draw_reticle
@@ -151,13 +163,13 @@ impl Overlay {
         }
         let (device, queue) = (&gpu.device, &gpu.queue);
         let mut input = self.state.take_egui_input(window);
-        if info.needs_setup || menu.is_some() || pause_open {
+        if launcher_open || menu.is_some() || pause_open {
             inject_gamepad_nav(&mut input.events, info.gamepad_nav);
         }
         let mut debug_view = self.debug_view;
         let mut hud_filter = self.hud_filter;
         let show_debug = self.visible;
-        let show_ui_cursor = info.needs_setup || menu.is_some() || pause_open || show_debug;
+        let show_ui_cursor = launcher_open || menu.is_some() || pause_open || show_debug;
         let mut output = self.ctx.run_ui(input, |ui| {
             if draw_reticle
                 && !show_debug
@@ -174,8 +186,10 @@ impl Overlay {
                         egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(info.status));
                     });
             }
-            if info.needs_setup {
-                draw_main_menu(ui, info, &mut actions);
+            if let Some(l) = launcher.as_deref_mut()
+                && info.in_launcher
+            {
+                actions.launcher = l.draw(ui, info.status);
             } else if let Some(menu) = menu.as_deref_mut() {
                 actions.launch = menu.draw(ui, info.status);
             } else {
@@ -203,7 +217,7 @@ impl Overlay {
                         });
                 }
             }
-            if show_ui_cursor {
+            if show_ui_cursor && !ui.ctx().input(|i| i.any_touches()) {
                 let (hover_pos, primary_down) = ui
                     .ctx()
                     .input(|i| (i.pointer.hover_pos(), i.pointer.primary_down()));
@@ -491,251 +505,4 @@ fn panel(
         ui.separator();
         ui.monospace(text);
     }
-}
-
-fn launcher_card_frame(border: egui::Color32) -> egui::Frame {
-    egui::Frame::new()
-        .fill(egui::Color32::from_rgb(21, 25, 34))
-        .stroke(egui::Stroke::new(1.5, border))
-        .corner_radius(egui::CornerRadius::same(8))
-        .inner_margin(egui::Margin::symmetric(20, 16))
-}
-
-fn dataset_play_label(ds: gfa_assets::Dataset) -> &'static str {
-    match ds {
-        gfa_assets::Dataset::Gta => "Play Classic Grand Theft Auto",
-        gfa_assets::Dataset::London69 => "Play GTA London 1969",
-        gfa_assets::Dataset::London61 => "Play GTA London 1961",
-        gfa_assets::Dataset::WindyCity => "Play Payphone City",
-    }
-}
-
-fn draw_main_menu(ui: &mut egui::Ui, info: &OverlayInfo<'_>, actions: &mut OverlayActions) {
-    let gold = egui::Color32::from_rgb(242, 193, 78);
-    let emerald = egui::Color32::from_rgb(76, 224, 138);
-    let muted = egui::Color32::from_rgb(162, 165, 174);
-    let text_primary = egui::Color32::from_rgb(235, 236, 240);
-    let border_subtle = egui::Color32::from_rgb(43, 46, 54);
-    let border_featured = egui::Color32::from_rgba_unmultiplied(76, 224, 138, 120);
-
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(egui::Color32::from_rgb(13, 15, 20)))
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                let avail_w = ui.available_width();
-                let card_w = (avail_w - 48.0).clamp(320.0, 600.0);
-                let side_pad = ((avail_w - card_w) * 0.5).max(16.0);
-                ui.add_space(28.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(side_pad);
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(card_w, 0.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.set_width(card_w);
-                            ui.label(
-                                egui::RichText::new("GRAND FAIR USE AUTO")
-                                    .size(30.0)
-                                    .strong()
-                                    .color(gold),
-                            );
-                            ui.add_space(4.0);
-                            ui.label(
-                                egui::RichText::new(
-                                    "Play the built-in Payphone City campaign or bring your own 1997 game data.",
-                                )
-                                .size(14.5)
-                                .color(muted),
-                            );
-                            ui.add_space(20.0);
-
-                            // Section 1: Payphone City (built-in campaign)
-                            launcher_card_frame(border_featured).show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        egui::RichText::new("PAYPHONE CITY")
-                                            .size(19.0)
-                                            .strong()
-                                            .color(text_primary),
-                                    );
-                                    ui.add_space(6.0);
-                                    egui::Frame::new()
-                                        .fill(egui::Color32::from_rgba_unmultiplied(76, 224, 138, 30))
-                                        .stroke(egui::Stroke::new(1.0, border_featured))
-                                        .corner_radius(egui::CornerRadius::same(4))
-                                        .inner_margin(egui::Margin::symmetric(8, 2))
-                                        .show(ui, |ui| {
-                                            ui.label(
-                                                egui::RichText::new("BUILT-IN")
-                                                    .size(11.5)
-                                                    .strong()
-                                                    .color(emerald),
-                                            );
-                                        });
-                                });
-                                ui.add_space(6.0);
-                                ui.label(
-                                    egui::RichText::new(
-                                        "Original 1993 Chicago-inspired campaign — 5 payphone missions, elevated El tracks, Lower Wacker, and original 5-station radio.",
-                                    )
-                                    .size(13.5)
-                                    .color(muted),
-                                );
-                                ui.add_space(12.0);
-                                let play_btn = egui::Button::new(
-                                    egui::RichText::new("  Play Payphone City  ")
-                                        .size(15.5)
-                                        .strong()
-                                        .color(egui::Color32::from_rgb(17, 19, 24)),
-                                )
-                                .fill(gold)
-                                .corner_radius(egui::CornerRadius::same(6))
-                                .min_size(egui::vec2(200.0, 38.0));
-                                if ui
-                                    .add_enabled(info.launcher.has_payphone_city, play_btn)
-                                    .clicked()
-                                {
-                                    actions.setup =
-                                        Some(crate::SetupAction::PlayPayphoneCity);
-                                }
-                                if !info.launcher.has_payphone_city {
-                                    ui.add_space(6.0);
-                                    ui.label(
-                                        egui::RichText::new(
-                                            "Built-in campaign not packed yet. Run: cargo run -p gfa-tool -- pack campaigns/windy_city",
-                                        )
-                                        .size(12.5)
-                                        .color(muted),
-                                    );
-                                }
-                            });
-
-                            ui.add_space(14.0);
-
-                            // Section 2: Bring Your Own Game
-                            launcher_card_frame(border_subtle).show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.label(
-                                    egui::RichText::new("BRING YOUR OWN GAME")
-                                        .size(17.5)
-                                        .strong()
-                                        .color(text_primary),
-                                );
-                                ui.add_space(4.0);
-                                ui.label(
-                                    egui::RichText::new(
-                                        "Supports Classic Grand Theft Auto, GTA London 1969, and GTA London 1961.",
-                                    )
-                                    .size(13.5)
-                                    .color(egui::Color32::from_rgb(220, 222, 230)),
-                                );
-
-                                if let Some(label) = &info.launcher.saved_label
-                                    && !info.launcher.saved_datasets.is_empty()
-                                {
-                                    ui.add_space(10.0);
-                                    ui.label(
-                                        egui::RichText::new(format!("Ready to play: {label}"))
-                                            .size(13.0)
-                                            .color(emerald),
-                                    );
-                                    ui.add_space(6.0);
-                                    ui.horizontal_wrapped(|ui| {
-                                        for &ds in &info.launcher.saved_datasets {
-                                            let btn = egui::Button::new(
-                                                egui::RichText::new(dataset_play_label(ds))
-                                                    .size(13.5)
-                                                    .strong()
-                                                    .color(text_primary),
-                                            )
-                                            .fill(egui::Color32::from_rgb(38, 43, 56))
-                                            .stroke(egui::Stroke::new(1.0, gold.gamma_multiply(0.6)))
-                                            .corner_radius(egui::CornerRadius::same(5))
-                                            .min_size(egui::vec2(0.0, 32.0));
-                                            if ui.add(btn).clicked() {
-                                                actions.setup =
-                                                    Some(crate::SetupAction::PlaySaved(ds));
-                                            }
-                                        }
-                                    });
-                                }
-
-                                ui.add_space(12.0);
-                                egui::Frame::new()
-                                    .fill(egui::Color32::from_rgb(15, 18, 25))
-                                    .stroke(egui::Stroke::new(1.5, egui::Color32::from_rgb(70, 76, 90)))
-                                    .corner_radius(egui::CornerRadius::same(6))
-                                    .inner_margin(egui::Margin::symmetric(16, 14))
-                                    .show(ui, |ui| {
-                                        ui.set_width(ui.available_width());
-                                        ui.label(
-                                            egui::RichText::new(
-                                                "Drop a game folder, .rar, or .zip archive here",
-                                            )
-                                            .size(13.5)
-                                            .color(muted),
-                                        );
-                                    });
-
-                                ui.add_space(10.0);
-                                ui.horizontal(|ui| {
-                                    let btn_archive = egui::Button::new(
-                                        egui::RichText::new("Choose .rar / .zip…").size(13.5),
-                                    )
-                                    .min_size(egui::vec2(0.0, 32.0));
-                                    if ui.add(btn_archive).clicked() {
-                                        actions.setup = Some(crate::SetupAction::ChooseArchive);
-                                    }
-                                    let btn_folder = egui::Button::new(
-                                        egui::RichText::new("Choose game folder…").size(13.5),
-                                    )
-                                    .min_size(egui::vec2(0.0, 32.0));
-                                    if ui.add(btn_folder).clicked() {
-                                        actions.setup = Some(crate::SetupAction::ChooseFolder);
-                                    }
-                                });
-
-                                ui.add_space(8.0);
-                                if ui
-                                    .link(
-                                        egui::RichText::new("Search Google for GTA 1 Directors Cut")
-                                            .size(13.0)
-                                            .color(gold),
-                                    )
-                                    .clicked()
-                                {
-                                    actions.setup = Some(crate::SetupAction::Search);
-                                }
-                            });
-
-                            if !info.status.is_empty() {
-                                ui.add_space(12.0);
-                                launcher_card_frame(egui::Color32::from_rgb(220, 120, 76)).show(
-                                    ui,
-                                    |ui| {
-                                        ui.set_width(ui.available_width());
-                                        ui.colored_label(
-                                            egui::Color32::from_rgb(255, 196, 130),
-                                            info.status,
-                                        );
-                                    },
-                                );
-                            }
-
-                            ui.add_space(14.0);
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .button(egui::RichText::new("Quit (Esc)").size(13.0).color(muted))
-                                    .clicked()
-                                {
-                                    actions.setup = Some(crate::SetupAction::Quit);
-                                }
-                            });
-                            ui.add_space(24.0);
-                        },
-                    );
-                });
-            });
-        });
 }

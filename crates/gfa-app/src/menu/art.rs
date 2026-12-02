@@ -3,17 +3,28 @@ use egui::{
     Align, Color32, ColorImage, CornerRadius, Rect, Stroke, StrokeKind, TextureHandle,
     TextureOptions, Ui, Vec2, pos2, vec2,
 };
-use gfa_assets::AssetSource;
+use gfa_assets::{AssetSource, Dataset};
 use gfa_formats::{fon::Font, screen};
 use std::collections::HashMap;
 
 pub struct Art {
+    base_dir: &'static str,
     palette: Option<screen::Palette>,
     fonts: HashMap<String, Font>,
     reflections: HashMap<String, TextureHandle>,
     textures: HashMap<String, Option<TextureHandle>>,
     last_hovered: Option<egui::Id>,
     pending_hover_tick: bool,
+}
+
+fn read_with_fallback(src: &dyn AssetSource, base_dir: &str, filename: &str) -> Option<Vec<u8>> {
+    src.read(&format!("{base_dir}/{filename}"))
+        .ok()
+        .or_else(|| {
+            (base_dir != "GTADATA")
+                .then(|| src.read(&format!("GTADATA/{filename}")).ok())
+                .flatten()
+        })
 }
 
 impl Art {
@@ -24,22 +35,20 @@ impl Art {
     pub fn take_hover_tick(&mut self) -> bool {
         std::mem::take(&mut self.pending_hover_tick)
     }
-    pub fn load(src: &dyn AssetSource) -> Self {
-        let palette = src
-            .read("GTADATA/F_PAL.RAW")
-            .ok()
+    pub fn load(src: &dyn AssetSource, dataset: Dataset) -> Self {
+        let base_dir = dataset.base_dir();
+        let palette = read_with_fallback(src, base_dir, "F_PAL.RAW")
             .and_then(|b| screen::parse_palette(&b).ok());
         let mut fonts = HashMap::new();
         for name in ["MHEAD", "MTEXT", "MMISS", "KEY", "CITY1", "CITY3", "CITY4"] {
-            if let Some(f) = src
-                .read(&format!("GTADATA/F_{name}.FON"))
-                .ok()
+            if let Some(f) = read_with_fallback(src, base_dir, &format!("F_{name}.FON"))
                 .and_then(|b| Font::parse(&b).ok())
             {
                 fonts.insert(name.into(), f);
             }
         }
         Self {
+            base_dir,
             palette,
             fonts,
             reflections: HashMap::new(),
@@ -114,6 +123,11 @@ impl<'a> Canvas<'a> {
         let menu = self.rect(0., 0., 640., 480.);
         let top = self
             .load_picture(logo, false)
+            .or_else(|| {
+                logo.starts_with("F_LOGOE")
+                    .then(|| self.load_picture("F_LOGOE0", false))
+                    .flatten()
+            })
             .or_else(|| self.load_picture("F_LOGO0", false));
         let bottom = self.load_picture(lower, true);
 
@@ -143,16 +157,30 @@ impl<'a> Canvas<'a> {
             self.paint(id, self.rect(x, y, w as f32, h as f32));
         }
     }
+    pub fn picture_bottom_left(&mut self, stem: &str, x: f32, margin_bottom: f32) {
+        if let Some((id, [w, h])) = self.load_picture(stem, false) {
+            let y = 480. - h as f32 - margin_bottom;
+            self.paint(id, self.rect(x, y, w as f32, h as f32));
+        }
+    }
+    pub fn picture_bottom_right(&mut self, stem: &str, margin_right: f32, margin_bottom: f32) {
+        if let Some((id, [w, h])) = self.load_picture(stem, false) {
+            let x = 640. - w as f32 - margin_right;
+            let y = 480. - h as f32 - margin_bottom;
+            self.paint(id, self.rect(x, y, w as f32, h as f32));
+        }
+    }
     fn load_picture(
         &mut self,
         stem: &str,
         backdrop: bool,
     ) -> Option<(egui::TextureId, [usize; 2])> {
+        let base_dir = self.art.base_dir;
         let t = self.art.textures.entry(stem.into()).or_insert_with(|| {
             // GTA8 blits indexed RATs through the VGA DAC. Old browser caches
             // containing only the RGB masters can still draw those pictures.
             let indexed = self.art.palette.as_ref().and_then(|pal| {
-                let bytes = self.src.read(&format!("GTADATA/{stem}.RAT")).ok()?;
+                let bytes = read_with_fallback(self.src, base_dir, &format!("{stem}.RAT"))?;
                 let img = screen::parse_rat(&bytes, stem).ok()?;
                 let pixels = img
                     .pixels
@@ -165,7 +193,7 @@ impl<'a> Canvas<'a> {
                 Some(ColorImage::new([img.width, img.height], pixels))
             });
             let img = indexed.or_else(|| {
-                let b = self.src.read(&format!("GTADATA/{stem}.RAW")).ok()?;
+                let b = read_with_fallback(self.src, base_dir, &format!("{stem}.RAW"))?;
                 let (w, h) = screen::screen_size(stem, b.len() / 3)?;
                 (b.len() == w * h * 3).then(|| ColorImage::from_rgb([w, h], &b))
             })?;
@@ -393,7 +421,7 @@ mod tests {
         let mut src = gfa_assets::MemSource::new();
         src.insert("GTADATA/F_LOGO0.RAW", vec![32; 640 * 168 * 3]);
         src.insert("GTADATA/F_LOWER0.RAW", vec![96; 640 * 312 * 3]);
-        let mut art = Art::load(&src);
+        let mut art = Art::load(&src, Dataset::Gta);
         let ctx = egui::Context::default();
         for (size, uv_min) in [
             (vec2(1280., 480.), pos2(-0.5, -168. / 312.)),
@@ -434,7 +462,7 @@ mod tests {
     #[test]
     fn hover_ticks_once_per_entered_action() {
         let src = gfa_assets::MemSource::new();
-        let mut art = Art::load(&src);
+        let mut art = Art::load(&src, Dataset::Gta);
         let ctx = egui::Context::default();
         let area = Rect::from_min_size(egui::Pos2::ZERO, vec2(640., 480.));
 
@@ -464,5 +492,58 @@ mod tests {
         assert!(!step(Some(pos2(212., 228.))));
         // Moving onto "Options" triggers a new tick.
         assert!(step(Some(pos2(210., 268.))));
+    }
+
+    #[test]
+    fn london_prefers_uk_art_and_palette_over_base_gtadata() {
+        let mut src = gfa_assets::MemSource::new();
+        // Base GTA palette & images (value 1 -> dark gray)
+        let mut gta_pal = vec![0u8; 768];
+        gta_pal[3..6].copy_from_slice(&[20, 20, 20]);
+        src.insert("GTADATA/F_PAL.RAW", gta_pal);
+        src.insert("GTADATA/F_LOGO0.RAT", vec![1; 640 * 168]);
+        src.insert("GTADATA/F_LOWER0.RAT", vec![1; 640 * 312]);
+
+        // London UK palette & images (value 1 -> crimson)
+        let mut uk_pal = vec![0u8; 768];
+        uk_pal[3..6].copy_from_slice(&[203, 40, 60]);
+        src.insert("GTADATA/UK/F_PAL.RAW", uk_pal);
+        src.insert("GTADATA/UK/F_LOGO0.RAT", vec![1; 640 * 168]);
+        src.insert("GTADATA/UK/F_LOWER0.RAT", vec![1; 640 * 312]);
+        // Fallback-only asset present in GTADATA/ but omitted from GTADATA/UK/
+        src.insert("GTADATA/F_BMG.RAW", vec![64; 100 * 50 * 3]);
+
+        let mut art = Art::load(&src, Dataset::London69);
+        assert_eq!(art.base_dir, "GTADATA/UK");
+
+        let ctx = egui::Context::default();
+        let area = Rect::from_min_size(egui::Pos2::ZERO, vec2(640., 480.));
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(area),
+                ..Default::default()
+            },
+            |ui| {
+                let mut c = Canvas::new(ui, &mut art, &src);
+                c.background("F_LOGO0", "F_LOWER0");
+                c.picture_bottom_left("F_BMG", 27., 22.);
+            },
+        );
+        let lower_id = art.reflections["F_LOWER0"].id();
+        let all_crimson = output
+            .textures_delta
+            .set
+            .get(&lower_id)
+            .map(|deltas| {
+                let egui::ImageData::Color(image) = &deltas[0].image;
+                image
+                    .pixels
+                    .iter()
+                    .all(|&px| px == Color32::from_rgb(203, 40, 60))
+            })
+            .unwrap_or(false);
+        output.textures_delta.clear();
+        assert!(all_crimson);
+        assert!(art.textures.get("F_BMG").is_some_and(Option::is_some));
     }
 }

@@ -1,10 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-in-launcher="true" data-playing="false">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <!-- Added to a phone's home screen, the page opens without the browser's
-         bars: full screen where the full-screen button is not offered (iPhone). -->
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -12,77 +10,290 @@
          cannot be sent anywhere else. -->
     <meta http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'" />
-    <title>Grand Fair Use Auto</title>
+    <title>Payphone City</title>
     <meta name="gfa-release-tag" content="__GFA_RELEASE_TAG__" />
     <meta name="gfa-release-repo" content="__GFA_RELEASE_REPO__" />
     <link data-trunk rel="rust" data-wasm-opt="2" />
     <style>
       :root {
-        --bg: #000;
-        --panel: #15171c;
-        --text: #e8e6e1;
-        --muted: #9a978f;
+        --bg: #070910;
+        --panel: #151820;
+        --text: #e8eaef;
+        --muted: #9aa2b6;
         --accent: #f2c14e;
-        --line: #2b2e36;
+        --line: #323848;
         --key: clamp(48px, 13vw, 66px);
       }
-      html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden;
-        font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); }
-      canvas { display: block; width: 100vw; height: 100vh; outline: none; touch-action: none; }
-      #data-panel { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
-        overflow-y: auto; background: radial-gradient(ellipse at top, #1d2028, #000 70%); }
-      #data-panel[hidden] { display: none; }
-      .card { width: 100%; max-width: 540px; box-sizing: border-box; background: var(--panel);
-        border: 1px solid var(--line); border-radius: 10px; padding: 24px; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
-      .card h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: .01em; color: var(--accent); }
-      .card .lede { margin: 0 0 18px; color: var(--muted); }
-      .menu-section { border: 1px solid var(--line); border-radius: 8px; padding: 16px;
-        margin-bottom: 14px; background: #191c24; }
-      .menu-section.featured { border-color: rgba(76, 224, 138, .48); }
-      .section-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
-      .section-head h2 { margin: 0; font-size: 16px; letter-spacing: .02em; }
-      .badge { font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 2px 7px; border-radius: 4px;
-        color: #4ce08a; background: rgba(76, 224, 138, .12); border: 1px solid rgba(76, 224, 138, .45); }
-      .menu-section p { margin: 0 0 10px; }
-      .supported { font-size: 13.5px; color: #dfe1e8; }
-      .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
-      .search { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
-      .search a { font-size: 14px; color: var(--accent); }
-      #drop-zone { border: 2px dashed var(--muted); border-radius: 6px; padding: 14px; margin-bottom: 10px; color: var(--muted); }
-      #drop-zone.dragging { border-color: var(--accent); color: var(--text); }
-      .note { margin: 0; color: var(--muted); font-size: 13px; }
-      button { font: inherit; cursor: pointer; border-radius: 6px; padding: 8px 14px;
-        border: 1px solid var(--line); background: #22252d; color: var(--text); }
+      html, body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        overflow: hidden;
+        font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: var(--text);
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        outline: none;
+        touch-action: none;
+      }
+
+      /* Brief CRT boot splash while WebGL2 + WASM initializes */
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: radial-gradient(ellipse at center, #111626, #070910 72%);
+        color: var(--accent);
+        z-index: 5;
+        text-align: center;
+        padding: 24px;
+      }
+      #boot-splash[hidden] { display: none; }
+      #boot-splash .boot-box {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 20px 28px;
+        background: rgba(16, 19, 28, 0.92);
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+      }
+      #boot-splash h1 {
+        margin: 0 0 6px;
+        font-size: 22px;
+        letter-spacing: 0.06em;
+      }
+      #boot-splash p {
+        margin: 0;
+        font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        color: var(--muted);
+      }
+
+      /* Native <dialog> modals: plain text only, zero logos/icons */
+      dialog {
+        box-sizing: border-box;
+        width: min(540px, calc(100vw - 24px));
+        max-height: calc(100dvh - 32px);
+        margin: auto;
+        padding: 22px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel);
+        color: var(--text);
+        box-shadow: 0 16px 48px rgba(0, 0, 0, 0.7);
+      }
+      dialog[open] {
+        display: block;
+        overflow-y: auto;
+      }
+      dialog:modal {
+        overscroll-behavior: contain;
+      }
+      dialog::backdrop {
+        overflow: hidden;
+        overscroll-behavior: contain;
+        background: rgba(4, 6, 12, 0.78);
+        backdrop-filter: blur(3px);
+      }
+      dialog h1 {
+        margin: 0 0 10px;
+        font-size: 18px;
+        font-weight: 600;
+        color: var(--text);
+      }
+      .helper-text {
+        margin: 0 0 14px;
+        font-size: 13.5px;
+        line-height: 1.5;
+        color: #cdd2df;
+      }
+      #drop-zone {
+        border: 2px dashed var(--line);
+        border-radius: 6px;
+        padding: 12px 14px;
+        margin: 0 0 12px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      #drop-zone.dragging {
+        border-color: var(--accent);
+        color: var(--text);
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        margin-bottom: 10px;
+      }
+      .note {
+        margin: 0 0 10px;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .row {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin-top: 8px;
+      }
+      .dialog-footer {
+        display: flex;
+        justify-content: flex-end;
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+      }
+      button {
+        font: inherit;
+        cursor: pointer;
+        border-radius: 6px;
+        padding: 8px 14px;
+        border: 1px solid var(--line);
+        background: #222632;
+        color: var(--text);
+      }
       button.small { padding: 3px 10px; font-size: 13px; }
-      button.primary { background: var(--accent); color: #111; border-color: var(--accent);
-        font-weight: 600; padding: 10px 18px; }
-      button:disabled { opacity: .5; cursor: progress; }
+      button.primary {
+        background: var(--accent);
+        color: #111;
+        border-color: var(--accent);
+        font-weight: 600;
+      }
+      button:disabled { opacity: 0.5; cursor: progress; }
       button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-      .link { background: none; border: none; padding: 0; color: var(--muted); text-decoration: underline; cursor: pointer; }
-      .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
-      #career-error { position: fixed; bottom: 1em; left: 1em; padding: .5em; background: var(--panel); z-index: 2; }
-      #status { min-height: 1.4em; margin-top: 12px; color: var(--text); overflow-wrap: anywhere; }
-      progress { width: 100%; height: 6px; margin-top: 10px; accent-color: var(--accent); }
+      .link {
+        background: none;
+        border: none;
+        padding: 0;
+        color: var(--muted);
+        text-decoration: underline;
+        cursor: pointer;
+      }
+      #status {
+        min-height: 1.3em;
+        margin-top: 8px;
+        font-size: 13px;
+        color: var(--text);
+        overflow-wrap: anywhere;
+      }
+      progress {
+        width: 100%;
+        height: 6px;
+        margin-top: 8px;
+        accent-color: var(--accent);
+      }
       progress[hidden] { display: none; }
-      #corner { position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
-        display: flex; gap: 8px; }
-      #corner button { opacity: .6; background: rgba(20, 22, 28, .7); }
+
+      /* Corner utility buttons */
+      #corner {
+        position: fixed;
+        top: max(12px, env(safe-area-inset-top));
+        right: max(12px, env(safe-area-inset-right));
+        display: flex;
+        gap: 8px;
+        z-index: 3;
+      }
+      #corner button {
+        opacity: 0.78;
+        background: rgba(16, 19, 28, 0.78);
+        font-size: 13px;
+        padding: 6px 11px;
+      }
       #corner button:hover { opacity: 1; }
       #corner button[hidden] { display: none; }
+      html[data-in-launcher="true"] #launcher-button { display: none; }
+      html[data-in-launcher="false"] #downloads-button { display: none; }
+      html[data-playing="true"] #launcher-button { display: none; }
+
+      #career-error {
+        position: fixed;
+        bottom: 1em;
+        left: 1em;
+        padding: 0.5em 0.75em;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        z-index: 4;
+      }
+
+      /* Desktop native downloads dialog */
+      .dl-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+      .dl-head a { font-size: 12.5px; color: var(--muted); text-decoration: underline; }
+      .dl-links { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+      .dl-btn {
+        display: inline-flex;
+        align-items: center;
+        padding: 7px 12px;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+        background: #222632;
+        color: var(--text);
+        text-decoration: none;
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .dl-btn:hover { border-color: var(--muted); }
+      .dl-btn.recommended { border-color: var(--accent); color: var(--accent); }
+      #linux-install summary { cursor: pointer; color: var(--muted); font-size: 13px; user-select: none; }
+      #linux-install[open] summary { color: var(--text); margin-bottom: 8px; }
+      #linux-install a { color: var(--accent); }
+      #linux-install code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .cmd-wrap { position: relative; margin: 8px 0; }
+      .cmd-wrap pre {
+        margin: 0;
+        padding: 10px 64px 10px 10px;
+        border-radius: 6px;
+        background: #0d0f13;
+        border: 1px solid var(--line);
+        overflow-x: auto;
+      }
+      .cmd-wrap button { position: absolute; top: 6px; right: 6px; }
 
       /* Touch screens: classic D-pad or modern context-aware twin-stick overlay. */
-      #touch { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between;
-        align-items: flex-end; pointer-events: none; box-sizing: border-box;
+      #touch {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        pointer-events: none;
+        box-sizing: border-box;
         padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-        user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
       #touch[hidden], html:not([data-playing="true"]) #touch { display: none; }
       #touch .pad, #touch .acts, #touch .modern-left, #touch .modern-right { pointer-events: auto; }
       #touch .pad, #touch .acts { display: grid; gap: 8px; }
       #touch .pad { grid-template-columns: repeat(3, var(--key)); grid-template-rows: repeat(3, var(--key)); }
       #touch .acts { grid-template-columns: repeat(2, var(--key)); grid-auto-rows: var(--key); }
-      #touch button { width: var(--key); height: var(--key); padding: 0; border-radius: 50%;
-        background: rgba(20, 22, 28, .45); border: 1px solid rgba(255, 255, 255, .28); color: #fff;
-        font-weight: 600; font-size: 14px; touch-action: none; -webkit-tap-highlight-color: transparent; }
+      #touch button {
+        width: var(--key);
+        height: var(--key);
+        padding: 0;
+        border-radius: 50%;
+        background: rgba(20, 22, 28, .45);
+        border: 1px solid rgba(255, 255, 255, .28);
+        color: #fff;
+        font-weight: 600;
+        font-size: 14px;
+        touch-action: none;
+        -webkit-tap-highlight-color: transparent;
+      }
       #touch .pad button { font-size: 20px; border-radius: 14px; }
       #touch button.down { background: rgba(242, 193, 78, .65); color: #111; }
       #touch [data-key="up"] { grid-area: 1 / 2; }
@@ -92,28 +303,47 @@
       #pause-game { position: fixed; right: 12px; top: 64px; pointer-events: auto; }
       #touch .gun { font-size: 12px; }
 
-      /* Switch between Classic D-pad and Modern twin-stick overlay */
       html:not([data-classic-controls="true"]) #touch .classic-only { display: none; }
       html[data-classic-controls="true"] #touch .modern-only { display: none; }
 
-      /* Virtual thumbsticks */
       .modern-left, .modern-right { display: flex; flex-direction: column; align-items: center; gap: 10px; }
       .modern-right { align-items: flex-end; }
       .mini-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
       #touch .mini-acts button { width: clamp(44px, 11vw, 54px); height: clamp(44px, 11vw, 54px); font-size: 12px; }
-      .stick { position: relative; width: clamp(120px, 28vw, 152px); height: clamp(120px, 28vw, 152px);
-        border-radius: 50%; background: rgba(20, 22, 28, .38);
-        border: 2px solid rgba(255, 255, 255, .24); touch-action: none;
-        display: grid; place-items: center; box-sizing: border-box; }
+      .stick {
+        position: relative;
+        width: clamp(120px, 28vw, 152px);
+        height: clamp(120px, 28vw, 152px);
+        border-radius: 50%;
+        background: rgba(20, 22, 28, .38);
+        border: 2px solid rgba(255, 255, 255, .24);
+        touch-action: none;
+        display: grid;
+        place-items: center;
+        box-sizing: border-box;
+      }
       .stick.firing { border-color: rgba(255, 120, 70, .85); box-shadow: 0 0 18px rgba(255, 120, 70, .35) inset; }
-      .stick .stick-label { position: absolute; bottom: 10px; font-size: 11px; letter-spacing: .04em;
-        text-transform: uppercase; color: rgba(255, 255, 255, .45); pointer-events: none; }
-      .stick .knob { width: 46%; height: 46%; border-radius: 50%;
-        background: rgba(242, 193, 78, .55); border: 2px solid rgba(255, 255, 255, .55);
-        box-shadow: 0 4px 12px rgba(0, 0, 0, .45); pointer-events: none; will-change: transform; }
+      .stick .stick-label {
+        position: absolute;
+        bottom: 10px;
+        font-size: 11px;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, .45);
+        pointer-events: none;
+      }
+      .stick .knob {
+        width: 46%;
+        height: 46%;
+        border-radius: 50%;
+        background: rgba(242, 193, 78, .55);
+        border: 2px solid rgba(255, 255, 255, .55);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, .45);
+        pointer-events: none;
+        will-change: transform;
+      }
       .stick.firing .knob { background: rgba(255, 120, 70, .85); }
 
-      /* Context-aware driving pedals in Modern mode */
       .pedals { display: none; gap: 10px; align-items: flex-end; }
       #touch .pedals button { width: clamp(58px, 15vw, 76px); height: clamp(58px, 15vw, 76px); border-radius: 16px; }
       #touch .pedals button[data-key="up"] { height: clamp(78px, 20vw, 102px); background: rgba(74, 180, 108, .42); }
@@ -125,98 +355,75 @@
       html[data-control-mode="tank"] #touch .foot-only { display: flex; }
       html[data-control-mode="tank"] #touch .pedals button { width: clamp(48px, 12vw, 60px); height: clamp(48px, 12vw, 60px); }
       .tank-row { display: flex; gap: 10px; align-items: flex-end; }
-
-      /* Desktop native downloads and Linux instructions. */
-      #desktop-downloads { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
-      #desktop-downloads[hidden] { display: none; }
-      .dl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
-      .dl-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
-      .dl-head a { font-size: 12px; color: var(--muted); text-decoration: underline; }
-      .dl-head a:hover { color: var(--text); }
-      .dl-links { display: flex; flex-wrap: wrap; gap: 8px; }
-      .dl-btn { display: inline-flex; align-items: center; padding: 7px 12px; border-radius: 6px;
-        border: 1px solid var(--line); background: #22252d; color: var(--text); text-decoration: none;
-        font-size: 13px; font-weight: 500; }
-      .dl-btn:hover { border-color: var(--muted); }
-      .dl-btn.recommended { border-color: var(--accent); color: var(--accent); }
-      .dl-btn:focus-visible, .dl-head a:focus-visible, #linux-install summary:focus-visible, #linux-install a:focus-visible {
-        outline: 2px solid var(--accent); outline-offset: 2px; }
-      #linux-install { margin-top: 12px; }
-      #linux-install summary { cursor: pointer; color: var(--muted); font-size: 13px; user-select: none; }
-      #linux-install summary:hover { color: var(--text); }
-      #linux-install[open] summary { color: var(--text); margin-bottom: 8px; }
-      #linux-install a { color: var(--accent); }
-      #linux-install code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-      .cmd-wrap { position: relative; margin: 8px 0; }
-      .cmd-wrap pre { margin: 0; padding: 10px 64px 10px 10px; border-radius: 6px; background: #0d0f13;
-        border: 1px solid var(--line); overflow-x: auto; }
-      .cmd-wrap button { position: absolute; top: 6px; right: 6px; }
     </style>
   </head>
   <body>
     <canvas id="gfa-canvas" tabindex="0"></canvas>
 
-    <div id="data-panel">
-      <div class="card">
-        <h1>Grand Fair Use Auto</h1>
-        <p class="lede">Play the built-in Payphone City campaign or bring your own 1997 game data.</p>
-
-        <section class="menu-section featured" aria-label="Payphone City">
-          <div class="section-head">
-            <h2>Payphone City</h2>
-            <span class="badge">BUILT-IN</span>
-          </div>
-          <p class="note">Original 1993 Chicago-inspired campaign — 5 payphone missions, elevated El tracks, Lower Wacker, and original 5-station radio. Play natively via the desktop download below, or select a packed <code>campaigns/windy_city/dist</code> folder or zip below to play in the browser.</p>
-        </section>
-
-        <section class="menu-section" aria-label="Bring Your Own Game">
-          <div class="section-head">
-            <h2>Bring Your Own Game</h2>
-          </div>
-          <p class="supported">Supports Classic Grand Theft Auto, GTA London 1969, and GTA London 1961.</p>
-          <p id="drop-zone">Drop a .rar or .zip archive here from Downloads</p>
-          <div class="actions">
-            <button id="archive-button" class="primary" type="button">Select .rar / .zip archive</button>
-            <input id="archive" type="file" accept=".rar,.zip" hidden />
-            <button id="folder-button" type="button">Select game folder</button>
-            <input id="folder" type="file" webkitdirectory multiple hidden />
-          </div>
-          <p class="note">The archive or folder is read here, in this browser. Nothing is uploaded. The files the game needs are kept in this browser's storage for next time.</p>
-          <div class="search"><a href="https://www.google.com/search?q=GTA+1+Directors+Cut" target="_blank" rel="noopener noreferrer">Search Google for GTA 1 Directors Cut</a></div>
-          <div class="row">
-            <button id="continue-stale" class="link" type="button" hidden>Continue with saved files anyway</button>
-            <button id="forget" class="link" type="button" hidden>Forget saved files</button>
-          </div>
-        </section>
-
-        <progress id="progress" hidden></progress>
-        <div id="status" role="status"></div>
-        <section id="desktop-downloads" hidden aria-label="Desktop downloads">
-          <div class="dl-head">
-            <h2>Or play natively on desktop</h2>
-            <a id="release-link" target="_blank" rel="noopener noreferrer"></a>
-          </div>
-          <div class="dl-links">
-            <a id="dl-mac-arm" class="dl-btn" data-os="mac" rel="noopener noreferrer">macOS (Apple Silicon) .dmg</a>
-            <a id="dl-mac-x64" class="dl-btn" data-os="mac" rel="noopener noreferrer">macOS (Intel) .dmg</a>
-            <a id="dl-win-exe" class="dl-btn" data-os="windows" rel="noopener noreferrer">Windows .exe</a>
-          </div>
-          <details id="linux-install">
-            <summary>Linux installation instructions</summary>
-            <p class="note">Download and extract the <a id="dl-linux-tar" rel="noopener noreferrer">Linux x86_64 archive</a>, then run <code>./gfa</code>:</p>
-            <div class="cmd-wrap">
-              <pre><code id="linux-cmd"></code></pre>
-              <button id="copy-linux-cmd" class="small" type="button">Copy</button>
-            </div>
-            <p class="note">Needs ALSA (<code>libasound2</code> / <code>libasound2t64</code>) and Vulkan or OpenGL drivers. Put your GTA archive beside <code>gfa</code> or choose it on the setup screen.</p>
-          </details>
-        </section>
+    <div id="boot-splash">
+      <div class="boot-box">
+        <h1>PAYPHONE CITY</h1>
+        <p id="boot-status">Initializing launcher…</p>
       </div>
     </div>
+
     <div id="corner">
+      <button id="launcher-button" type="button">All-Stars</button>
+      <button id="downloads-button" type="button" hidden>Desktop App</button>
       <button id="fullscreen-button" type="button" hidden>Full screen</button>
-      <button id="data-button" type="button" hidden>Game data</button>
     </div>
+
+    <!-- Plain-text-only Import modal: zero logos, zero brand fonts or icons -->
+    <dialog id="import-dialog" closedby="any" aria-labelledby="import-title">
+      <h1 id="import-title">Load External Data Pack</h1>
+      <p class="helper-text">
+        Select a local folder or archive containing a Payphone City mod pack, or user-supplied data files from the 1997 PC release of Grand Theft Auto and its 1969/1961 mission packs. No third-party game files are included; Payphone City is an independent project not affiliated with Take-Two Interactive or Rockstar Games.
+      </p>
+      <p id="drop-zone">Drop a .zip or .rar archive here</p>
+      <div class="actions">
+        <button id="archive-button" class="primary" type="button" autofocus>Select .zip / .rar archive</button>
+        <input id="archive" type="file" accept=".rar,.zip" hidden />
+        <button id="folder-button" type="button">Select folder</button>
+        <input id="folder" type="file" webkitdirectory multiple hidden />
+      </div>
+      <p class="note">
+        Files are read locally in your browser and never uploaded. Validated files are cached locally in this browser for future launches.
+      </p>
+      <div class="row">
+        <button id="continue-stale" class="link" type="button" hidden>Load cached files anyway</button>
+        <button id="forget" class="link" type="button" hidden>Forget cached external pack</button>
+      </div>
+      <progress id="progress" hidden></progress>
+      <div id="status" role="status"></div>
+      <form method="dialog" class="dialog-footer">
+        <button value="close" type="submit">Close</button>
+      </form>
+    </dialog>
+
+    <!-- Optional native desktop builds modal -->
+    <dialog id="downloads-dialog" closedby="any" aria-labelledby="downloads-title">
+      <div class="dl-head">
+        <h1 id="downloads-title">Desktop Downloads</h1>
+        <a id="release-link" target="_blank" rel="noopener noreferrer"></a>
+      </div>
+      <div class="dl-links">
+        <a id="dl-mac-arm" class="dl-btn" data-os="mac" rel="noopener noreferrer">macOS (Apple Silicon) .dmg</a>
+        <a id="dl-mac-x64" class="dl-btn" data-os="mac" rel="noopener noreferrer">macOS (Intel) .dmg</a>
+        <a id="dl-win-exe" class="dl-btn" data-os="windows" rel="noopener noreferrer">Windows .exe</a>
+      </div>
+      <details id="linux-install">
+        <summary>Linux installation instructions</summary>
+        <p class="note">Download and extract the <a id="dl-linux-tar" rel="noopener noreferrer">Linux x86_64 archive</a>, then run <code>./gfa</code>:</p>
+        <div class="cmd-wrap">
+          <pre><code id="linux-cmd"></code></pre>
+          <button id="copy-linux-cmd" class="small" type="button">Copy</button>
+        </div>
+        <p class="note">Needs ALSA (<code>libasound2</code> / <code>libasound2t64</code>) and Vulkan or OpenGL drivers.</p>
+      </details>
+      <form method="dialog" class="dialog-footer">
+        <button value="close" type="submit" autofocus>Close</button>
+      </form>
+    </dialog>
 
     <div id="touch" hidden aria-label="Touch controls">
       <button id="pause-game" type="button" aria-label="Pause game">Pause</button>
@@ -266,20 +473,22 @@
     </div>
 
     <div id="career-error" role="alert" hidden><span></span> <button type="button">Retry save</button></div>
+
     <script>
       "use strict";
-      // The page's half of starting the game (Rust's is crates/gfa-app/src/web.rs):
-      // - the start screen: where to find the game, and the archive picker.
-      //   gfa_unpack reads only the files a level needs out of the chosen
-      //   File; for an unpacked copy, gfa_game_path picks them from a folder;
-      // - an IndexedDB cache of those files, so the next visit starts at once;
-      // - on touch screens, buttons along the bottom for the keys (gfa_touch).
 
-      const DB = "gfa", STORE = "files", CACHE_VERSION_KEY = "gfa-cache-version";
+      const DB = "gfa", WINDY_DB = "gfa-windy", STORE = "files";
+      const CACHE_VERSION_KEY = "gfa-cache-version";
+      const WINDY_VERSION_KEY = "gfa-windy-cache-version";
       const $ = (id) => document.getElementById(id);
-      const panel = $("data-panel"), status = $("status"), bar = $("progress");
+
+      const bootSplash = $("boot-splash");
+      const importDialog = $("import-dialog");
+      const downloadsDialog = $("downloads-dialog");
+      const status = $("status"), bar = $("progress");
       const forget = $("forget"), continueStale = $("continue-stale");
-      const dataButton = $("data-button"), touchPad = $("touch");
+      const touchPad = $("touch");
+      const fullscreenButton = $("fullscreen-button");
 
       let wasm = null;
       $("pause-game").onclick = () => wasm?.gfa_pause();
@@ -287,6 +496,27 @@
         if (window.wasmBindings) return resolve(window.wasmBindings);
         addEventListener("TrunkApplicationStarted", () => resolve(window.wasmBindings), { once: true });
       }).then((w) => (wasm = w));
+
+      // Safari fallback for <dialog closedby="any"> light-dismiss
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        const outside = (e, dialog) => {
+          const r = dialog.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+          let pressedOutside = false;
+          dialog.addEventListener("pointerdown", (e) => { pressedOutside = outside(e, dialog); });
+          dialog.addEventListener("pointerup", (e) => {
+            if (pressedOutside && outside(e, dialog)) dialog.close();
+          });
+        }
+      }
+      for (const dialog of [importDialog, downloadsDialog]) {
+        dialog.addEventListener("close", () => {
+          dialog.returnValue = "";
+          $("gfa-canvas").focus();
+        });
+      }
 
       function openDb(name = DB, store = STORE) {
         return new Promise((resolve, reject) => {
@@ -306,40 +536,45 @@
         });
       }
 
-      const cache = {
-        async all() {
-          try { return (await tx(await openDb(), "readonly", (s) => s.getAll())) || []; }
-          catch (e) { console.warn("IndexedDB unavailable", e); return []; }
-        },
-        async replace(entries) {
-          try {
-            await tx(await openDb(), "readwrite", (s) => {
-              s.clear();
-              for (const e of entries) s.put(e);
-            });
-            return true;
-          } catch (e) { console.warn("could not save the game files", e); return false; }
-        },
-        async clear() {
-          try { await tx(await openDb(), "readwrite", (s) => s.clear()); } catch (e) {}
-          try { localStorage.removeItem(CACHE_VERSION_KEY); } catch (e) {}
-        },
-        version() {
-          try { return Number(localStorage.getItem(CACHE_VERSION_KEY)) || 0; }
-          catch (e) { return 0; }
-        },
-        setVersion(v) {
-          try { localStorage.setItem(CACHE_VERSION_KEY, String(v)); } catch (e) {}
-        },
-      };
+      function makeCache(dbName, versionKey) {
+        return {
+          async all() {
+            try { return (await tx(await openDb(dbName), "readonly", (s) => s.getAll())) || []; }
+            catch (e) { console.warn("IndexedDB unavailable", e); return []; }
+          },
+          async replace(entries) {
+            try {
+              await tx(await openDb(dbName), "readwrite", (s) => {
+                s.clear();
+                for (const e of entries) s.put(e);
+              });
+              return true;
+            } catch (e) { console.warn("could not save the game files", e); return false; }
+          },
+          async clear() {
+            try { await tx(await openDb(dbName), "readwrite", (s) => s.clear()); } catch (e) {}
+            try { localStorage.removeItem(versionKey); } catch (e) {}
+          },
+          version() {
+            try { return Number(localStorage.getItem(versionKey)) || 0; }
+            catch (e) { return 0; }
+          },
+          setVersion(v) {
+            try { localStorage.setItem(versionKey, String(v)); } catch (e) {}
+          },
+        };
+      }
 
-      // A separate database keeps career saves through cache replacement and "Forget saved files".
+      const cache = makeCache(DB, CACHE_VERSION_KEY);
+      const windyCache = makeCache(WINDY_DB, WINDY_VERSION_KEY);
+
+      // Separate database keeps career saves across cache replacement and Forget.
       const careers = () => openDb("gfa-careers", "saves");
       const careerError = $("career-error");
       let diskCareer, desiredCareer, careerReadError;
       let writes = Promise.resolve(), submitted = 0, committed = 0, failed = 0;
       window.gfaCareerTicket = () => submitted;
-      window.gfaCareerStatus = ticket => committed >= ticket ? 1 : failed >= ticket ? -1 : 0;
+      window.gfaCareerStatus = (ticket) => committed >= ticket ? 1 : failed >= ticket ? -1 : 0;
 
       async function readCareer() {
         await writes;
@@ -373,7 +608,7 @@
                 conflict = new Error("Career changed in another tab. Reload to use it.");
                 t.abort();
               } else {
-                store.put({path: "career.sqlite3", bytes});
+                store.put({ path: "career.sqlite3", bytes });
               }
             };
             t.oncomplete = resolve;
@@ -385,10 +620,9 @@
       }
       window.gfaWriteCareer = (view) => {
         if (careerReadError) throw careerReadError;
-        // Copy before returning to Rust, which owns the incoming memory.
         const bytes = desiredCareer = view.slice();
         const ticket = ++submitted;
-        writes = writes.then(() => replaceCareer(bytes)).then(() => { committed = ticket; }).catch(error => {
+        writes = writes.then(() => replaceCareer(bytes)).then(() => { committed = ticket; }).catch((error) => {
           failed = ticket;
           careerError.querySelector("span").textContent = "Career save failed. " + error.message;
           careerError.hidden = false;
@@ -398,40 +632,104 @@
       careerError.querySelector("button").onclick = window.gfaRetryCareer;
 
       function busy(on) {
-        for (const b of panel.querySelectorAll("button")) b.disabled = on;
+        for (const b of importDialog.querySelectorAll("button")) b.disabled = on;
         bar.hidden = !on;
       }
 
       $("archive-button").addEventListener("click", () => $("archive").click());
       $("folder-button").addEventListener("click", () => $("folder").click());
+      $("launcher-button").addEventListener("click", async () => {
+        const w = await wasmReady;
+        w.gfa_return_to_launcher();
+      });
+      $("downloads-button").addEventListener("click", () => {
+        if (!downloadsDialog.open) downloadsDialog.showModal();
+      });
 
-      // A Uint8Array's bytes as an ArrayBuffer of their own, for storing.
+      // Rust <-> JS All-Stars bridge hooks
+      window.gfaReady = () => {
+        bootSplash.hidden = true;
+        fullscreenButton.hidden = !canFullscreen;
+        showTouch();
+      };
+      window.gfaSetInLauncher = (_inLauncher) => {
+        fullscreenButton.hidden = !canFullscreen;
+        showTouch();
+      };
+      window.gfaOpenImportModal = () => {
+        status.textContent = "";
+        if (!importDialog.open) importDialog.showModal();
+      };
+
       const own = (u8) =>
         u8.byteOffset === 0 && u8.byteLength === u8.buffer.byteLength ? u8.buffer : u8.slice().buffer;
 
-      // Hand files to the engine: [{path, bytes: ArrayBuffer}].
+      async function registerPackInRust(sourceKey, label, entries, autoLaunchDataset) {
+        const w = await wasmReady;
+        try { await readCareer(); } catch (error) { careerReadError = error; }
+        w.gfa_begin_pack(sourceKey, label);
+        for (const e of entries) {
+          w.gfa_pack_add_file(e.path, new Uint8Array(e.bytes));
+        }
+        w.gfa_pack_done(autoLaunchDataset ?? null);
+      }
+
+      // Direct legacy entry point used by tests/tools
       async function loadEntries(entries) {
         const w = await wasmReady;
         try { await readCareer(); } catch (error) { careerReadError = error; }
         for (const e of entries) w.gfa_add_file(e.path, new Uint8Array(e.bytes));
         w.gfa_files_done();
-        panel.hidden = true;
-        dataButton.hidden = false;
+        if (importDialog.open) importDialog.close();
         fullscreenButton.hidden = !canFullscreen;
         showTouch();
         $("gfa-canvas").focus();
       }
 
-      async function keepAndLoad(entries) {
+      window.gfaLaunchWindy = async () => {
+        const w = await wasmReady;
+        try {
+          const cached = await windyCache.all();
+          if (cached.length && windyCache.version() === w.gfa_cache_version()) {
+            w.gfa_launcher_progress("Loading Windy City '93…", 0.75);
+            await registerPackInRust("windy", "Windy City '93", cached, "windy");
+            return;
+          }
+          w.gfa_launcher_progress("Downloading Windy City '93…", 0.1);
+          const resp = await fetch("./windy_city.zip");
+          if (!resp.ok) {
+            throw new Error(`windy_city.zip unavailable (HTTP ${resp.status})`);
+          }
+          const blob = await resp.blob();
+          const pairs = await w.gfa_unpack(blob, (done, total) => {
+            const frac = total > 0 ? 0.25 + 0.65 * (done / total) : 0.5;
+            w.gfa_launcher_progress(`Preparing Windy City '93 (${done + 1}/${total})…`, frac);
+          });
+          const entries = pairs.map(([path, bytes]) => ({ path, bytes: own(bytes) }));
+          const saved = await windyCache.replace(entries);
+          if (saved) windyCache.setVersion(w.gfa_cache_version());
+          w.gfa_launcher_progress("Starting Windy City '93…", 0.96);
+          await registerPackInRust("windy", "Windy City '93", entries, "windy");
+        } catch (e) {
+          w.gfa_launcher_progress(null, -1);
+          status.textContent = `Could not load Windy City '93 bundle automatically: ${(e && e.message) || e}. You can also select a local folder or archive below.`;
+          if (!importDialog.open) importDialog.showModal();
+        }
+      };
+
+      async function keepAndRegisterExternal(entries, label) {
         if (!entries.some(({ path }) => /^GTADATA\/(UK\/)?MISS(ION|UKE?)\.INI$/i.test(path))) {
-          throw new Error("No game mission file found in the selected files.");
+          throw new Error("No valid GTADATA mission file found in the selected files.");
         }
         continueStale.hidden = true;
-        status.textContent = "Saving them in this browser…";
+        status.textContent = "Caching locally in this browser…";
         const saved = await cache.replace(entries);
         if (saved) cache.setVersion((await wasmReady).gfa_cache_version());
+        forget.hidden = false;
         status.textContent = "";
-        await loadEntries(entries);
+        await registerPackInRust("external", label || "Local Pack", entries, null);
+        if (importDialog.open) importDialog.close();
+        $("gfa-canvas").focus();
       }
 
       $("archive").addEventListener("change", async (ev) => {
@@ -441,16 +739,17 @@
       });
 
       const dropZone = $("drop-zone");
-      panel.addEventListener("dragover", (event) => {
+      addEventListener("dragover", (event) => {
         event.preventDefault();
         dropZone.classList.add("dragging");
       });
-      panel.addEventListener("dragleave", (event) => {
-        if (!panel.contains(event.relatedTarget)) dropZone.classList.remove("dragging");
+      addEventListener("dragleave", (event) => {
+        if (!event.relatedTarget) dropZone.classList.remove("dragging");
       });
-      panel.addEventListener("drop", (event) => {
+      addEventListener("drop", (event) => {
         event.preventDefault();
         dropZone.classList.remove("dragging");
+        if (!importDialog.open) importDialog.showModal();
         if ($("archive-button").disabled) return;
         if (event.dataTransfer.files.length !== 1) {
           status.textContent = "Drop one game archive at a time.";
@@ -471,7 +770,10 @@
             bar.value = done;
             status.textContent = `Unpacking ${done + 1} of ${total}: ${path}`;
           });
-          await keepAndLoad(pairs.map(([path, bytes]) => ({ path, bytes: own(bytes) })));
+          await keepAndRegisterExternal(
+            pairs.map(([path, bytes]) => ({ path, bytes: own(bytes) })),
+            file.name,
+          );
         } catch (e) {
           status.textContent = `That file can't be used: ${(e && e.message) || e}`;
         } finally {
@@ -481,7 +783,9 @@
 
       $("folder").addEventListener("change", async (ev) => {
         const w = await wasmReady;
-        const files = [...ev.target.files]
+        const rawFiles = [...ev.target.files];
+        const label = rawFiles[0]?.webkitRelativePath?.split("/")[0] || "Local Folder";
+        const files = rawFiles
           .map((f) => ({ f, path: w.gfa_game_path(f.webkitRelativePath || f.name) }))
           .filter((x) => x.path);
         ev.target.value = "";
@@ -493,8 +797,9 @@
         status.textContent = `Reading ${files.length} files…`;
         try {
           const entries = await Promise.all(
-            files.map(async (x) => ({ path: x.path, bytes: await x.f.arrayBuffer() })));
-          await keepAndLoad(entries);
+            files.map(async (x) => ({ path: x.path, bytes: await x.f.arrayBuffer() })),
+          );
+          await keepAndRegisterExternal(entries, label);
         } catch (e) {
           status.textContent = "Could not read that folder: " + (e.message || e);
         } finally {
@@ -506,21 +811,12 @@
         await cache.clear();
         forget.hidden = true;
         continueStale.hidden = true;
-        status.textContent = "Saved files forgotten.";
+        status.textContent = "Cached external pack forgotten.";
+        const w = await wasmReady;
+        w.gfa_remove_pack("external");
       });
 
-      dataButton.addEventListener("click", () => {
-        panel.hidden = false;
-        touchPad.hidden = true;
-        forget.hidden = false;
-        status.textContent = "";
-      });
-
-      // Full screen: the whole page, so the touch buttons come too. Phones
-      // turn to landscape where the browser lets a page ask. iPhones offer
-      // no full screen to pages; there the button stays hidden, and adding
-      // the page to the home screen does the same.
-      const fullscreenButton = $("fullscreen-button");
+      // Full screen
       const root = document.documentElement;
       const canFullscreen = !!(root.requestFullscreen || root.webkitRequestFullscreen);
       const inFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
@@ -545,14 +841,15 @@
       document.addEventListener("fullscreenchange", showFullscreenState);
       document.addEventListener("webkitfullscreenchange", showFullscreenState);
 
-      // Touch buttons: shown on touch screens (or with ?touch in the
-      // address), each held for as long as a finger is on it.
+      // Touch buttons: shown on touch screens once playing
       let touchScreen = matchMedia("(any-pointer: coarse)").matches || navigator.maxTouchPoints > 0
         || new URLSearchParams(location.search).has("touch");
-      function showTouch() { touchPad.hidden = !(touchScreen && panel.hidden); }
+      function showTouch() {
+        touchPad.hidden = !touchScreen;
+      }
       addEventListener("touchstart", () => { touchScreen = true; showTouch(); }, { once: true, passive: true });
 
-      const pressed = new Map(); // button -> pointer id
+      const pressed = new Map();
       function press(b, down) {
         b.classList.toggle("down", down);
         if (wasm) wasm.gfa_touch(b.dataset.key, down);
@@ -567,7 +864,6 @@
           e.preventDefault();
           if (pressed.has(b)) return;
           pressed.set(b, e.pointerId);
-          // Keep the finger's press on this button if it slides off.
           try { b.setPointerCapture(e.pointerId); } catch (_) {}
           press(b, true);
         });
@@ -577,8 +873,8 @@
         b.addEventListener("lostpointercapture", up);
         b.addEventListener("contextmenu", (e) => e.preventDefault());
       }
-      // Virtual twin-stick touch controls (left: move/steer, right: aim + auto-fire).
-      const sticks = new Map(); // element -> { pointerId, isRight, knob }
+
+      const sticks = new Map();
       function updateStick(el, clientX, clientY) {
         const info = sticks.get(el);
         if (!info) return;
@@ -640,12 +936,8 @@
         }
       });
 
-      // Phones may not offer .rar files when the picker filters by name.
       if (touchScreen) $("archive").removeAttribute("accept");
 
-      // Desktop downloads: shown on macOS / Windows / Linux desktops (or with
-      // ?desktop[=mac|windows|linux]), linking directly to this release's DMG
-      // and EXE files plus Linux installation instructions.
       function detectDesktopOs() {
         const params = new URLSearchParams(location.search);
         const forced = params.get("desktop");
@@ -701,37 +993,40 @@
           }
         });
 
-        for (const el of document.querySelectorAll("#desktop-downloads .dl-btn")) {
+        for (const el of document.querySelectorAll("#downloads-dialog .dl-btn")) {
           if (el.dataset.os === os) el.classList.add("recommended");
         }
         if (os === "linux") $("linux-install").open = true;
-        $("desktop-downloads").hidden = false;
+        $("downloads-button").hidden = false;
       })();
 
+      // On startup, restore any cached Windy City / external packs into the All-Stars carousel
       (async () => {
+        const w = await wasmReady;
+        const cachedWindy = await windyCache.all();
+        if (cachedWindy.length && windyCache.version() === w.gfa_cache_version()) {
+          await registerPackInRust("windy", "Windy City '93", cachedWindy, null);
+        }
+
         const saved = await cache.all();
         if (!saved.length) return;
         forget.hidden = false;
-        const w = await wasmReady;
         if (cache.version() !== w.gfa_cache_version()) {
           status.textContent =
-            "This update needs additional files (menu art and audio) from your game archive. " +
+            "This update needs additional files from your data pack. " +
             "Select your archive or folder again to refresh the cache — your career saves are kept.";
           continueStale.hidden = false;
           continueStale.onclick = async () => {
             continueStale.hidden = true;
-            status.textContent = "Loading your saved game files…";
-            await loadEntries(saved);
+            await registerPackInRust("external", "Cached External Pack", saved, null);
             status.textContent = "";
+            if (importDialog.open) importDialog.close();
           };
           return;
         }
-        status.textContent = "Loading your saved game files…";
-        await loadEntries(saved);
-        status.textContent = "";
+        await registerPackInRust("external", "Cached External Pack", saved, null);
       })();
 
-      // For tests and tools: load files without the picker.
       window.gfaLoadEntries = loadEntries;
       window.gfaCache = cache;
     </script>

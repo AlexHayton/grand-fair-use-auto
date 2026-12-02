@@ -50,6 +50,20 @@ pub trait AssetSource: Send + Sync {
     fn list(&self, dir: &str) -> Result<Vec<Entry>, AssetError>;
 }
 
+impl<T: AssetSource + ?Sized> AssetSource for std::sync::Arc<T> {
+    fn read(&self, path: &str) -> Result<Vec<u8>, AssetError> {
+        (**self).read(path)
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        (**self).exists(path)
+    }
+
+    fn list(&self, dir: &str) -> Result<Vec<Entry>, AssetError> {
+        (**self).list(dir)
+    }
+}
+
 pub(crate) fn components(path: &str) -> impl Iterator<Item = &str> {
     path.split(['/', '\\'])
         .filter(|c| !c.is_empty() && *c != ".")
@@ -63,31 +77,42 @@ const PLAY_EXTENSIONS: [&str; 6] = ["cmp", "g24", "gry", "ini", "fxt", "fon"];
 /// Bump this whenever [`is_play_file`] expands to include new files so the web
 /// build knows an older IndexedDB cache is incomplete and asks the player to
 /// re-select their archive or folder.
-pub const PLAY_FILES_VERSION: u32 = 2;
+pub const PLAY_FILES_VERSION: u32 = 3;
 
 /// Whether the engine reads `game_path` to start the menu or a level: the
 /// maps, styles, mission scripts, texts, fonts and front-end art/audio under
-/// `GTADATA/`, plus the front-end music under `MUSIC/GTA/`. The browser copies
-/// these out of the user's folder or archive up front; the rest (in-game
-/// sounds, radio tracks, films) stays where it is until a later milestone asks
-/// for it.
+/// `GTADATA/` (and `GTADATA/UK/`), plus the front-end music under `MUSIC/`.
+/// The browser copies these out of the user's folder or archive up front; the
+/// rest (in-game sounds, radio tracks, films) stays where it is until a later
+/// milestone asks for it.
 pub fn is_play_file(game_path: &str) -> bool {
     let parts: Vec<&str> = components(game_path).collect();
     let (Some(first), Some(name)) = (parts.first(), parts.last()) else {
         return false;
     };
     if first.eq_ignore_ascii_case("MUSIC") {
-        return parts.len() == 3
-            && (parts[1].eq_ignore_ascii_case("GTA") || parts[1].eq_ignore_ascii_case("WINDY"))
-            && (name.eq_ignore_ascii_case("CDAUDIO.DAT")
-                || (2..=11).any(|n| name.eq_ignore_ascii_case(&format!("Track{n:02}.ogg"))));
+        if parts.len() != 3 {
+            return false;
+        }
+        let max_track = if parts[1].eq_ignore_ascii_case("LONDON") {
+            16
+        } else if parts[1].eq_ignore_ascii_case("GTA") || parts[1].eq_ignore_ascii_case("WINDY") {
+            11
+        } else {
+            return false;
+        };
+        return name.eq_ignore_ascii_case("CDAUDIO.DAT")
+            || (2..=max_track).any(|n| name.eq_ignore_ascii_case(&format!("Track{n:02}.ogg")));
     }
     if !first.eq_ignore_ascii_case("GTADATA") || parts.len() <= 1 {
         return false;
     }
     if parts.iter().any(|p| p.eq_ignore_ascii_case("AUDIO")) {
-        return parts.len() == 3
-            && parts[1].eq_ignore_ascii_case("AUDIO")
+        let valid_audio_dir = (parts.len() == 3 && parts[1].eq_ignore_ascii_case("AUDIO"))
+            || (parts.len() == 4
+                && parts[1].eq_ignore_ascii_case("UK")
+                && parts[2].eq_ignore_ascii_case("AUDIO"));
+        return valid_audio_dir
             && [
                 "LEVEL000.SDT",
                 "LEVEL000.RAW",
@@ -107,15 +132,18 @@ pub fn is_play_file(game_path: &str) -> bool {
         "F_PAL.RAW",
         "F_BMG.RAT",
         "F_DMA.RAT",
+        "F_UPPER.RAT",
         "F_PLAYN.RAT",
-        "F_LOWER0.RAT",
-        "F_LOWER1.RAT",
+        "F_PLAY1A.RAT",
         "PLAYER_A.DAT",
+        "PLAYER_E.DAT",
     ]
     .iter()
     .any(|n| name.eq_ignore_ascii_case(n))
+        || (0..=4).any(|i| name.eq_ignore_ascii_case(&format!("F_LOWER{i}.RAT")))
         || (1..=8).any(|i| name.eq_ignore_ascii_case(&format!("F_PLAY{i}.RAT")))
         || (0..8).any(|i| name.eq_ignore_ascii_case(&format!("F_LOGO{i}.RAT")))
+        || (0..8).any(|i| name.eq_ignore_ascii_case(&format!("F_LOGOE{i}.RAT")))
         || name
             .rsplit_once('.')
             .is_some_and(|(_, ext)| PLAY_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)))
@@ -385,11 +413,22 @@ mod tests {
         assert!(is_play_file("GTADATA/AUDIO/LEVEL000.RAW"));
         assert!(is_play_file("GTADATA/AUDIO/LEVEL001.SDT"));
         assert!(is_play_file("GTADATA/AUDIO/VOCALCOM.RAW"));
+        assert!(is_play_file("GTADATA/UK/AUDIO/LEVEL000.SDT"));
+        assert!(is_play_file("GTADATA/UK/AUDIO/LEVEL000.RAW"));
+        assert!(is_play_file("GTADATA/UK/F_LOGOE3.RAT"));
+        assert!(is_play_file("GTADATA/UK/F_LOWER4.RAT"));
+        assert!(is_play_file("GTADATA/UK/F_UPPER.RAT"));
+        assert!(is_play_file("GTADATA/UK/F_PLAY1A.RAT"));
+        assert!(is_play_file("GTADATA/UK/PLAYER_E.DAT"));
         assert!(is_play_file("MUSIC/GTA/CDAUDIO.DAT"));
         assert!(is_play_file("MUSIC/GTA/Track02.ogg"));
         assert!(is_play_file("MUSIC/GTA/Track03.ogg"));
         assert!(is_play_file("MUSIC/GTA/Track11.ogg"));
         assert!(!is_play_file("MUSIC/GTA/Track12.ogg"));
+        assert!(is_play_file("MUSIC/LONDON/CDAUDIO.DAT"));
+        assert!(is_play_file("MUSIC/LONDON/Track03.ogg"));
+        assert!(is_play_file("MUSIC/LONDON/Track16.ogg"));
+        assert!(!is_play_file("MUSIC/LONDON/Track17.ogg"));
         assert!(!is_play_file("GTADATA/AUDIO/MISBRIEF.SDT"));
         assert!(!is_play_file("GTADATA/AUDIO/FOO.INI"));
         assert!(!is_play_file("GTADATA/1.REP"));

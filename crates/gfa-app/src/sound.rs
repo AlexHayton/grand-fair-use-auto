@@ -640,7 +640,16 @@ mod tests {
         // Closed-roof car right next to the player is silent.
         let s_closed = w
             .traffic
-            .abandon(&w.cars, 0, i64::from(lx) + (16 << 16), i64::from(ly), 0, 2, -1, 0)
+            .abandon(
+                &w.cars,
+                0,
+                i64::from(lx) + (16 << 16),
+                i64::from(ly),
+                0,
+                2,
+                -1,
+                0,
+            )
             .unwrap();
         w.traffic.wake(s_closed);
         assert_eq!(nearest_car_radio(&w, lx, ly, |_| true), None);
@@ -648,7 +657,16 @@ mod tests {
         // Abandoned (parked, no driver) convertible is silent.
         let s_parked = w
             .traffic
-            .abandon(&w.cars, 1, i64::from(lx) + (32 << 16), i64::from(ly), 0, 2, -1, 0)
+            .abandon(
+                &w.cars,
+                1,
+                i64::from(lx) + (32 << 16),
+                i64::from(ly),
+                0,
+                2,
+                -1,
+                0,
+            )
             .unwrap();
         assert_eq!(nearest_car_radio(&w, lx, ly, |_| true), None);
 
@@ -662,7 +680,16 @@ mod tests {
         // Closer convertible with radio 2 (no snippet) does not override it.
         let s_none = w
             .traffic
-            .abandon(&w.cars, 3, i64::from(lx) - (16 << 16), i64::from(ly), 0, 2, -1, 0)
+            .abandon(
+                &w.cars,
+                3,
+                i64::from(lx) - (16 << 16),
+                i64::from(ly),
+                0,
+                2,
+                -1,
+                0,
+            )
             .unwrap();
         w.traffic.wake(s_none);
         assert_eq!(
@@ -674,7 +701,16 @@ mod tests {
         // when 0x80 is a silent placeholder in the city's bank.
         let s_close = w
             .traffic
-            .abandon(&w.cars, 2, i64::from(lx) - (20 << 16), i64::from(ly), 0, 2, -1, 0)
+            .abandon(
+                &w.cars,
+                2,
+                i64::from(lx) - (20 << 16),
+                i64::from(ly),
+                0,
+                2,
+                -1,
+                0,
+            )
             .unwrap();
         w.traffic.wake(s_close);
         let (s_all, _, pan_all) = nearest_car_radio(&w, lx, ly, |_| true).unwrap();
