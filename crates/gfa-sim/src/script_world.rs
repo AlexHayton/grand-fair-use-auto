@@ -138,6 +138,9 @@ pub trait ScriptWorld {
     /// His health (0x7af40 for a `PLAYER`: his ped's +0x44), 100 full.
     fn player_health(&self) -> i32;
 
+    /// The Busted card is active after the arrest completes.
+    fn player_arrested(&self) -> bool;
+
     /// Pay the player `points` (GTA8.EXE's 0xca190 with `100, 100, 0`),
     /// times his multiplier.
     fn pay(&mut self, points: i32);
@@ -330,6 +333,10 @@ impl ScriptWorld for World {
 
     fn player_health(&self) -> i32 {
         self.health.max(0)
+    }
+
+    fn player_arrested(&self) -> bool {
+        self.bust_timer > 0 && self.card == crate::world::Card::Busted
     }
 
     fn end_chapter(&mut self, result: i32, label: i32) {

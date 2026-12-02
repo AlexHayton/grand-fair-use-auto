@@ -1885,6 +1885,16 @@ impl Vm {
             // 0xa5658: is p1 dead (0x7af40 gives it no health)? Then pay and
             // take p2, otherwise p3. A made ped (kind 99) with p4 above 0
             // must also have been killed by p4 (its +0x54).
+            Op::DeadArrested => {
+                let target = self.decls.get(self.decl_index(p1));
+                if target.is_some_and(|d| d.kind == Some(DeclKind::Player))
+                    && (w.player_arrested() || w.player_health() <= 0)
+                {
+                    self.success(slot)
+                } else {
+                    self.failure(slot)
+                }
+            }
             Op::IsGoalDead => {
                 let index = self.decl_index(p1);
                 let dead = if self
@@ -2728,6 +2738,7 @@ mod tests {
         in_car: Option<u8>,
         /// His health, if not 100.
         health: Option<i32>,
+        arrested: bool,
         /// What the doors asked of the map, in order.
         doors: Vec<String>,
         /// Blocks at which a payphone rang, in order.
@@ -2856,6 +2867,10 @@ mod tests {
         fn player_in_car(&self) -> Option<u8> {
             self.in_car
         }
+        fn player_arrested(&self) -> bool {
+            self.arrested
+        }
+
         fn player_health(&self) -> i32 {
             self.health.unwrap_or(100)
         }
@@ -4336,6 +4351,41 @@ mod tests {
             assert_eq!(on(&v), (2, "DONOWT"), "{kind}");
             assert!(w.paid.is_empty());
         }
+    }
+
+    #[test]
+    fn dead_arrested_polls_until_death_or_arrest_without_paying() {
+        for arrested in [false, true] {
+            let mut v = vm(&format!(
+                "{PLAYER_294}-1\n6840 DEAD_ARRESTED 294 0 6840 -1 40\n6841 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 3);
+            assert_eq!(on(&v), (6840, "DEAD_ARRESTED"));
+            if arrested {
+                w.arrested = true;
+            } else {
+                w.health = Some(0);
+            }
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (6841, "DONOWT"));
+            assert!(w.paid.is_empty());
+        }
+    }
+
+    #[test]
+    fn dead_arrested_requires_a_player_target() {
+        let mut v = vm(&format!(
+            "{CAR_189}0 DEAD_ARRESTED 189 1 2 0 40\n1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake {
+            health: Some(0),
+            arrested: true,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert!(w.paid.is_empty());
     }
 
     #[test]

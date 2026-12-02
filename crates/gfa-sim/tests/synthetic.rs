@@ -1406,6 +1406,7 @@ fn running_over_a_crate_plays_smash_animation_even_when_taken_immediately() {
 
 #[test]
 fn police_arrest_on_foot_and_jail_free_key_saves_weapons_and_multiplier() {
+    use gfa_sim::script_world::ScriptWorld;
     use gfa_sim::world::Card;
     let mut b = CmpBuilder::new(1);
     street(&mut b, 5..30, 5..30);
@@ -1426,15 +1427,18 @@ fn police_arrest_on_foot_and_jail_free_key_saves_weapons_and_multiplier() {
 
     // Without fire held, the cop arrests him on foot -> FOOT_ARREST_TICKS -> BUSTED.
     run(&mut w, Buttons::NONE, 5);
-    assert!(w.foot_arrest > 0 || w.card == Card::Busted);
+    assert!(w.foot_arrest > 0);
+    assert!(!w.player_arrested());
     run(&mut w, Buttons::NONE, 20);
     assert_eq!(w.card, Card::Busted);
+    assert!(w.player_arrested());
     // Jail free key preserved his multiplier, armour, and pistol!
     assert_eq!(w.score.multiplier, 4);
     assert_eq!(w.armour, 5);
     assert_eq!(w.arms.ammo[1], 20);
     run(&mut w, Buttons::NONE, gfa_sim::world::BUST_TICKS as u32 + 2);
     assert_eq!(w.card, Card::None);
+    assert!(!w.player_arrested());
     assert!(!w.jail_free, "key is consumed after the bust");
 
     // Second bust without the key halves multiplier and strips weapons & armour.
