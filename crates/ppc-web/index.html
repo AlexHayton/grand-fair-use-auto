@@ -11,8 +11,8 @@
     <meta http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'" />
     <title>Payphone City</title>
-    <meta name="gfa-release-tag" content="__GFA_RELEASE_TAG__" />
-    <meta name="gfa-release-repo" content="__GFA_RELEASE_REPO__" />
+    <meta name="ppc-release-tag" content="__PPC_RELEASE_TAG__" />
+    <meta name="ppc-release-repo" content="__PPC_RELEASE_REPO__" />
     <link data-trunk rel="rust" data-wasm-opt="2" />
     <style>
       :root {
@@ -359,7 +359,7 @@
     </style>
   </head>
   <body>
-    <canvas id="gfa-canvas" tabindex="0"></canvas>
+    <canvas id="ppc-canvas" tabindex="0"></canvas>
 
     <div id="boot-splash">
       <div class="boot-box">
@@ -415,7 +415,7 @@
       </div>
       <details id="linux-install">
         <summary>Linux installation instructions</summary>
-        <p class="note">Download and extract the <a id="dl-linux-tar" rel="noopener noreferrer">Linux x86_64 archive</a>, then run <code>./gfa</code>:</p>
+        <p class="note">Download and extract the <a id="dl-linux-tar" rel="noopener noreferrer">Linux x86_64 archive</a>, then run <code>./payphone-city</code>:</p>
         <div class="cmd-wrap">
           <pre><code id="linux-cmd"></code></pre>
           <button id="copy-linux-cmd" class="small" type="button">Copy</button>
@@ -479,9 +479,9 @@
     <script>
       "use strict";
 
-      const DB = "gfa", WINDY_DB = "gfa-windy", STORE = "files";
-      const CACHE_VERSION_KEY = "gfa-cache-version";
-      const WINDY_VERSION_KEY = "gfa-windy-cache-version";
+      const DB = "ppc", WINDY_DB = "ppc-windy", STORE = "files";
+      const CACHE_VERSION_KEY = "ppc-cache-version";
+      const WINDY_VERSION_KEY = "ppc-windy-cache-version";
       const $ = (id) => document.getElementById(id);
 
       const bootSplash = $("boot-splash");
@@ -494,7 +494,7 @@
       const fullscreenButton = $("fullscreen-button");
 
       let wasm = null;
-      $("pause-game").onclick = () => wasm?.gfa_pause();
+      $("pause-game").onclick = () => wasm?.ppc_pause();
       const wasmReady = new Promise((resolve) => {
         if (window.wasmBindings) return resolve(window.wasmBindings);
         addEventListener("TrunkApplicationStarted", () => resolve(window.wasmBindings), { once: true });
@@ -517,7 +517,7 @@
       for (const dialog of [importDialog, downloadsDialog]) {
         dialog.addEventListener("close", () => {
           dialog.returnValue = "";
-          $("gfa-canvas").focus();
+          $("ppc-canvas").focus();
         });
       }
 
@@ -539,10 +539,77 @@
         });
       }
 
-      function makeCache(dbName, versionKey) {
+      function openExistingDb(name) {
+        return new Promise((resolve, reject) => {
+          let missing = false;
+          const req = indexedDB.open(name);
+          req.onupgradeneeded = (event) => {
+            if (event.oldVersion === 0) {
+              missing = true;
+              req.transaction.abort();
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => {
+            if (missing) resolve(null);
+            else reject(req.error);
+          };
+        });
+      }
+
+      async function copyStoreIfEmpty(fromName, toName, storeName) {
+        const from = await openExistingDb(fromName);
+        if (!from) return;
+        try {
+          if (!from.objectStoreNames.contains(storeName)) return;
+          const entries = await new Promise((resolve, reject) => {
+            const req = from.transaction(storeName, "readonly").objectStore(storeName).getAll();
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          if (!entries.length) return;
+          const to = await openDb(toName, storeName);
+          try {
+            await new Promise((resolve, reject) => {
+              const t = to.transaction(storeName, "readwrite");
+              const store = t.objectStore(storeName);
+              const count = store.count();
+              count.onsuccess = () => {
+                if (count.result === 0) {
+                  for (const entry of entries) store.put(entry);
+                }
+              };
+              count.onerror = () => t.abort();
+              t.oncomplete = resolve;
+              t.onerror = () => reject(t.error);
+              t.onabort = () => reject(t.error || new Error("Database migration aborted"));
+            });
+          } finally { to.close(); }
+        } finally { from.close(); }
+      }
+
+      function makeCache(dbName, versionKey, legacyDbName, legacyVersionKey) {
+        let migration;
+        async function migrateLegacy() {
+          if (!migration) {
+            migration = (async () => {
+              await copyStoreIfEmpty(legacyDbName, dbName, STORE);
+              try {
+                const oldVersion = localStorage.getItem(legacyVersionKey);
+                if (oldVersion && !localStorage.getItem(versionKey)) {
+                  localStorage.setItem(versionKey, oldVersion);
+                }
+              } catch (e) { console.warn("could not migrate the game cache version", e); }
+            })();
+          }
+          await migration;
+        }
         return {
           async all() {
-            try { return (await tx(await openDb(dbName), "readonly", (s) => s.getAll())) || []; }
+            try {
+              await migrateLegacy();
+              return (await tx(await openDb(dbName), "readonly", (s) => s.getAll())) || [];
+            }
             catch (e) { console.warn("IndexedDB unavailable", e); return []; }
           },
           async replace(entries) {
@@ -568,16 +635,20 @@
         };
       }
 
-      const cache = makeCache(DB, CACHE_VERSION_KEY);
-      const windyCache = makeCache(WINDY_DB, WINDY_VERSION_KEY);
+      const cache = makeCache(DB, CACHE_VERSION_KEY, "gfa", "gfa-cache-version");
+      const windyCache = makeCache(WINDY_DB, WINDY_VERSION_KEY, "gfa-windy", "gfa-windy-cache-version");
 
       // Separate database keeps career saves across cache replacement and Forget.
-      const careers = () => openDb("gfa-careers", "saves");
+      let careerMigration;
+      const careers = () => {
+        careerMigration ??= copyStoreIfEmpty("gfa-careers", "ppc-careers", "saves");
+        return careerMigration.then(() => openDb("ppc-careers", "saves"));
+      };
       const careerError = $("career-error");
       let diskCareer, desiredCareer, careerReadError;
       let writes = Promise.resolve(), submitted = 0, committed = 0, failed = 0;
-      window.gfaCareerTicket = () => submitted;
-      window.gfaCareerStatus = (ticket) => committed >= ticket ? 1 : failed >= ticket ? -1 : 0;
+      window.ppcCareerTicket = () => submitted;
+      window.ppcCareerStatus = (ticket) => committed >= ticket ? 1 : failed >= ticket ? -1 : 0;
 
       async function readCareer() {
         await writes;
@@ -593,7 +664,7 @@
           careerError.hidden = true;
         } finally { db.close(); }
       }
-      window.gfaReadCareer = () => {
+      window.ppcReadCareer = () => {
         if (careerReadError) throw careerReadError;
         return desiredCareer;
       };
@@ -621,7 +692,7 @@
           careerError.hidden = true;
         } finally { db.close(); }
       }
-      window.gfaWriteCareer = (view) => {
+      window.ppcWriteCareer = (view) => {
         if (careerReadError) throw careerReadError;
         const bytes = desiredCareer = view.slice();
         const ticket = ++submitted;
@@ -631,8 +702,8 @@
           careerError.hidden = false;
         });
       };
-      window.gfaRetryCareer = () => window.gfaWriteCareer(desiredCareer);
-      careerError.querySelector("button").onclick = window.gfaRetryCareer;
+      window.ppcRetryCareer = () => window.ppcWriteCareer(desiredCareer);
+      careerError.querySelector("button").onclick = window.ppcRetryCareer;
 
       function busy(on) {
         for (const b of importDialog.querySelectorAll("button")) b.disabled = on;
@@ -643,14 +714,14 @@
       $("folder-button").addEventListener("click", () => $("folder").click());
       $("launcher-button").addEventListener("click", async () => {
         const w = await wasmReady;
-        w.gfa_return_to_launcher();
+        w.ppc_return_to_launcher();
       });
       startGameButton.addEventListener("click", () => {
         const w = window.wasmBindings;
         if (!w) return;
-        w.gfa_start_launcher();
+        w.ppc_start_launcher();
         bootSplash.hidden = true;
-        $("gfa-canvas").focus();
+        $("ppc-canvas").focus();
       });
       $("downloads-button").addEventListener("click", () => {
         if (!downloadsDialog.open) downloadsDialog.showModal();
@@ -667,11 +738,11 @@
         fullscreenButton.hidden = !canFullscreen;
         showTouch();
       };
-      window.gfaSetInLauncher = (_inLauncher) => {
+      window.ppcSetInLauncher = (_inLauncher) => {
         fullscreenButton.hidden = !canFullscreen;
         showTouch();
       };
-      window.gfaOpenImportModal = () => {
+      window.ppcOpenImportModal = () => {
         status.textContent = "";
         if (!importDialog.open) importDialog.showModal();
       };
@@ -682,51 +753,51 @@
       async function registerPackInRust(sourceKey, label, entries, autoLaunchDataset) {
         const w = await wasmReady;
         try { await readCareer(); } catch (error) { careerReadError = error; }
-        w.gfa_begin_pack(sourceKey, label);
+        w.ppc_begin_pack(sourceKey, label);
         for (const e of entries) {
-          w.gfa_pack_add_file(e.path, new Uint8Array(e.bytes));
+          w.ppc_pack_add_file(e.path, new Uint8Array(e.bytes));
         }
-        w.gfa_pack_done(autoLaunchDataset ?? null);
+        w.ppc_pack_done(autoLaunchDataset ?? null);
       }
 
       // Direct legacy entry point used by tests/tools
       async function loadEntries(entries) {
         const w = await wasmReady;
         try { await readCareer(); } catch (error) { careerReadError = error; }
-        for (const e of entries) w.gfa_add_file(e.path, new Uint8Array(e.bytes));
-        w.gfa_files_done();
+        for (const e of entries) w.ppc_add_file(e.path, new Uint8Array(e.bytes));
+        w.ppc_files_done();
         if (importDialog.open) importDialog.close();
         fullscreenButton.hidden = !canFullscreen;
         showTouch();
-        $("gfa-canvas").focus();
+        $("ppc-canvas").focus();
       }
 
-      window.gfaLaunchWindy = async () => {
+      window.ppcLaunchWindy = async () => {
         const w = await wasmReady;
         try {
           const cached = await windyCache.all();
-          if (cached.length && windyCache.version() === w.gfa_cache_version()) {
-            w.gfa_launcher_progress("Loading Windy City '93…", 0.75);
+          if (cached.length && windyCache.version() === w.ppc_cache_version()) {
+            w.ppc_launcher_progress("Loading Windy City '93…", 0.75);
             await registerPackInRust("windy", "Windy City '93", cached, "windy");
             return;
           }
-          w.gfa_launcher_progress("Downloading Windy City '93…", 0.1);
+          w.ppc_launcher_progress("Downloading Windy City '93…", 0.1);
           const resp = await fetch("./windy_city.zip");
           if (!resp.ok) {
             throw new Error(`windy_city.zip unavailable (HTTP ${resp.status})`);
           }
           const blob = await resp.blob();
-          const pairs = await w.gfa_unpack(blob, (done, total) => {
+          const pairs = await w.ppc_unpack(blob, (done, total) => {
             const frac = total > 0 ? 0.25 + 0.65 * (done / total) : 0.5;
-            w.gfa_launcher_progress(`Preparing Windy City '93 (${done + 1}/${total})…`, frac);
+            w.ppc_launcher_progress(`Preparing Windy City '93 (${done + 1}/${total})…`, frac);
           });
           const entries = pairs.map(([path, bytes]) => ({ path, bytes: own(bytes) }));
           const saved = await windyCache.replace(entries);
-          if (saved) windyCache.setVersion(w.gfa_cache_version());
-          w.gfa_launcher_progress("Starting Windy City '93…", 0.96);
+          if (saved) windyCache.setVersion(w.ppc_cache_version());
+          w.ppc_launcher_progress("Starting Windy City '93…", 0.96);
           await registerPackInRust("windy", "Windy City '93", entries, "windy");
         } catch (e) {
-          w.gfa_launcher_progress(null, -1);
+          w.ppc_launcher_progress(null, -1);
           status.textContent = `Could not load Windy City '93 bundle automatically: ${(e && e.message) || e}. You can also select a local folder or archive below.`;
           if (!importDialog.open) importDialog.showModal();
         }
@@ -739,12 +810,12 @@
         continueStale.hidden = true;
         status.textContent = "Caching locally in this browser…";
         const saved = await cache.replace(entries);
-        if (saved) cache.setVersion((await wasmReady).gfa_cache_version());
+        if (saved) cache.setVersion((await wasmReady).ppc_cache_version());
         forget.hidden = false;
         status.textContent = "";
         await registerPackInRust("external", label || "Local Pack", entries, null);
         if (importDialog.open) importDialog.close();
-        $("gfa-canvas").focus();
+        $("ppc-canvas").focus();
       }
 
       $("archive").addEventListener("change", async (ev) => {
@@ -780,7 +851,7 @@
         status.textContent = `Reading ${file.name}…`;
         try {
           const w = await wasmReady;
-          const pairs = await w.gfa_unpack(file, (done, total, path) => {
+          const pairs = await w.ppc_unpack(file, (done, total, path) => {
             bar.max = total;
             bar.value = done;
             status.textContent = `Unpacking ${done + 1} of ${total}: ${path}`;
@@ -801,7 +872,7 @@
         const rawFiles = [...ev.target.files];
         const label = rawFiles[0]?.webkitRelativePath?.split("/")[0] || "Local Folder";
         const files = rawFiles
-          .map((f) => ({ f, path: w.gfa_game_path(f.webkitRelativePath || f.name) }))
+          .map((f) => ({ f, path: w.ppc_game_path(f.webkitRelativePath || f.name) }))
           .filter((x) => x.path);
         ev.target.value = "";
         if (!files.some((x) => /^GTADATA\/(UK\/)?MISS(ION|UKE?)\.INI$/i.test(x.path))) {
@@ -828,7 +899,7 @@
         continueStale.hidden = true;
         status.textContent = "Cached external pack forgotten.";
         const w = await wasmReady;
-        w.gfa_remove_pack("external");
+        w.ppc_remove_pack("external");
       });
 
       // Full screen
@@ -848,7 +919,7 @@
         } catch (e) {
           console.warn("full screen refused", e);
         }
-        $("gfa-canvas").focus();
+        $("ppc-canvas").focus();
       });
       const showFullscreenState = () => {
         fullscreenButton.textContent = inFullscreen() ? "Exit full screen" : "Full screen";
@@ -867,7 +938,7 @@
       const pressed = new Map();
       function press(b, down) {
         b.classList.toggle("down", down);
-        if (wasm) wasm.gfa_touch(b.dataset.key, down);
+        if (wasm) wasm.ppc_touch(b.dataset.key, down);
       }
       function release(b) {
         if (!pressed.has(b)) return;
@@ -908,7 +979,7 @@
         const nx = maxR > 0 ? dx / maxR : 0;
         const ny = maxR > 0 ? dy / maxR : 0;
         el.classList.toggle("firing", info.isRight && Math.hypot(nx, ny) > 0.65);
-        if (wasm && wasm.gfa_touch_stick) wasm.gfa_touch_stick(info.isRight, nx, ny);
+        if (wasm && wasm.ppc_touch_stick) wasm.ppc_touch_stick(info.isRight, nx, ny);
       }
       function releaseStick(el) {
         const info = sticks.get(el);
@@ -916,7 +987,7 @@
         sticks.delete(el);
         info.knob.style.transform = "";
         el.classList.remove("firing");
-        if (wasm && wasm.gfa_touch_stick) wasm.gfa_touch_stick(info.isRight, 0, 0);
+        if (wasm && wasm.ppc_touch_stick) wasm.ppc_touch_stick(info.isRight, 0, 0);
       }
       for (const el of touchPad.querySelectorAll(".stick[data-stick]")) {
         const isRight = el.dataset.stick === "right";
@@ -972,8 +1043,8 @@
       (function setupDesktopDownloads() {
         const os = detectDesktopOs();
         if (!os) return;
-        const rawTag = document.querySelector('meta[name="gfa-release-tag"]')?.content.trim() || "";
-        const rawRepo = document.querySelector('meta[name="gfa-release-repo"]')?.content.trim() || "";
+        const rawTag = document.querySelector('meta[name="ppc-release-tag"]')?.content.trim() || "";
+        const rawRepo = document.querySelector('meta[name="ppc-release-repo"]')?.content.trim() || "";
         const tag = rawTag && !rawTag.startsWith("__") ? rawTag : "";
         const repo = rawRepo && !rawRepo.startsWith("__") ? rawRepo : "AlexHayton/grand-fair-use-auto";
         const dlBase = tag
@@ -987,14 +1058,14 @@
         releaseLink.href = releaseUrl;
         releaseLink.textContent = tag || "Latest release";
 
-        const linuxArchive = "gfa-x86_64-unknown-linux-gnu.tar.gz";
+        const linuxArchive = "ppc-x86_64-unknown-linux-gnu.tar.gz";
         const linuxUrl = `${dlBase}/${linuxArchive}`;
-        $("dl-mac-arm").href = `${dlBase}/gfa-aarch64-apple-darwin.dmg`;
-        $("dl-mac-x64").href = `${dlBase}/gfa-x86_64-apple-darwin.dmg`;
-        $("dl-win-exe").href = `${dlBase}/gfa-x86_64-pc-windows-msvc.exe`;
+        $("dl-mac-arm").href = `${dlBase}/ppc-aarch64-apple-darwin.dmg`;
+        $("dl-mac-x64").href = `${dlBase}/ppc-x86_64-apple-darwin.dmg`;
+        $("dl-win-exe").href = `${dlBase}/ppc-x86_64-pc-windows-msvc.exe`;
         $("dl-linux-tar").href = linuxUrl;
 
-        const cmd = `curl -fLO ${linuxUrl}\ntar -xzf ${linuxArchive}\n./gfa`;
+        const cmd = `curl -fLO ${linuxUrl}\ntar -xzf ${linuxArchive}\n./payphone-city`;
         $("linux-cmd").textContent = cmd;
         $("copy-linux-cmd").addEventListener("click", async () => {
           const btn = $("copy-linux-cmd");
@@ -1019,14 +1090,14 @@
       (async () => {
         const w = await wasmReady;
         const cachedWindy = await windyCache.all();
-        if (cachedWindy.length && windyCache.version() === w.gfa_cache_version()) {
+        if (cachedWindy.length && windyCache.version() === w.ppc_cache_version()) {
           await registerPackInRust("windy", "Windy City '93", cachedWindy, null);
         }
 
         const saved = await cache.all();
         if (!saved.length) return;
         forget.hidden = false;
-        if (cache.version() !== w.gfa_cache_version()) {
+        if (cache.version() !== w.ppc_cache_version()) {
           status.textContent =
             "This update needs additional files from your data pack. " +
             "Select your archive or folder again to refresh the cache — your career saves are kept.";
@@ -1042,8 +1113,8 @@
         await registerPackInRust("external", "Cached External Pack", saved, null);
       })();
 
-      window.gfaLoadEntries = loadEntries;
-      window.gfaCache = cache;
+      window.ppcLoadEntries = loadEntries;
+      window.ppcCache = cache;
     </script>
   </body>
 </html>

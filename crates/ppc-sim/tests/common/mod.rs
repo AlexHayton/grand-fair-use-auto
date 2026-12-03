@@ -12,7 +12,7 @@ use ppc_sim::script::Script;
 use ppc_sim::view::SimView;
 use ppc_sim::world::World;
 
-/// The data folder: GFA_DATA or gfa.local.toml.
+/// The data folder: PPC_DATA or ppc.local.toml.
 pub fn data() -> FsSource {
     match DataPath::resolve(None) {
         Ok(p) => FsSource::new(p.root),

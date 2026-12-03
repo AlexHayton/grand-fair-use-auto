@@ -407,7 +407,7 @@ fn traffic_gate() {
     use ppc_sim::traffic::{Car, Traffic, half_wid, world_len};
     use std::collections::HashMap;
 
-    let ticks: u32 = std::env::var("GFA_TRAFFIC_TICKS")
+    let ticks: u32 = std::env::var("PPC_TRAFFIC_TICKS")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(12_000);

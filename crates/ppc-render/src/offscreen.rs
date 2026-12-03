@@ -23,7 +23,7 @@ impl Gpu {
             wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
-                label: Some("gfa headless"),
+                label: Some("ppc headless"),
                 required_features: wgpu::Features::empty(),
                 required_limits,
                 ..Default::default()

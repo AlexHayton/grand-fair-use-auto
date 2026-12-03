@@ -1,4 +1,4 @@
-#include "gfa_probe.h"
+#include "ppc_probe.h"
 
 #include <algorithm>
 #include <cctype>
@@ -251,16 +251,16 @@ void init_probe() {
     if (g_initialized) return;
     g_initialized = true;
 
-    const char *script_path = std::getenv("GFA_PROBE_SCRIPT");
+    const char *script_path = std::getenv("PPC_PROBE_SCRIPT");
     if (!script_path || !*script_path) {
         g_active = false;
         return;
     }
 
-    const char *out_env = std::getenv("GFA_PROBE_OUT");
+    const char *out_env = std::getenv("PPC_PROBE_OUT");
     g_out_dir = (out_env && *out_env) ? out_env : ".";
     if (!mkdir_recursive(g_out_dir)) {
-        fatal_probe("could not create GFA_PROBE_OUT directory");
+        fatal_probe("could not create PPC_PROBE_OUT directory");
     }
 
     std::string log_path = g_out_dir + "/probe.log";
@@ -271,7 +271,7 @@ void init_probe() {
 
     std::ifstream in(script_path);
     if (!in.is_open()) {
-        fatal_probe("could not open GFA_PROBE_SCRIPT");
+        fatal_probe("could not open PPC_PROBE_SCRIPT");
     }
 
     std::string line;
@@ -424,8 +424,8 @@ void execute_memdump(const ProbeEvent &ev, uint64_t tick) {
 
 } // namespace
 
-time_t gfa_probe_init_time(void) {
-    const char *script_path = std::getenv("GFA_PROBE_SCRIPT");
+time_t ppc_probe_init_time(void) {
+    const char *script_path = std::getenv("PPC_PROBE_SCRIPT");
     if (script_path && *script_path) {
         // 1998-01-01 12:00:00 UTC: fixed wall-clock seed/RTC for reproducible probes.
         return static_cast<time_t>(883656000);
@@ -433,8 +433,8 @@ time_t gfa_probe_init_time(void) {
     return std::time(nullptr);
 }
 
-bool gfa_probe_seed_rand(void) {
-    const char *script_path = std::getenv("GFA_PROBE_SCRIPT");
+bool ppc_probe_seed_rand(void) {
+    const char *script_path = std::getenv("PPC_PROBE_SCRIPT");
     if (script_path && *script_path) {
         static unsigned seq = 0;
         std::srand(883656000u + (++seq));
@@ -443,7 +443,7 @@ bool gfa_probe_seed_rand(void) {
     return false;
 }
 
-void gfa_probe_poll_main(void) {
+void ppc_probe_poll_main(void) {
     if (!g_initialized) {
         init_probe();
     }
@@ -484,7 +484,7 @@ void gfa_probe_poll_main(void) {
     }
 }
 
-void gfa_probe_tick(Bitu pic_ticks) {
+void ppc_probe_tick(Bitu pic_ticks) {
     if (!g_initialized) {
         init_probe();
     }
@@ -571,15 +571,15 @@ void gfa_probe_tick(Bitu pic_ticks) {
     }
 }
 
-bool gfa_probe_want_frame(void) {
+bool ppc_probe_want_frame(void) {
     if (!g_active) return false;
     if (!g_pending_shots.empty()) return true;
     if (g_burst_remaining > 0 && static_cast<uint64_t>(PIC_Ticks) >= g_burst_next_tick) return true;
     return false;
 }
 
-void gfa_probe_on_frame(Bitu width, Bitu height, Bitu bpp, Bitu pitch, Bitu flags, const uint8_t *data, const uint8_t *pal) {
-    if (!g_active || !gfa_probe_want_frame()) {
+void ppc_probe_on_frame(Bitu width, Bitu height, Bitu bpp, Bitu pitch, Bitu flags, const uint8_t *data, const uint8_t *pal) {
+    if (!g_active || !ppc_probe_want_frame()) {
         return;
     }
     if (!data || width == 0 || height == 0) {

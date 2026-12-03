@@ -182,7 +182,7 @@ def krishna(data_obj: tuple[int, bytearray], dumps):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--data", help="Game folder (default: GFA_DATA or gfa.local.toml)")
+    ap.add_argument("--data", help="Game folder (default: PPC_DATA or ppc.local.toml)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("krishna").add_argument("dump", nargs="+")
     args = ap.parse_args()

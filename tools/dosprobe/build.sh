@@ -20,8 +20,8 @@ export CPPFLAGS="-I/opt/homebrew/include${CPPFLAGS:+ $CPPFLAGS}"
 export LDFLAGS="-L/opt/homebrew/lib${LDFLAGS:+ $LDFLAGS}"
 
 # Copy our probe module into the build tree and re-apply surgical hooks cleanly.
-cp "$here/gfa_probe.h" "$src/include/gfa_probe.h"
-cp "$here/gfa_probe.cpp" "$src/src/misc/gfa_probe.cpp"
+cp "$here/ppc_probe.h" "$src/include/ppc_probe.h"
+cp "$here/ppc_probe.cpp" "$src/src/misc/ppc_probe.cpp"
 git -C "$src" checkout -- \
     src/misc/Makefile.am \
     src/hardware/pic.cpp \
@@ -36,7 +36,7 @@ git -C "$src" checkout -- \
 perl "$here/probe_patch.pl" "$src"
 
 cd "$src"
-if [ ! -x ./configure ] || ! grep -q "mkdir_p\.cpp gfa_probe\.cpp" src/misc/Makefile.in 2>/dev/null; then
+if [ ! -x ./configure ] || ! grep -q "mkdir_p\.cpp ppc_probe\.cpp" src/misc/Makefile.in 2>/dev/null; then
     ./autogen.sh
     rm -f Makefile
 fi

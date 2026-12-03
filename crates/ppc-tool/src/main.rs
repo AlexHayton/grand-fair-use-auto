@@ -21,7 +21,7 @@ use ppc_assets::{AssetSource, DataPath, Dataset, Datasets};
 #[command(version, about)]
 struct Cli {
     /// Folder containing GTADATA/, or the game's .rar or .zip. Overrides
-    /// GFA_DATA and gfa.local.toml.
+    /// PPC_DATA and ppc.local.toml.
     #[arg(long, global = true)]
     data: Option<PathBuf>,
     #[command(subcommand)]

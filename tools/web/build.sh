@@ -61,7 +61,7 @@ else
     trunk=$tools/trunk
 fi
 
-commit_sha=${GFA_COMMIT_HASH:-}
+commit_sha=${PPC_COMMIT_HASH:-}
 if [ -z "$commit_sha" ] && [ -n "${GITHUB_SHA:-}" ]; then
     commit_sha=$(printf '%s' "$GITHUB_SHA" | cut -c1-7)
 fi
@@ -72,9 +72,9 @@ if [ -z "$commit_sha" ] && command -v git >/dev/null 2>&1; then
     commit_sha=$(git -C "$root" rev-parse --short=7 HEAD 2>/dev/null || true)
 fi
 if [ -n "$commit_sha" ]; then
-    export GFA_COMMIT_HASH="$commit_sha"
+    export PPC_COMMIT_HASH="$commit_sha"
 fi
-release_tag=${GFA_RELEASE_TAG:-}
+release_tag=${PPC_RELEASE_TAG:-}
 if [ -z "$release_tag" ] && [ -n "$commit_sha" ]; then
     release_tag="main-$commit_sha"
 fi
@@ -104,8 +104,8 @@ fi
 
 if [ -f dist/index.html ]; then
     sed \
-        -e "s|__GFA_RELEASE_TAG__|${release_tag}|g" \
-        -e "s|__GFA_RELEASE_REPO__|${release_repo}|g" \
+        -e "s|__PPC_RELEASE_TAG__|${release_tag}|g" \
+        -e "s|__PPC_RELEASE_REPO__|${release_repo}|g" \
         dist/index.html > dist/index.html.tmp
     mv dist/index.html.tmp dist/index.html
 fi

@@ -3002,7 +3002,7 @@ mod tests {
 
     #[test]
     fn pack_rejects_missing_src_dir() {
-        let dir = std::env::temp_dir().join(format!("gfa-pack-missing-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ppc-pack-missing-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let err = pack(&dir).unwrap_err();
@@ -3107,7 +3107,7 @@ mod tests {
             static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let path =
-                std::env::temp_dir().join(format!("gfa_pack_{name}_{}_{n}", std::process::id()));
+                std::env::temp_dir().join(format!("ppc_pack_{name}_{}_{n}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).unwrap();
             Self(path)

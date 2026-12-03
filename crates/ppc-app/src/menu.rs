@@ -12,8 +12,8 @@ use winit::keyboard::KeyCode;
 
 pub(crate) const SECTIONS: [u32; 6] = [1, 2, 102, 103, 202, 203];
 
-/// Short commit hash baked in by release builds (`GFA_COMMIT_HASH`).
-const BUILD_COMMIT: Option<&str> = option_env!("GFA_COMMIT_HASH");
+/// Short commit hash baked in by release builds (`PPC_COMMIT_HASH`).
+const BUILD_COMMIT: Option<&str> = option_env!("PPC_COMMIT_HASH");
 
 #[derive(PartialEq)]
 enum Page {

@@ -3,10 +3,10 @@
 //!
 //! The page (`crates/ppc-web/index.html`) owns the pickers, the IndexedDB
 //! cache and the touch buttons, since all are plain DOM work. For an archive
-//! it calls [`gfa_unpack`], which reads only the members a level needs out
+//! it calls [`ppc_unpack`], which reads only the members a level needs out
 //! of the chosen `File`, a slice at a time; for a folder it asks
-//! [`gfa_game_path`] which files to read. Either way it passes each file to
-//! Rust with [`gfa_add_file`], then calls [`gfa_files_done`]. The files never
+//! [`ppc_game_path`] which files to read. Either way it passes each file to
+//! Rust with [`ppc_add_file`], then calls [`ppc_files_done`]. The files never
 //! leave the user's browser.
 
 use std::cell::RefCell;
@@ -30,7 +30,7 @@ type TouchSink = Box<dyn Fn(Buttons, bool)>;
 type TouchStickSink = Box<dyn Fn(bool, f32, f32)>;
 
 thread_local! {
-    static CANVAS_ID: RefCell<String> = RefCell::new(String::from("gfa-canvas"));
+    static CANVAS_ID: RefCell<String> = RefCell::new(String::from("ppc-canvas"));
     static FILES: RefCell<Option<MemSource>> = const { RefCell::new(None) };
     static PACK_IN_FLIGHT: RefCell<Option<(String, String, MemSource)>> = const { RefCell::new(None) };
     static SINK: RefCell<Option<Sink>> = RefCell::new(None);
@@ -129,7 +129,7 @@ pub fn attach_canvas(attrs: WindowAttributes) -> WindowAttributes {
 /// Add one game file. `path` is relative to the folder that contains
 /// `GTADATA/`, e.g. `GTADATA/NYC.CMP`.
 #[wasm_bindgen]
-pub fn gfa_add_file(path: &str, bytes: Vec<u8>) {
+pub fn ppc_add_file(path: &str, bytes: Vec<u8>) {
     FILES.with(|f| {
         f.borrow_mut()
             .get_or_insert_with(MemSource::new)
@@ -139,7 +139,7 @@ pub fn gfa_add_file(path: &str, bytes: Vec<u8>) {
 
 /// The page has added every file: load the game from them.
 #[wasm_bindgen]
-pub fn gfa_files_done() {
+pub fn ppc_files_done() {
     let Some(files) = FILES.with(|f| f.borrow_mut().take()) else {
         log::warn!("no game files were added");
         return;
@@ -152,15 +152,15 @@ pub fn gfa_files_done() {
 
 /// Begin streaming a named pack into the All-Stars launcher registry.
 #[wasm_bindgen]
-pub fn gfa_begin_pack(source_key: &str, label: &str) {
+pub fn ppc_begin_pack(source_key: &str, label: &str) {
     PACK_IN_FLIGHT.with(|p| {
         *p.borrow_mut() = Some((source_key.to_string(), label.to_string(), MemSource::new()));
     });
 }
 
-/// Add a file to the pack currently being staged via [`gfa_begin_pack`].
+/// Add a file to the pack currently being staged via [`ppc_begin_pack`].
 #[wasm_bindgen]
-pub fn gfa_pack_add_file(path: &str, bytes: Vec<u8>) {
+pub fn ppc_pack_add_file(path: &str, bytes: Vec<u8>) {
     PACK_IN_FLIGHT.with(|p| {
         if let Some((_, _, mem)) = p.borrow_mut().as_mut() {
             mem.insert(path, bytes);
@@ -171,9 +171,9 @@ pub fn gfa_pack_add_file(path: &str, bytes: Vec<u8>) {
 /// Commit the staged pack to the All-Stars launcher, optionally auto-launching
 /// a dataset (`"windy"`, `"gta"`, `"london69"`, `"london61"`).
 #[wasm_bindgen]
-pub fn gfa_pack_done(auto_launch_dataset: Option<String>) {
+pub fn ppc_pack_done(auto_launch_dataset: Option<String>) {
     let Some((key, label, mem)) = PACK_IN_FLIGHT.with(|p| p.borrow_mut().take()) else {
-        log::warn!("gfa_pack_done called without gfa_begin_pack");
+        log::warn!("ppc_pack_done called without ppc_begin_pack");
         return;
     };
     let ds = auto_launch_dataset
@@ -188,7 +188,7 @@ pub fn gfa_pack_done(auto_launch_dataset: Option<String>) {
 
 /// Remove a pack from the web All-Stars launcher (e.g. when user clicks "Forget").
 #[wasm_bindgen]
-pub fn gfa_remove_pack(source_key: &str) {
+pub fn ppc_remove_pack(source_key: &str) {
     PACK_REMOVE_SINK.with(|s| {
         if let Some(sink) = s.borrow().as_ref() {
             sink(source_key.to_string());
@@ -198,7 +198,7 @@ pub fn gfa_remove_pack(source_key: &str) {
 
 /// Update or clear (`progress < 0.0`) the launcher progress indicator.
 #[wasm_bindgen]
-pub fn gfa_launcher_progress(message: Option<String>, progress: f32) {
+pub fn ppc_launcher_progress(message: Option<String>, progress: f32) {
     let msg = message.filter(|m| !m.is_empty());
     let prog = (progress >= 0.0).then_some(progress.clamp(0.0, 1.0));
     PROGRESS_SINK.with(|s| {
@@ -210,7 +210,7 @@ pub fn gfa_launcher_progress(message: Option<String>, progress: f32) {
 
 /// Return from a game or game title menu to the top-level All-Stars launcher.
 #[wasm_bindgen]
-pub fn gfa_return_to_launcher() {
+pub fn ppc_return_to_launcher() {
     RETURN_LAUNCHER.with(|s| {
         if let Some(sink) = s.borrow().as_ref() {
             sink();
@@ -221,7 +221,7 @@ pub fn gfa_return_to_launcher() {
 /// An on-screen button went down (`down`) or up: `up`, `down`, `left`,
 /// `right`, `fire`, `enter`, `jump`, `special`, `prev` or `next`.
 #[wasm_bindgen]
-pub fn gfa_touch(button: &str, down: bool) {
+pub fn ppc_touch(button: &str, down: bool) {
     let Some(b) = crate::controls::touch_button(button) else {
         log::warn!("no touch button {button:?}");
         return;
@@ -236,7 +236,7 @@ pub fn gfa_touch(button: &str, down: bool) {
 /// A virtual thumbstick moved: `right` is false for the left (movement/steer)
 /// stick and true for the right (aim/fire) stick; `x` and `y` are in `-1..=1`.
 #[wasm_bindgen]
-pub fn gfa_touch_stick(right: bool, x: f32, y: f32) {
+pub fn ppc_touch_stick(right: bool, x: f32, y: f32) {
     TOUCH_STICK.with(|t| {
         if let Some(sink) = t.borrow().as_ref() {
             sink(right, x, y);
@@ -246,14 +246,14 @@ pub fn gfa_touch_stick(right: bool, x: f32, y: f32) {
 
 /// Version of the cached file set expected by [`is_play_file`].
 #[wasm_bindgen]
-pub fn gfa_cache_version() -> u32 {
+pub fn ppc_cache_version() -> u32 {
     ppc_assets::PLAY_FILES_VERSION
 }
 
 /// For a file in a chosen folder, its game path if the menu or a level needs
 /// it: `"Games/GTA/GTADATA/NYC.CMP"` is `"GTADATA/NYC.CMP"`.
 #[wasm_bindgen]
-pub fn gfa_game_path(relative: &str) -> Option<String> {
+pub fn ppc_game_path(relative: &str) -> Option<String> {
     split_at_game_dir(relative)
         .map(|(_, path)| path)
         .filter(|p| is_play_file(p))
@@ -301,7 +301,7 @@ fn js_error(e: impl std::fmt::Display) -> JsValue {
 /// with an `Error` whose message says what is wrong. `progress(done, total,
 /// path)` is called before each file.
 #[wasm_bindgen]
-pub async fn gfa_unpack(
+pub async fn ppc_unpack(
     file: web_sys::Blob,
     progress: js_sys::Function,
 ) -> Result<js_sys::Array, JsValue> {
@@ -402,24 +402,24 @@ pub fn set_in_launcher(in_launcher: bool) {
         "data-in-launcher",
         if in_launcher { "true" } else { "false" },
     );
-    call_window_fn("gfaSetInLauncher", Some(JsValue::from_bool(in_launcher)));
+    call_window_fn("ppcSetInLauncher", Some(JsValue::from_bool(in_launcher)));
 }
 
 /// Open the native HTML `<dialog id="import-dialog">` from the All-Stars Import card.
 pub fn open_import_modal() {
-    call_window_fn("gfaOpenImportModal", None);
+    call_window_fn("ppcOpenImportModal", None);
 }
 
 /// Ask the web shell to load/fetch the built-in Windy City '93 pack.
 pub fn request_windy_launch() {
-    call_window_fn("gfaLaunchWindy", None);
+    call_window_fn("ppcLaunchWindy", None);
 }
 
 pub fn set_pause_sink(f: impl Fn() + 'static) {
     PAUSE.with(|s| *s.borrow_mut() = Some(Box::new(f)));
 }
 #[wasm_bindgen]
-pub fn gfa_pause() {
+pub fn ppc_pause() {
     PAUSE.with(|s| {
         if let Some(f) = s.borrow().as_ref() {
             f();
@@ -428,7 +428,7 @@ pub fn gfa_pause() {
 }
 
 #[wasm_bindgen]
-pub fn gfa_start_launcher() {
+pub fn ppc_start_launcher() {
     START_LAUNCHER.with(|s| {
         if let Some(f) = s.borrow().as_ref() {
             f();

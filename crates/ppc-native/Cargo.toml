@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 [[bin]]
-name = "gfa"
+name = "payphone-city"
 path = "src/main.rs"
 
 [dependencies]

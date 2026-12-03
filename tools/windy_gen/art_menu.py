@@ -418,7 +418,7 @@ def generate_menu_art(menu_dir: Path, *, overwrite: bool = False) -> list[str]:
         bmg.write_png(p, overwrite=overwrite)
     written.append(str(p))
 
-    # F_DMA (78x109): Original GFA Chicago Shield Emblem
+    # F_DMA (78x109): Original PPC Chicago Shield Emblem
     p = menu_dir / "F_DMA.png"
     if overwrite or not p.exists():
         dma = Image(78, 109)
@@ -432,7 +432,7 @@ def generate_menu_art(menu_dir: Path, *, overwrite: bool = False) -> list[str]:
         dma.fill_rect(16, 52, 46, 5, (72, 184, 224, 255))
         _draw_chicago_star(dma, 27, 40, 7.0, 3.0, (228, 68, 58, 255))
         _draw_chicago_star(dma, 51, 40, 7.0, 3.0, (228, 68, 58, 255))
-        draw_text(dma, "GFA", 39, 64, 2, 2, (255, 204, 78, 255), (218, 108, 34, 255), (8, 10, 16, 255), center=True)
+        draw_text(dma, "PPC", 39, 64, 2, 2, (255, 204, 78, 255), (218, 108, 34, 255), (8, 10, 16, 255), center=True)
         draw_text(dma, "CHI", 39, 100, 1, 1, (140, 175, 205, 255), center=True)
         dma.draw_rect(0, 0, 78, 109, (52, 66, 92, 255))
         dma.write_png(p, overwrite=overwrite)

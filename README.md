@@ -39,8 +39,8 @@ roadmap, decision log and progress log.
 3. *(Optional)* Point the engine at your original game data. The desktop
    program takes the first of:
    - `--data <archive or folder>`;
-   - `GFA_DATA=<archive or folder>`;
-   - `data = "..."` in `gfa.local.toml` (`cp gfa.local.toml.example gfa.local.toml`;
+   - `PPC_DATA=<archive or folder>`;
+   - `data = "..."` in `ppc.local.toml` (`cp ppc.local.toml.example ppc.local.toml`;
      the file is gitignored);
    - a `.rar` or `.zip` of the game in the same folder as the program (for an
      app bundle, the folder holding it);
@@ -114,12 +114,12 @@ Career schema upgrades run in a SQLite transaction when the game opens the datab
 ```sh
 cargo run --release -p ppc-native -- --level 202     # Vice City, first chapter
 cargo run --release -p ppc-native -- --level 203     # Vice City, second chapter
-./target/release/gfa --level 202                     # the same, once built
+./target/release/payphone-city --level 202           # the same, once built
 ```
 
 - **Web:** run `trunk serve` and open `http://127.0.0.1:8080/?level=202`.
 - **Data:** add `--data <archive or folder>` if you have not set
-  `gfa.local.toml` or `GFA_DATA`, kept the archive beside the program or
+  `ppc.local.toml` or `PPC_DATA`, kept the archive beside the program or
   chosen one before.
 - **Checking it loaded:** the log should show `GTADATA/miami.cmp: … faces`
   and Vice City's trains (2 trains, 3 stations).
@@ -234,7 +234,7 @@ scripts in `tools/scripts/` marked `# oracle: walk` or `# oracle: drive`, 48
 random walks and drives over the three cities (with the traffic, trains and
 crowd around the player, every car and every ped compared), 12,000 ticks of every city's
 trains, and AmiGTA1's traffic test (four Liberty City sites, three seeds,
-3,000 ticks each; `GFA_TRAFFIC_TICKS` changes the length) through both, and
+3,000 ticks each; `PPC_TRAFFIC_TICKS` changes the length) through both, and
 compares every tick. Nothing of AmiGTA1 is copied into this
 repo. It also runs the scripts natively and as wasm in Node and compares their
 logs and state hashes; that needs Node and the wasm-bindgen CLI matching

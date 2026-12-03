@@ -45,7 +45,7 @@ def span(spec: str) -> tuple[int, int]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--data", help="Game folder (default: GFA_DATA or gfa.local.toml)")
+    ap.add_argument("--data", help="Game folder (default: PPC_DATA or ppc.local.toml)")
     ap.add_argument("--map", required=True, help="Map file in GTADATA, e.g. MIAMI.CMP (any case)")
     ap.add_argument("--field", action="append", default=[],
                     help="Rectangle 'x0-x1,y0-y1' (blocks, inclusive) whose road becomes field")

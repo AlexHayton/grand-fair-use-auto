@@ -367,7 +367,7 @@ mod tests {
 
     #[test]
     fn fs_source_ignores_case() {
-        let dir = std::env::temp_dir().join(format!("gfa-fs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ppc-fs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("GtaData/UK")).unwrap();
         std::fs::write(dir.join("GtaData/UK/missuke.ini"), b"[1]").unwrap();

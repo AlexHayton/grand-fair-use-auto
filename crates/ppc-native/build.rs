@@ -41,7 +41,10 @@ fn main() {
             .status()
             .unwrap_or_else(|e| panic!("failed to run {}: {e}", rc_exe.display()));
         assert!(status.success(), "rc.exe failed with {status}");
-        println!("cargo:rustc-link-arg-bin=gfa={}", res_path.display());
+        println!(
+            "cargo:rustc-link-arg-bin=payphone-city={}",
+            res_path.display()
+        );
     } else {
         let obj_path = out_dir.join("payphone-city.o");
         let windres = find_windres().expect(
@@ -57,7 +60,10 @@ fn main() {
             .status()
             .unwrap_or_else(|e| panic!("failed to run {}: {e}", windres.display()));
         assert!(status.success(), "windres failed with {status}");
-        println!("cargo:rustc-link-arg-bin=gfa={}", obj_path.display());
+        println!(
+            "cargo:rustc-link-arg-bin=payphone-city={}",
+            obj_path.display()
+        );
     }
 }
 

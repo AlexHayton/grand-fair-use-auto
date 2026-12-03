@@ -19,12 +19,12 @@ campaigns/windy_city/build/
 # NEVER COMMIT GAME DATA, OR ANYTHING DERIVED FROM IT.
 #
 # Payphone City ships no game data. You supply your own copy and point
-# the engine at it through gfa.local.toml or GFA_DATA. Upscaled "HD" packs,
+# the engine at it through ppc.local.toml or PPC_DATA. Upscaled "HD" packs,
 # exported art and baked tiles are derived works of that data and stay local
 # too. The patterns below are written case-insensitively ([cC][mM][pP]) so
 # they hold on case-sensitive filesystems as well as on macOS.
 # ---------------------------------------------------------------------------
-gfa.local.toml
+ppc.local.toml
 *.local.toml
 /hd/
 /export/

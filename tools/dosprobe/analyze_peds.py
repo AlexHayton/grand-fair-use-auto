@@ -174,7 +174,7 @@ def main() -> None:
     generator.add_argument("--samples", type=int, default=1500)
     analyzer = commands.add_parser("measure", help="analyze a capture on the NYC map")
     analyzer.add_argument("path", type=Path)
-    analyzer.add_argument("--data", help="game folder (default: GFA_DATA or gfa.local.toml)")
+    analyzer.add_argument("--data", help="game folder (default: PPC_DATA or ppc.local.toml)")
     args = parser.parse_args()
     try:
         if args.command == "prepare":

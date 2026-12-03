@@ -39,8 +39,8 @@ the deterministic sim keeps the door open.
 
 ### Setting up the data
 
-Copy `gfa.local.toml.example` to `gfa.local.toml` and point `data` at the
-folder that contains `GTADATA/`. Alternatively set `GFA_DATA` or pass
+Copy `ppc.local.toml.example` to `ppc.local.toml` and point `data` at the
+folder that contains `GTADATA/`. Alternatively set `PPC_DATA` or pass
 `--data`. Never commit the path or the data.
 
 ## Reference projects and what they give us
@@ -106,7 +106,7 @@ folder that contains `GTADATA/`. Alternatively set `GFA_DATA` or pass
 - `roundtrip.py` proves the codecs before anything else is trusted.
 - Video uses NGX VSR (NVIDIA only), with ESRGAN as the macOS fallback.
 
-**Game data:** a Director's Cut install (complete). Its location is machine-local (`gfa.local.toml` / `GFA_DATA`).
+**Game data:** a Director's Cut install (complete). Its location is machine-local (`ppc.local.toml` / `PPC_DATA`).
 
 - `GTADATA/`:
   - Maps and styles: NYC, SANB and MIAMI `.CMP`; STYLE001-003 in both `.GRY` and `.G24`.
@@ -179,7 +179,7 @@ grand-fair-use-auto/
   tools/oracle/   out-of-tree build of AmiGTA1's gtadump + trace patch (differential tests)
   tools/scripts/  input scripts (AmiGTA1 order format) with expected-log headers
   docs/           REFERENCE_MAP.md, FORMATS.md, MISSION_OPCODES.md,
-                  PARITY.md (feature ledger: original / AmiGTA1 / GFA status + evidence)
+                  PARITY.md (feature ledger: original / AmiGTA1 / PPC status + evidence)
 ```
 
 Main crates:
@@ -197,10 +197,10 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
 
 **M0: Scaffold and guardrails**
 
-- [x] git init. `.gitignore`: `target/`, data extensions (`*.cmp *.gry *.g24 *.fxt *.raw *.rat *.sdt *.smk *.rep *.fon *.ogg *.wav`, matched case-insensitively), `gfa.local.toml`, `hd/`, `tools/hdtex/.venv`, `*.pth`, `tools/oracle/build/`.
+- [x] git init. `.gitignore`: `target/`, data extensions (`*.cmp *.gry *.g24 *.fxt *.raw *.rat *.sdt *.smk *.rep *.fon *.ogg *.wav`, matched case-insensitively), `ppc.local.toml`, `hd/`, `tools/hdtex/.venv`, `*.pth`, `tools/oracle/build/`.
 - [x] LICENSE (MIT). THIRD-PARTY.md: the Carnage3D and AmiGTA1 MIT notices; Real-ESRGAN weights (BSD-3) are downloaded, never committed. README.
 - [x] Workspace and crate skeletons. Cargo aliases: `wasm-check`, `data-test`.
-- [x] Data path resolution: `--data` flag, then `GFA_DATA`, then `gfa.local.toml`.
+- [x] Data path resolution: `--data` flag, then `PPC_DATA`, then `ppc.local.toml`.
 - [x] `docs/PARITY.md` seeded from _Gaps beyond AmiGTA1_.
 - [x] `ppc-native` opens a winit + wgpu window that clears the screen. `ppc-web` builds with Trunk.
 - Exit: `cargo build`, `cargo test` and `cargo wasm-check` are green; a window opens natively and in the browser.
@@ -227,7 +227,7 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
   - All four mission files parse, including the `[1003]` header AmiGTA1's reader misses. [1] has 575 declarations and 2116 commands.
   - Names stay strings here; the typed declaration and command tables belong to the VM (M7).
 - [x] `ppc-tool info | export {tiles,sprites,fonts,frontend,cuts} | mission {list,dump}`. As built: `info`, `map [--at X,Y]`, `style [--cars]`, `text [--key] [--grep]`, `mission [--section N] [--dump]`, `export <style|font|picture>`.
-- [x] Data tests, gated on `GFA_DATA`: parse every file in GTADATA and UK, assert counts (e.g. [1] has 575 declarations and 2116 commands), and write contact-sheet PNGs for review.
+- [x] Data tests, gated on `PPC_DATA`: parse every file in GTADATA and UK, assert counts (e.g. [1] has 575 declarations and 2116 commands), and write contact-sheet PNGs for review.
   - 11 data tests. Not yet parsed, by design: `UK.MAP`/`MC.MAP`, `UK/AUDIO/*.PK` and London's saves (M11); `.REP` input bits (M8); `MOVIE.SMK` (M9); the `.WAV` voice-overs (standard RIFF, read by the audio crate).
 - Exit: the whole Director's Cut set parses, and the exported art looks right. GRY and G24 agree on structure (they do, except where `docs/FORMATS.md` records the differences).
 
@@ -243,7 +243,7 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
   - GRY and G24 share one path: GRY's palettes are its remap tables applied to its palette.
 - [x] Follow camera: perspective, FOV 55°, height zoom, lead-ahead. Free-look debug camera. The egui overlay shows fps, camera position and a block inspector. (`ppc_render::camera`, `ppc_app::{controls, overlay}`)
   - Until M3 brings a player, the camera follows a point panned with the keys. F1 toggles the overlay; F toggles free look.
-  - `gfa --screenshot <png>` saves the first frame and quits: a smoke test of the app itself.
+  - `ppc --screenshot <png>` saves the first frame and quits: a smoke test of the app itself.
 - [x] Sprite batcher: instanced quads, height/draw-order sort. (`ppc_render::sprites`, `shaders/sprites.wgsl`)
   - Shelf-packed sprite atlas (NYC's style: 2048×594); car remaps from G24 remap CLUTs or GRY tables.
   - Draws the map's startup objects (render-side until M3 spawns them): all 3,015 in NYC have a sprite.
@@ -251,7 +251,7 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
 - [x] `ppc-tool render`: headless offscreen PNG. Holecheck: clear to a sentinel colour and count leftover pixels at 8 fixed viewpoints (AmiGTA1 `holecheck.sh`).
   - The sentinel is alpha 0, which no face writes. Options: `--at`, `--height`, `--pitch`, `--yaw`, `--debug faces|flat`, `--time`, `--style`.
 - [x] Web: `<input webkitdirectory>` folder picker into a `MemSource`; cache in IndexedDB.
-  - The page's script owns the picker and the cache and hands files to Rust (`gfa_add_file`, `gfa_files_done`); `?game=` and `?level=` choose the level.
+  - The page's script owns the picker and the cache and hands files to Rust (`ppc_add_file`, `ppc_files_done`); `?game=` and `?level=` choose the level.
   - Tested in Chrome: 180 files (41 MB) restored from IndexedDB on reload; the city at 2560×1600, 120 fps.
 - [ ] Safari check of the web build (needs a person at a Mac; Chrome is tested).
 - Exit: NYC, SANB and MIAMI render at Retina resolution on macOS and in Chrome and Safari; holecheck = 0.
@@ -270,7 +270,7 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
   - `ppc_sim::map`: ground types with the missing-pavement rule, the nav byte (railway blocks zeroed, dirt roads as road), thin walls from the solid flat-face tile lists, ramps (`slope_up_dir`, `slope_is_top`), `wall_cross`, and `ground_z` for the height on a ramp.
   - `ScriptWorld` holds the M3 callbacks and a table of which AmiGTA1 callbacks each later milestone adds; unsupported calls return `Unsupported` instead of succeeding.
 - [x] Input becomes a recorded command stream. Parse the AmiGTA1 order format (`wait/run/enter/goto/park/…`, `gta_main.c:6875-7084`).
-  - `TickInput` is the buttons held on a tick; `InputLog` records the ticks where it changes (`gfa-input 1` text format) and plays them back.
+  - `TickInput` is the buttons held on a tick; `InputLog` records the ticks where it changes (`ppc-input 1` text format) and plays them back.
   - `Script` reads both AmiGTA1 formats in one file: orders (`autodrive.txt`) and walk legs (`gtadump walk`), with `start`, and `# section:`, `# expect:` and `# reject:` headers. Every order is recognised; fixtures for later milestones log "not supported yet".
 - [x] `ppc-tool run --section N --script f --ticks T [--hash-every K]` checks the expected-log lines from the script header.
   - Also `--trace` (per-tick player state, the oracle's format), `--trace-traffic` (the fleet every tick, traffictrace's format), `--out` (PNGs for `dump`/`film`, with the player drawn), `--record` (save the input) and `--oracle` (AmiGTA1's view size and no parked cars, as its harnesses run).
@@ -468,7 +468,7 @@ Ref, for the HUD and text: `gta_hud.c`, `gta_font.c`, `gta_text.c`, `gta_main.c:
   - Fonts and HUD art with semantic indices: EPX.
   - Front-end and CUT stills: 4×.
 - [ ] Round-trip gate first: export, re-import and pack must be byte-identical at 1×.
-- [ ] Engine: optional `GFA_HD.00N.pak` sidecar.
+- [ ] Engine: optional `PPC_HD.00N.pak` sidecar.
   - Split parts; any subset loads; missing entries fall back.
   - ORIGINAL/HD runtime toggle; `--nohd`.
   - On the web, loaded from the user's local folder.
@@ -596,7 +596,7 @@ Each item is a checkbox in the milestone named, and is tracked in `docs/PARITY.m
 ## Cross-cutting
 
 - **Attribution:** `docs/REFERENCE_MAP.md` maps each module to its Carnage3D and AmiGTA1 sources, and module headers credit them, as AmiGTA1 credits Carnage3D.
-- **Testing layers** (`cargo test`, `cargo data-test`, `cargo oracle-test`, `cargo test-all`; see the README): unit tests; data tests gated on `GFA_DATA`; golden renders and holecheck; replay hashes, native vs wasm; oracle traces; script expectations; mission coverage. Stretch goal: decode the original `.REP` replays as a fidelity oracle.
+- **Testing layers** (`cargo test`, `cargo data-test`, `cargo oracle-test`, `cargo test-all`; see the README): unit tests; data tests gated on `PPC_DATA`; golden renders and holecheck; replay hashes, native vs wasm; oracle traces; script expectations; mission coverage. Stretch goal: decode the original `.REP` replays as a fidelity oracle.
 - **Risks and open questions** (answers go in the decision log):
   - ~~G24 vs GRY as the default~~: settled, G24 (see the decision log, 2026-11-20).
   - Extracting `gta_main.c` cleanly.
@@ -750,9 +750,9 @@ Newest first.
   - `ppc-sim`: type-4 bomb fires above damage 10 (`BOMB4_DAMAGE`), bomb detonations use `Weapons::bomb_blasts`. Details in `docs/M6B_PROBES.md`.
 Each entry: date, decision, why.
 
-- **2026-11-25. Unlisted FXT hotkeys (police toggle & three zoom levels) are not pursued.** Per owner decision after the initial `traffic_controls.probe` sweep (`docs/M6B_PROBES.md`), original DOS key-binding discovery for these unlisted FXT toggles is skipped; GFA keeps the 1997 README key layout and its existing zoom and debug bindings (`docs/PARITY.md`).
+- **2026-11-25. Unlisted FXT hotkeys (police toggle & three zoom levels) are not pursued.** Per owner decision after the initial `traffic_controls.probe` sweep (`docs/M6B_PROBES.md`), original DOS key-binding discovery for these unlisted FXT toggles is skipped; PPC keeps the 1997 README key layout and its existing zoom and debug bindings (`docs/PARITY.md`).
 
-- **2026-11-25. Original DOS parity for the fire-key latch across `WASTED` is not pursued; GFA adopts AmiGTA1's latch-clearing behaviour.** Agreed with the owner after synthetic probe `combat_wasted_latch3` hit `Error 174.219` at respawn and before running the NYC-overlay follow-up.
+- **2026-11-25. Original DOS parity for the fire-key latch across `WASTED` is not pursued; PPC adopts AmiGTA1's latch-clearing behaviour.** Agreed with the owner after synthetic probe `combat_wasted_latch3` hit `Error 174.219` at respawn and before running the NYC-overlay follow-up.
   - `World::step` (`crates/ppc-sim/src/world.rs`) event-latches `arms.fire_held` against raw unmasked `Buttons::FIRE` (`prev_fire`, included in `World::hash`), so `arms.disarm()` on `WASTED` keeps `fire_held` cleared across both 150-tick hospital respawns and immediate `!live_city` respawns until `FIRE` is released and pressed again.
   - `tools/oracle/walktrace.c` clears `fire_held = 0` on `WASTED` (`health <= 0`) to match `gta_main.c` and `ppc-sim` on `rocket_close.txt`, covered by `fire_key_latch_clears_across_wasted_until_released` in `crates/ppc-sim/tests/synthetic.rs`.
 
@@ -765,12 +765,12 @@ Each entry: date, decision, why.
 - **2026-11-23. Weapons cooldowns, projectile flight and bullet splats run on the original's `23.333 Hz` clock (`Ratio(7, 15)`), with a five-frame splat.**
   - Under DOSBox-X (`docs/M6B_PROBES.md`: `fps_cal.probe`, `weapons_rate.probe`, `weapons_open.probe`, `weapons_ammo.probe`), `GTA8.EXE` runs on `70.081 Hz` VGA frame-limited to `23.333 Hz` (`3` VGA frames = `42.86 ms`/game frame). Pistol (`10` frames = `428 ms`, `2.333/s`), machine gun (`1`/frame, `20`-frame `BULLET_LIFE`), rocket launcher (`20` frames = `856.5 ms`, `1.167/s`), flamethrower (`9` visible frames / gone frame `10`), bullet splat (`5` frames ≈ `214 ms`), projectile speeds (`~7.6`, `~6.5..8.1`, `~3.6 wpx/frame`), and non-cheat `AMMO_PER_UNIT = 5` (MG and flamethrower) all follow `23.333 Hz`. AmiGTA1 left gun cooldowns (`10/1/20/1`) and projectile tables unscaled at `50 Hz`, while already scaling punches (`PUNCH_TICKS = 4`), explosions (`BLAST_TICKS = 4`), ground fires (`FIRE_TICKS = 250`, `FIRE_FRAME_TICKS = 6`) and car fuses (`CAR_FUSE = 120`) for `50 Hz`.
   - `crates/ppc-sim/src/clock.rs` adds `clock::weapons() = Ratio::new(7, 15)` (stepped in `World::step`, included in `World::hash`). `Arms::tick` decrements cooldowns and triggers guns only on `gun_step`, latching presses and holds in `fire_queued` between steps so 1-tick taps are not dropped while leaving `punch_left` at `50 Hz`. `Weapons::tick` gates splat countdowns (`SPLAT_TICKS = 5`) and bullet flight on `gun_step`, keeping `burn_fires`, `blasts` and `wreck_sweep` at `50 Hz`.
-  - `tools/oracle/weapons_clock.pl` patches AmiGTA1's `gta_weapon.c` with `s->ticks = 5` and `gfa_weapons_set_step` (`fleet.h`, `walktrace.c`, `drivetrace.c`), keeping all walk/drive oracle traces and `wasm_matches_native` tick-exact.
+  - `tools/oracle/weapons_clock.pl` patches AmiGTA1's `gta_weapon.c` with `s->ticks = 5` and `ppc_weapons_set_step` (`fleet.h`, `walktrace.c`, `drivetrace.c`), keeping all walk/drive oracle traces and `wasm_matches_native` tick-exact.
 
 - **2026-11-21. The game is read from the archive it came in; the web app is a static bundle hosted on GitHub Pages or Vercel.** Asked by the owner: players select their `.rar` or `.zip` instead of unpacking it.
   - The archive directory (RAR 5 from RARLAB's technical note, ZIP from PKWARE's APPNOTE) is our own code, behind an async read-at-offset trait, so the browser reads only the slices it needs from the chosen `File`. About 41 MB of the 215 MB Director's Cut archive, without loading the archive into memory. RAR 5's LZ comes from the `rars` crate's decoder (Apache-2.0, `default-features = false`: no writer, crypto, recovery or threads). Of the pure-Rust RAR crates on offer it was the only one with real use behind it, and we read its source before taking it. ZIP's deflate comes from `miniz_oxide`. Every member is checked against its CRC-32.
   - Each member must unpack alone. Solid RAR, RAR 4, volume sets and passwords are refused with a message. The owner's archive is non-solid RAR 5; RAR 4 is a possible later addition (`rars` decodes it too).
-  - Desktop order: `--data`, `GFA_DATA`, `gfa.local.toml`, an archive beside the program (or its app bundle), the archive chosen last time, then a file dialog (`rfd`). The winit event loop is made before the dialog, because on macOS winit must own the application object.
+  - Desktop order: `--data`, `PPC_DATA`, `ppc.local.toml`, an archive beside the program (or its app bundle), the archive chosen last time, then a file dialog (`rfd`). The winit event loop is made before the dialog, because on macOS winit must own the application object.
   - Web: a start screen telling the player to search for the game, then **Select game archive**; the unpacked level files are cached in IndexedDB as before. A content security policy limits the page to its own site.
   - Hosting: the bundle is static, so the suggested multi-service Vercel layout (one service per native crate) does not apply. There is nothing to serve but files, and no service calls another. One build script (`tools/web/build.sh`, Trunk pinned by SHA-256) serves a GitHub Pages workflow and a plain static `vercel.json`.
   - Touch screens get buttons along the bottom for the keys. They are held in the controls like keys, so they reach the simulation through the recorded input.
@@ -908,7 +908,7 @@ Each entry: date, decision, why.
   - What it never does: put game files or anything derived from them in the repo (Principle 6), redraw the game's art, rewrite its levels or missions, or copy its text into code. HD packs are generated locally from the player's files and stay local.
   - Why: a port that needs the original data adds a way to play a game people already own without copying it, like Carnage3D, OpenMW and OpenRCT2. A clone that rebuilt the game's content would copy it instead. Midway through M2 work stopped over this question; the owner confirmed the source-port intent and work resumed.
   - Target data: the 1997 game's `GTADATA` folder, as in a Director's Cut install. The 2021 "Definitive Edition" is the 3D trilogy, with other formats, and is out of scope.
-- **2026-11-20. The app is called Payphone City; the exe is `gfa`.** The window title is "Payphone City", plus the level's name once one is loaded.
+- **2026-11-20. The app is called Payphone City; the exe is `ppc`.** The window title is "Payphone City", plus the level's name once one is loaded.
   - Never titled "Grand Theft Auto": that is Take-Two's trademark, and the app must not look official. Compatibility is described by naming what it runs ("plays Grand Theft Auto (1997) from your own copy"), with the non-affiliation notice in the README.
   - The name riffs on the trademark. If the project is ever published widely, consider a more distinct name before then.
 
@@ -926,7 +926,7 @@ Each entry: date, decision, why.
 - **2026-11-20. Web: WebGL2 only; the WebGPU backend is not enabled.** One code path and one set of limits. We can revisit once the renderer is complete.
 - **2026-11-20. Web data access is synchronous after load.** `AssetSource` is a sync trait (`FsSource` natively). The web build will read the picked folder into a `MemSource` (cached in IndexedDB) before the game starts. This replaces the "async AssetSource" idea in the layout above.
 - **2026-11-20. Toolchain is Rust stable (1.100) + wgpu 30 + winit 0.30.** Trunk 0.22.2 required rustc ≥ 1.96.1, so the toolchain was upgraded. winit 0.31 is still in beta.
-- **2026-11-20. Data folder = the folder containing `GTADATA/`.** Resolution order: `--data`, then `GFA_DATA`, then `gfa.local.toml` found by walking up from the working directory. A path to `GTADATA/` itself is lifted to its parent. London lives in `GTADATA/UK/` (Director's Cut layout).
+- **2026-11-20. Data folder = the folder containing `GTADATA/`.** Resolution order: `--data`, then `PPC_DATA`, then `ppc.local.toml` found by walking up from the working directory. A path to `GTADATA/` itself is lifted to its parent. London lives in `GTADATA/UK/` (Director's Cut layout).
 - **2026-11-20. Game data and derived art are never committed.** Case-insensitive `.gitignore` patterns cover every original data extension; HD packs and exports stay local.
 - **2026-11-20. Extras in scope: HD polish, London 69/61, FMV intro, hdtex port.** Multiplayer is out.
 - **2026-11-20. Deterministic fixed-point sim in AmiGTA1's exact units** (16.16 at 32 px/block, 256-step angles, Q14 trig, 50 Hz base). The ported C keeps its tuned constants, and AmiGTA1 can act as a differential oracle. Gemini's rapier2d suggestion was rejected.
@@ -1130,7 +1130,7 @@ Newest first.
   - Updated `tools/scripts/vault.txt` and `a_blocked_door_puts_him_out_over_the_roof` and added five synthetic tests (`door_geometry_and_enter_exit_sequences`, `far_side_enter_on_bus_walks_around_body`, `jump_at_bus_from_outside_slides_under`, `flush_wall_enter_refused_and_vault_turns_off_roof`, `blocked_door_exit_forward_on_north_car_bus_and_l_corner`) in `crates/ppc-sim/tests/synthetic.rs`. Verified `cargo test --workspace` (41 synthetic + unit tests), `cargo wasm-check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `cargo data-test`, and `cargo oracle-test`.
 
 - **2026-11-23. M6b DOSBox-X probe harness and weapon fire-rate / projectile / splat parity.**
-  - Built a patched deterministic DOSBox-X (`322a07a` + `gfa_probe.{h,cpp}`) into gitignored `tools/dosprobe/build/dosbox-x`, with `tools/dosprobe/run.py` supporting headless RGB/RAM capture, `--cycles 150000`, and repeatable `--overlay` staging (`smoke1` vs `smoke2` and `arena1` vs `arena2` bit-identical across `.ppm`/`.png` frames, RAM dumps and `probe.log`).
+  - Built a patched deterministic DOSBox-X (`322a07a` + `ppc_probe.{h,cpp}`) into gitignored `tools/dosprobe/build/dosbox-x`, with `tools/dosprobe/run.py` supporting headless RGB/RAM capture, `--cycles 150000`, and repeatable `--overlay` staging (`smoke1` vs `smoke2` and `arena1` vs `arena2` bit-identical across `.ppm`/`.png` frames, RAM dumps and `probe.log`).
   - Added block/column deduplication and map header builders (`district`, `sample_number`, `route`, police/hospital/fire stations) to `ppc_formats::cmp::CmpBuilder` and `ppc-tool probe-overlay <preset> --out <dir>` (`arena`, `shooting`) so unmodified `GTA8.EXE` boots directly into controlled Level 1 arenas via `-t overlay`.
   - Measured `GTA8.EXE` simulation timing (`23.333 Hz` on `70.081 Hz` VGA), block ruler scale (`108 screen px/block`), weapon fire rates, projectile speeds, `BULLET_LIFE = 20`, non-cheat `AMMO_PER_UNIT = 5` (`fl_crate` `10 -> 04`, `mg_crate` `20 -> 14`), and bullet splat lifetime (`5` game frames ≈ `214 ms`) across `fps_cal.probe`, `weapons_rate.probe`, `weapons_open.probe` and `weapons_ammo.probe` (`docs/M6B_PROBES.md`).
   - Updated `crates/ppc-sim` (`clock::weapons()`, `Arms::fire_queued`, `SPLAT_TICKS = 5`, `World::weapons_clock`), added `weapon_fire_rates_projectile_speed_and_splat_lifetime_match_original` in `crates/ppc-sim/tests/synthetic.rs`, and added `tools/oracle/weapons_clock.pl` (with `fleet.h`, `walktrace.c`, `drivetrace.c`, `build.sh`). Verified `cargo test --workspace`, `cargo wasm-check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `cargo data-test`, and `cargo oracle-test`.
@@ -1205,7 +1205,7 @@ Newest first.
 
 - **2026-11-21. M5 stage 4: the camera and the view; no pop-in.**
   - `ppc_sim::view::SimCamera` (the lead and speed zoom, in the world and its hash), `World::view_now` and `view_centre` for the fleet and the crowd; `SimView::GAME` 12×7; `SimMap::floor_layer`.
-  - `ppc_render::camera`: `max_depth`, `pillarbox`, `MAX_ASPECT`, `VIEW_MARGIN_BLOCKS`; `FollowCamera` follows the simulation's lead, eases only its height, and takes a ceiling. The app caps the zoom and draws the scene in the pillarbox (the inspector too). `gfa --size WxH` for smoke tests: a 2912×1000 window draws a 2,333-pixel band, as computed.
+  - `ppc_render::camera`: `max_depth`, `pillarbox`, `MAX_ASPECT`, `VIEW_MARGIN_BLOCKS`; `FollowCamera` follows the simulation's lead, eases only its height, and takes a ceiling. The app caps the zoom and draws the scene in the pillarbox (the inspector too). `ppc --size WxH` for smoke tests: a 2912×1000 window draws a 2,333-pixel band, as computed.
   - The fleet's dead-end give-up waits until out of sight (decision log); `tools/oracle/traffic_giveup.pl`.
   - Tests: `nothing_pops_in_or_out_in_sight` and its control `without_the_cap_things_pop_in` (ppc-app, data); `the_default_camera_fits_the_view`; the camera's cap, pillarbox and follow; `SimCamera`'s lead, zoom and AmiGTA1's view at rest. Every tier green: unit, data (20), oracle (all 71 walk and drive runs, traffic, trains), native against wasm, clippy, fmt, wasm-check.
   - Next: drawing the lights, then the traffic gate at 12,000 ticks (lights done in stage 5).
@@ -1309,7 +1309,7 @@ Newest first.
   - Workspace with 10 crates (`ppc-fixed`, `ppc-formats`, `ppc-assets`, `ppc-sim`, `ppc-render`, `ppc-audio`, `ppc-app`, `ppc-native`, `ppc-web`, `ppc-tool`).
   - Case-insensitive data guard in `.gitignore`, checked with `git check-ignore` against sample names.
   - `ppc-assets`: data-path resolution, case-insensitive `FsSource`, `MemSource`, dataset detection. 7 unit tests, plus 1 data test that finds GTA, London 69 and London 61, all with music.
-  - Native `gfa`: Metal window on the Apple M1 Max at 2560x1600, about 120 fps with vsync.
+  - Native `ppc`: Metal window on the Apple M1 Max at 2560x1600, about 120 fps with vsync.
   - Web: Trunk build; Chrome runs WebGL2 through ANGLE on Metal, and the surface tracks the canvas (2560x1600).
   - `ppc-tool info` prints the data folder and the games found.
   - `cargo build`, `cargo test`, `cargo wasm-check`, `cargo data-test` and clippy are all green.

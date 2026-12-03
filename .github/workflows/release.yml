@@ -61,7 +61,7 @@ jobs:
       - name: Build release binaries
         shell: bash
         run: |
-          export GFA_COMMIT_HASH=$(printf '%s' "${{ github.sha }}" | cut -c1-7)
+          export PPC_COMMIT_HASH=$(printf '%s' "${{ github.sha }}" | cut -c1-7)
           if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then
             export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
           fi
@@ -72,10 +72,10 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist/stage
-          cp "target/${{ matrix.target }}/release/gfa" dist/stage/
+          cp "target/${{ matrix.target }}/release/payphone-city" dist/stage/
           cp "target/${{ matrix.target }}/release/ppc-tool" dist/stage/
           cp LICENSE THIRD-PARTY.md dist/stage/
-          tar -C dist/stage -czf "dist/gfa-${{ matrix.target }}.tar.gz" gfa ppc-tool LICENSE THIRD-PARTY.md
+          tar -C dist/stage -czf "dist/ppc-${{ matrix.target }}.tar.gz" payphone-city ppc-tool LICENSE THIRD-PARTY.md
 
       - name: Package DMG (macOS)
         if: matrix.os == 'macos-latest'
@@ -84,8 +84,8 @@ jobs:
           SHORT_SHA=$(printf '%s' "${{ github.sha }}" | cut -c1-7)
           APP="dist/dmg-stage/Payphone City.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cp "target/${{ matrix.target }}/release/gfa" "$APP/Contents/MacOS/gfa"
-          chmod +x "$APP/Contents/MacOS/gfa"
+          cp "target/${{ matrix.target }}/release/payphone-city" "$APP/Contents/MacOS/payphone-city"
+          chmod +x "$APP/Contents/MacOS/payphone-city"
           cp LICENSE THIRD-PARTY.md "$APP/Contents/Resources/"
           cp assets/icon/payphone-city.icns "$APP/Contents/Resources/payphone-city.icns"
           cat > "$APP/Contents/Info.plist" <<EOF
@@ -98,11 +98,11 @@ jobs:
             <key>CFBundleDisplayName</key>
             <string>Payphone City</string>
             <key>CFBundleExecutable</key>
-            <string>gfa</string>
+            <string>payphone-city</string>
             <key>CFBundleIconFile</key>
             <string>payphone-city</string>
             <key>CFBundleIdentifier</key>
-            <string>com.grandfairuseauto.gfa</string>
+            <string>com.grandfairuseauto.ppc</string>
             <key>CFBundleInfoDictionaryVersion</key>
             <string>6.0</string>
             <key>CFBundleName</key>
@@ -121,23 +121,23 @@ jobs:
           </plist>
           EOF
           ln -s /Applications dist/dmg-stage/Applications
-          hdiutil create -volname "Payphone City" -srcfolder dist/dmg-stage -ov -format UDZO "dist/gfa-${{ matrix.target }}.dmg"
+          hdiutil create -volname "Payphone City" -srcfolder dist/dmg-stage -ov -format UDZO "dist/ppc-${{ matrix.target }}.dmg"
 
       - name: Package archive and EXE (Windows)
         if: matrix.archive_ext == 'zip'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist/stage | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/gfa.exe" dist/stage/
+          Copy-Item "target/${{ matrix.target }}/release/payphone-city.exe" dist/stage/
           Copy-Item "target/${{ matrix.target }}/release/ppc-tool.exe" dist/stage/
           Copy-Item LICENSE, THIRD-PARTY.md dist/stage/
-          Compress-Archive -Path dist/stage/* -DestinationPath "dist/gfa-${{ matrix.target }}.zip" -Force
-          Copy-Item "target/${{ matrix.target }}/release/gfa.exe" "dist/gfa-${{ matrix.target }}.exe"
+          Compress-Archive -Path dist/stage/* -DestinationPath "dist/ppc-${{ matrix.target }}.zip" -Force
+          Copy-Item "target/${{ matrix.target }}/release/payphone-city.exe" "dist/ppc-${{ matrix.target }}.exe"
 
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.target }}
-          path: dist/gfa-${{ matrix.target }}.*
+          path: dist/ppc-${{ matrix.target }}.*
           if-no-files-found: error
 
   release:

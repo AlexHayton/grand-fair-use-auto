@@ -6,8 +6,8 @@
 //! [`DataPath::resolve`] reads, highest priority first:
 //!
 //! 1. an explicit path (the `--data` flag);
-//! 2. the `GFA_DATA` environment variable;
-//! 3. `data = "..."` in a `gfa.local.toml`, searched for from the current
+//! 2. the `PPC_DATA` environment variable;
+//! 3. `data = "..."` in a `ppc.local.toml`, searched for from the current
 //!    directory upwards.
 //!
 //! The desktop program then looks for an archive beside itself
@@ -26,12 +26,12 @@ use crate::archive::{ArchiveError, ArchiveSource};
 use crate::source::{AssetSource, FsSource};
 
 /// Name of the machine-local config file (gitignored).
-pub const LOCAL_CONFIG: &str = "gfa.local.toml";
+pub const LOCAL_CONFIG: &str = "ppc.local.toml";
 /// Environment variable naming the data folder.
-pub const ENV_VAR: &str = "GFA_DATA";
+pub const ENV_VAR: &str = "PPC_DATA";
 /// Environment variable naming an archive of the same game, which the data
 /// tests check against the folder.
-pub const ARCHIVE_ENV_VAR: &str = "GFA_ARCHIVE";
+pub const ARCHIVE_ENV_VAR: &str = "PPC_ARCHIVE";
 /// The archive extensions looked for beside the program.
 pub const ARCHIVE_EXTENSIONS: [&str; 2] = ["rar", "zip"];
 
@@ -73,7 +73,7 @@ pub struct DataPath {
 #[derive(Debug, thiserror::Error)]
 pub enum DataPathError {
     #[error(
-        "no game data configured: pass --data <dir>, set {ENV_VAR}, or create {LOCAL_CONFIG} (see gfa.local.toml.example)"
+        "no game data configured: pass --data <dir>, set {ENV_VAR}, or create {LOCAL_CONFIG} (see ppc.local.toml.example)"
     )]
     NotConfigured,
     #[error("{path} (from {origin}) is not a folder containing GTADATA/")]
@@ -219,7 +219,7 @@ impl DataPath {
     }
 
     /// For the data tests: an archive of the same game, from
-    /// `GFA_ARCHIVE` or `archive = "..."` in `gfa.local.toml`.
+    /// `PPC_ARCHIVE` or `archive = "..."` in `ppc.local.toml`.
     pub fn test_archive() -> Option<PathBuf> {
         if let Some(p) = std::env::var_os(ARCHIVE_ENV_VAR).filter(|p| !p.is_empty()) {
             return Some(PathBuf::from(p));
@@ -355,7 +355,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("gfa-datapath-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ppc-datapath-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -414,16 +414,16 @@ mod tests {
 
     #[test]
     fn program_dirs_reach_out_of_an_app_bundle() {
-        let exe = Path::new("/Games/GFA.app/Contents/MacOS/gfa");
+        let exe = Path::new("/Games/PPC.app/Contents/MacOS/ppc");
         assert_eq!(
             program_dirs(exe),
             [
-                PathBuf::from("/Games/GFA.app/Contents/MacOS"),
+                PathBuf::from("/Games/PPC.app/Contents/MacOS"),
                 PathBuf::from("/Games")
             ]
         );
         assert_eq!(
-            program_dirs(Path::new("/Games/gfa")),
+            program_dirs(Path::new("/Games/ppc")),
             [PathBuf::from("/Games")]
         );
     }

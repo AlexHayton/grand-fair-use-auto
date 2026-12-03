@@ -11,7 +11,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("save/003_checkpoints.sql"),
     include_str!("save/004_classic_controls.sql"),
 ];
-const APP_ID: i32 = 0x47464143; // GFAC
+const APP_ID: i32 = 0x47464143; // Stable SQLite application ID for existing saves.
 type Result<T, E = String> = std::result::Result<T, E>;
 
 fn message(error: impl Display) -> String {
@@ -423,15 +423,15 @@ pub(crate) mod browser {
     use wasm_bindgen::prelude::*;
     #[wasm_bindgen]
     extern "C" {
-        #[wasm_bindgen(js_namespace = window,js_name = gfaCareerTicket)]
+        #[wasm_bindgen(js_namespace = window,js_name = ppcCareerTicket)]
         pub fn ticket() -> u32;
-        #[wasm_bindgen(js_namespace = window,js_name = gfaCareerStatus)]
+        #[wasm_bindgen(js_namespace = window,js_name = ppcCareerStatus)]
         pub fn status(ticket: u32) -> i32;
-        #[wasm_bindgen(js_namespace=window,js_name=gfaRetryCareer)]
+        #[wasm_bindgen(js_namespace=window,js_name=ppcRetryCareer)]
         pub fn retry();
-        #[wasm_bindgen(catch, js_namespace = window, js_name = gfaReadCareer)]
+        #[wasm_bindgen(catch, js_namespace = window, js_name = ppcReadCareer)]
         pub fn read() -> Result<Option<Vec<u8>>, JsValue>;
-        #[wasm_bindgen(catch, js_namespace = window, js_name = gfaWriteCareer)]
+        #[wasm_bindgen(catch, js_namespace = window, js_name = ppcWriteCareer)]
         pub fn write(bytes: &[u8]) -> Result<(), JsValue>;
     }
 }
@@ -570,7 +570,7 @@ mod tests {
     #[test]
     fn native_relaunch_and_concurrent_writer() {
         let path = std::env::temp_dir().join(format!(
-            "gfa-career-test-{}-{}.db",
+            "ppc-career-test-{}-{}.db",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

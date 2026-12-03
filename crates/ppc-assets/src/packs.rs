@@ -924,7 +924,7 @@ pub fn scan_passive_sources(
             install_dirs.push(PathBuf::from(p));
         }
     }
-    if let Some(wad_like) = env_path("GFA_PACK_DIR") {
+    if let Some(wad_like) = env_path("PPC_PACK_DIR") {
         install_dirs.push(wad_like);
     }
     for d in install_dirs {

@@ -123,7 +123,8 @@ pub struct InputLog {
 }
 
 /// The text format's first line.
-const LOG_MAGIC: &str = "gfa-input 1";
+const LOG_MAGIC: &str = "ppc-input 1";
+const LEGACY_LOG_MAGIC: &str = "gfa-input 1";
 
 impl InputLog {
     /// Record the input for `tick`. Ticks must not go backwards.
@@ -151,7 +152,7 @@ impl InputLog {
         &self.changes
     }
 
-    /// `gfa-input 1`, then one `tick buttons-in-hex [mx my aim|-]` line per change.
+    /// `ppc-input 1`, then one `tick buttons-in-hex [mx my aim|-]` line per change.
     pub fn to_text(&self) -> String {
         let mut s = String::from(LOG_MAGIC);
         s.push('\n');
@@ -183,7 +184,8 @@ impl InputLog {
 
     pub fn from_text(text: &str) -> Result<Self, String> {
         let mut lines = text.lines();
-        if lines.next().map(str::trim) != Some(LOG_MAGIC) {
+        let magic = lines.next().map(str::trim);
+        if magic != Some(LOG_MAGIC) && magic != Some(LEGACY_LOG_MAGIC) {
             return Err(format!(
                 "not an input log (first line must be `{LOG_MAGIC}`)"
             ));
@@ -252,6 +254,14 @@ mod tests {
         assert_eq!(log.at(500), TickInput::default());
         let text = log.to_text();
         assert_eq!(InputLog::from_text(&text).unwrap(), log);
+        assert_eq!(
+            InputLog::from_text("gfa-input 1\n3 0001\n")
+                .unwrap()
+                .to_text()
+                .lines()
+                .next(),
+            Some(LOG_MAGIC)
+        );
         assert!(InputLog::from_text("nope").is_err());
     }
 

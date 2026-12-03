@@ -1,4 +1,4 @@
-//! `gfa`: Payphone City for desktop.
+//! `payphone-city`: Payphone City for desktop.
 //!
 //! Launches into the responsive Super Mario All-Stars style launcher menu by
 //! default, scanning configured and standard local directories passively for
@@ -23,7 +23,7 @@ use ppc_assets::{DataPath, DataPathError, DataPathOrigin, Dataset};
 #[command(version)]
 struct Args {
     /// The game: a folder containing GTADATA/, or the .rar or .zip it came
-    /// in. Overrides GFA_DATA and gfa.local.toml.
+    /// in. Overrides PPC_DATA and ppc.local.toml.
     #[arg(long)]
     data: Option<PathBuf>,
     /// Which game: gta, london69, london61 or windy.

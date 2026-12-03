@@ -132,7 +132,7 @@ fn scripts(dir: &Path) -> Vec<PathBuf> {
 fn wasm_matches_native() {
     let data = DataPath::resolve(None).expect("the game data").root;
     let src = FsSource::new(&data);
-    let tmp = std::env::temp_dir().join("gfa-wasmcheck");
+    let tmp = std::env::temp_dir().join("ppc-wasmcheck");
     std::fs::create_dir_all(&tmp).unwrap();
     let scripts = scripts(&tmp);
     let pkg = build_wasm();
