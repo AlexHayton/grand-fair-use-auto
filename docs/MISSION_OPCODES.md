@@ -114,11 +114,13 @@ them.
   level. A test script turns it on with `# mission: on`.
 - **Commands it carries out:**
   - flow and processes: `DONOWT`, `SURVIVE`, `STARTUP`, `KICKSTART`,
-    `KEEP_THIS_PROC`, `KILL_SIDE_PROC`, `KILL_SPEC_PROC`;
+    `KEEP_THIS_PROC`, `KILL_PROCESS`, `KILL_SIDE_PROC`, `KILL_SPEC_PROC`;
   - triggers and counters: `ENABLE`, `DISABLE`, `COMPARE`, `INCCOUNT`, `DECCOUNT`;
   - player score and pursuit: `SCORE_CHECK` tests the current score against
     p1. As in AmiGTA1, the separate flag for having passed the threshold
     is unmodeled. `DROP_WANTED_LEVEL` clears heat and resets police traffic;
+  - `DEAD_ARRESTED` takes p2 when the named player is dead or the Busted card
+    is active. A healthy, free player or a non-player target takes p3.
   - `ADD_A_LIFE` grants the player one life, up to 99, and preserves endless lives.
   - trains: `IS_PLAYER_ON_TRAIN` records the boarded train for `WRECK_A_TRAIN`;
   - dock exports: `CRANE` takes a car from its bay and pays on delivery.
@@ -126,6 +128,9 @@ them.
   - crates: `POWERUP_ON`, `POWERUP_OFF`, `IS_POWERUP_DONE`;
   - text and the arrow: `BRIEF`, `MOBILE_BRIEF`, `SPEECH_BRIEF`,
     `ARROW_OFF`. Their texts go to the HUD's brief box;
+  - `GOTO` waits for the player to enter the target’s X/Y block, on foot or
+    in a car. Arrival pays p5 and takes p2, even on the final frame. A
+    positive p4 sets the timeout in frames and expiry takes p3 without pay.
   - `GENERAL_ONSCREEN` tests the current target position against the camera
     rectangle on each visit, using declaration coordinates for unspawned targets;
   - `ARROW` marks a fixed position, including the declared position of an
@@ -133,7 +138,18 @@ them.
     leaves the current marker alone when its target has no car.
     `ARROWPED` reads a pedestrian slot from the named declaration and follows
     its current occupant each frame. A handle of -1 preserves the marker.
-    `PED_ON` supports spawning a `FUTUREPED` at its declared pixel coordinates;
+    `PED_ON` supports spawning a `FUTUREPED` at its declared pixel coordinates.
+    `REMAP_PED` applies p4 as that pedestrian’s palette and takes paid success
+    even if the pedestrian is gone or p4 is negative. Of its 24 uses, 19 name
+    a `DUMMY` declaration.
+  - `GET_DRIVER_INFO` binds declaration p4 to the NPC driving car p1, pays
+    p5, and takes p2. An absent car, driver, or destination takes p3 and
+    preserves the previous binding. While seated, the driver can be located
+    through the car, targeted by `ARROWPED`, and tested by `IS_PED_IN_CAR`.
+    `PED_OUT_OF_CAR` accepts the car or a name bound to its driver. It
+    stops the car and rebinds all names for the driver to one pedestrian at
+    the left door. When the pedestrian pool is full the command retries.
+    An empty car takes p3. An already dismounted pedestrian takes paid success.
   - doors: `DOOR_ON` enables automatic operation for garage doors and barriers,
     including their vehicle checks. `DOOR_OFF` disables it.
     `OPEN_DOOR` starts opening them immediately, and `CLOSE_DOOR` closes them.
@@ -183,7 +199,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 53 of them, 15500 of the 20130 lines (76.9%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 59 of them, 15736 of the 20130 lines (78.1%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 25 of them, 3515 of the 4568 lines (76.9%).
 
@@ -231,7 +247,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  70 | `DOOR_ON`                  |   101 |  14 |  38 |    24 |    25 |     0 |     0 | yes     |
 |  39 | `WAIT_FOR_PED`             |   100 |   9 |  24 |     1 |     6 |    13 |    47 |         |
 |  45 | `MISSION_END`              |    91 |  11 |  14 |    18 |    16 |    16 |    16 | yes     |
-| 132 | `DEAD_ARRESTED`            |    90 |   8 |   8 |    24 |    17 |    14 |    19 |         |
+| 132 | `DEAD_ARRESTED`            |    90 |   8 |   8 |    24 |    17 |    14 |    19 | yes     |
 |  15 | `BRIEF`                    |    78 |   5 |   7 |    16 |    13 |    17 |    20 | yes     |
 | 104 | `FRENZY_CHECK`             |    70 |   7 |   7 |    12 |    12 |    15 |    17 |         |
 | 103 | `FRENZY_SET`               |    70 |   7 |   7 |    12 |    12 |    15 |    17 |         |
@@ -249,11 +265,11 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  33 | `CAR_ON`                   |    42 |   0 |   7 |     0 |    15 |     7 |    13 |         |
 |  68 | `P_BRIEF_TIMED`            |    42 |   6 |   7 |    13 |     7 |     2 |     7 | yes     |
 |  27 | `LOCK_DOOR`                |    41 |   0 |   2 |    14 |    10 |     3 |    12 |         |
-|  78 | `GET_DRIVER_INFO`          |    40 |   0 |   3 |     6 |    11 |    10 |    10 |         |
-|  75 | `PED_OUT_OF_CAR`           |    40 |   0 |   3 |     6 |    11 |    10 |    10 |         |
+|  78 | `GET_DRIVER_INFO`          |    40 |   0 |   3 |     6 |    11 |    10 |    10 | yes     |
+|  75 | `PED_OUT_OF_CAR`           |    40 |   0 |   3 |     6 |    11 |    10 |    10 | yes     |
 |  49 | `RETURN_CONTROL`           |    37 |   0 |   5 |     6 |     8 |     9 |     9 |         |
 |  24 | `SETBOMB`                  |    35 |   7 |   6 |     1 |     1 |    10 |    10 |         |
-|  21 | `GOTO`                     |    33 |   0 |   0 |    13 |     6 |    12 |     2 |         |
+|  21 | `GOTO`                     |    33 |   0 |   0 |    13 |     6 |    12 |     2 | yes     |
 | 139 | `KF_BRIEF_GENERAL`         |    32 |   0 |   0 |     0 |     0 |    15 |    17 |         |
 | 140 | `KF_CANCEL_GENERAL`        |    32 |   0 |   0 |     0 |     0 |    15 |    17 |         |
 | 100 | `POWERUP_OFF`              |    32 |   0 |   0 |     0 |     0 |    15 |    17 | yes     |
@@ -263,7 +279,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  66 | `CHANGE_BLOCK`             |    26 |   0 |   0 |     7 |     1 |     9 |     9 |         |
 | 136 | `ADD_A_LIFE`               |    24 |   0 |   0 |    12 |    12 |     0 |     0 | yes     |
 |  22 | `CRANE`                    |    24 |   4 |   4 |     4 |     4 |     4 |     4 | yes     |
-|  53 | `REMAP_PED`                |    24 |   1 |   4 |     1 |     4 |     7 |     7 |         |
+|  53 | `REMAP_PED`                |    24 |   1 |   4 |     1 |     4 |     7 |     7 | yes     |
 |  95 | `EXPL_NO_FIRE`             |    23 |   0 |   0 |    12 |    11 |     0 |     0 |         |
 | 148 | `INC_HEADS`                |    22 |   0 |   2 |     0 |     0 |    15 |     5 | yes     |
 | 137 | `KF_BRIEF_TIMED`           |    22 |   0 |   0 |     6 |     6 |     5 |     5 |         |
@@ -287,7 +303,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  47 | `START_MODEL`              |    12 |   0 |   1 |     2 |     3 |     3 |     3 |         |
 | 107 | `GET_CAR_INFO`             |     9 |   0 |   0 |     3 |     4 |     1 |     1 |         |
 | 121 | `HELL_ON`                  |     9 |   3 |   2 |     0 |     0 |     4 |     0 |         |
-|  96 | `KILL_PROCESS`             |     9 |   0 |   0 |     9 |     0 |     0 |     0 |         |
+|  96 | `KILL_PROCESS`             |     9 |   0 |   0 |     9 |     0 |     0 |     0 | yes     |
 |  97 | `NEXT_KICK`                |     8 |   0 |   0 |     7 |     0 |     1 |     0 |         |
 | 144 | `RED_ARROW`                |     8 |   2 |   2 |     1 |     1 |     1 |     1 |         |
 | 102 | `SCORE_CHECK`              |     8 |   1 |   1 |     2 |     2 |     1 |     1 | yes     |

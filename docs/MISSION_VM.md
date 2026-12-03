@@ -213,7 +213,17 @@ data. Which commands pay is to be read case by case as each is ported.
   briefs), and it skips 0xf20f0. AmiGTA1 treats the two as one.
 - **`KEEP_THIS_PROC`**: it sets the keep class to 1, then pays and moves
   on by p2.
-- **`KILL_PROCESS`** also works through a `KICKSTART` record.
+- **`KILL_PROCESS`** pays p5 and ends the processes in the named
+  `KICKSTART` record, including a sibling added by `NEXT_KICK`. In a
+  DOSBox-X control both children stayed live. With opcode 96 the launcher
+  survived and the independent caller took p2. A child issuing the command
+  itself paid before it ended. If a child had already ended and another
+  process occupied its slot, that occupant ended too. A second call on the
+  emptied record spared the new occupant and still paid. With a never-run
+  target (input p4 = -1) the original exited before the final observation;
+  the VM logs and waits. In Mandarin Mayhem, eight calls serve the four
+  restaurant collections and one cancels the first-death checks on No Chin’s
+  gang. Running the missions end to end also requires `NEXT_KICK`.
 - **`KILL_SPEC_PROC`** selects a child from the `KICKSTART` at p1.
   Selector 1 targets its direct child. Selectors 2–4 address additional
   entries, which a plain `KICKSTART` leaves empty. All 36 Liberty City

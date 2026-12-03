@@ -477,6 +477,30 @@ pub struct Car {
 }
 
 impl Car {
+    pub(crate) fn driver_exit_position(&self) -> Option<(i64, i64, i32, i32, usize)> {
+        if self.wrecked || (self.abandoned && !self.driver) {
+            return None;
+        }
+        let face = (self.face - 64) & 255;
+        Some((
+            self.x + i64::from(sin(face)) * 14 * 4,
+            self.y - i64::from(cos(face)) * 14 * 4,
+            self.layer,
+            face,
+            self.model,
+        ))
+    }
+
+    pub(crate) fn stop_after_driver_exit(&mut self) {
+        self.driver = false;
+        self.abandoned = true;
+        self.speed = 0;
+        self.mdest_on = false;
+        self.want_route = false;
+        self.clear_path();
+        self.hunt = 0;
+    }
+
     pub(crate) fn path_n(&self) -> usize {
         self.path.len()
     }
@@ -3190,29 +3214,21 @@ impl Traffic {
     }
 
     pub fn has_driver(&self, serial: u64) -> bool {
+        self.driven_model(serial).is_some()
+    }
+
+    pub(crate) fn driven_model(&self, serial: u64) -> Option<usize> {
         self.cars[..self.n]
             .iter()
             .find(|c| serial != 0 && !c.done && c.serial == serial)
-            .is_some_and(|c| !c.abandoned || c.driver)
+            .filter(|c| !c.abandoned || c.driver)
+            .map(|c| c.model)
     }
 
     pub fn driver_out(&mut self, serial: u64) -> Option<(i64, i64, i32, i32, usize)> {
         let c = self.car_mut(serial)?;
-        if c.abandoned && !c.driver {
-            return None;
-        }
-        c.driver = false;
-        c.abandoned = true;
-        c.speed = 0;
-        c.mdest_on = false;
-        c.hunt = 0;
-        let out = (
-            c.x - i64::from(cos(c.face)) * 18 * 4,
-            c.y - i64::from(sin(c.face)) * 18 * 4,
-            c.layer,
-            c.face,
-            c.model,
-        );
+        let out = c.driver_exit_position()?;
+        c.stop_after_driver_exit();
         Some(out)
     }
 

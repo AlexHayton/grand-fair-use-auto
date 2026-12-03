@@ -22,6 +22,12 @@
 
 use crate::world::World;
 
+pub enum DriverExit {
+    OnFoot { slot: usize, serial: u64 },
+    NoDriver,
+    NoPedSlot,
+}
+
 /// A request the world cannot carry out yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unsupported(pub &'static str);
@@ -138,6 +144,9 @@ pub trait ScriptWorld {
     /// His health (0x7af40 for a `PLAYER`: his ped's +0x44), 100 full.
     fn player_health(&self) -> i32;
 
+    /// The Busted card is active after the arrest completes.
+    fn player_arrested(&self) -> bool;
+
     /// Pay the player `points` (GTA8.EXE's 0xca190 with `100, 100, 0`),
     /// times his multiplier.
     fn pay(&mut self, points: i32);
@@ -167,6 +176,7 @@ pub trait ScriptWorld {
     /// The slot is the script handle. The serial identifies this spawn during cleanup.
     fn ped_on(&mut self, pos: [i32; 3], turn: i32, remap: i32) -> Option<(usize, u64)>;
     fn ped_remove(&mut self, serial: u64);
+    fn ped_remap(&mut self, serial: u64, remap: i32);
     /// Current position of a pedestrian slot in original 16.16 pixels.
     fn ped_pos(&self, slot: usize) -> Option<[i32; 3]>;
 
@@ -179,6 +189,10 @@ pub trait ScriptWorld {
     /// none could be made (the style has no such model, or the fleet is
     /// full).
     fn car_on(&mut self, model: i32, block: [i32; 3], turn: i32) -> Option<u64>;
+
+    /// Model of the traffic car if an NPC occupies its driver seat.
+    fn driver_model(&self, car: u64) -> Option<u8>;
+    fn driver_out(&mut self, car: u64) -> DriverExit;
 
     /// Where car `car` is now, in the original's pixels, 16.16; while he
     /// gets into it or drives it, where it is with him. `None` once it is
@@ -332,6 +346,10 @@ impl ScriptWorld for World {
         self.health.max(0)
     }
 
+    fn player_arrested(&self) -> bool {
+        self.bust_timer > 0 && self.card == crate::world::Card::Busted
+    }
+
     fn end_chapter(&mut self, result: i32, label: i32) {
         self.chapter_result = Some(result);
         if result == 1 {
@@ -431,6 +449,10 @@ impl ScriptWorld for World {
         Some((slot, self.peds.p[slot].serial))
     }
 
+    fn ped_remap(&mut self, serial: u64, remap: i32) {
+        self.peds.set_remap(serial, remap);
+    }
+
     fn ped_remove(&mut self, serial: u64) {
         self.peds.take_mission(serial);
     }
@@ -473,6 +495,29 @@ impl ScriptWorld for World {
             "car: the mission's model {model} parked at ({bx},{by}) facing {face}"
         ));
         Some(car)
+    }
+
+    fn driver_model(&self, car: u64) -> Option<u8> {
+        self.cars
+            .get(self.traffic.driven_model(car)?)
+            .map(|c| c.model)
+    }
+
+    fn driver_out(&mut self, serial: u64) -> DriverExit {
+        let Some(car) = self.traffic.car_mut(serial) else {
+            return DriverExit::NoDriver;
+        };
+        let Some((x, y, layer, face, _)) = car.driver_exit_position() else {
+            return DriverExit::NoDriver;
+        };
+        let Some(slot) = self.peds.spawn_mission_slot(x, y, layer, face, -1) else {
+            return DriverExit::NoPedSlot;
+        };
+        car.stop_after_driver_exit();
+        DriverExit::OnFoot {
+            slot,
+            serial: self.peds.p[slot].serial,
+        }
     }
 
     fn car_pos(&self, car: u64) -> Option<(i32, i32)> {
