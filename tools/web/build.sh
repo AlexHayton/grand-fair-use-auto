@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the web app's release bundle into crates/gfa-web/dist: the page, its
+# Build the web app's release bundle into crates/ppc-web/dist: the page, its
 # script and its wasm, made from the sources alone. No game data goes in
 # (Principle 6): players select their own archive in the page.
 #
@@ -80,8 +80,27 @@ if [ -z "$release_tag" ] && [ -n "$commit_sha" ]; then
 fi
 release_repo=${GITHUB_REPOSITORY:-AlexHayton/grand-fair-use-auto}
 
-cd "$root/crates/gfa-web"
+cd "$root/crates/ppc-web"
 "$trunk" build --release --public-url "$public_url"
+
+# Package original Windy City '93 campaign into dist/windy_city.zip so Card 1
+# is ready to play immediately on web & mobile without shipping copyrighted assets.
+if [ ! -f "$root/campaigns/windy_city/dist/GTADATA/WINDY.CMP" ] && command -v python3 >/dev/null 2>&1; then
+    (cd "$root" && cargo run --release -p ppc-tool -- pack campaigns/windy_city) || true
+fi
+if [ -d "$root/campaigns/windy_city/dist/GTADATA" ] && command -v python3 >/dev/null 2>&1; then
+    python3 - "$root/campaigns/windy_city/dist" "$root/crates/ppc-web/dist/windy_city.zip" <<'PY'
+import os, sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zf:
+    for base, _, files in os.walk(src):
+        for f in sorted(files):
+            if f in (".DS_Store", "CREDITS.md"):
+                continue
+            p = os.path.join(base, f)
+            zf.write(p, os.path.relpath(p, src))
+PY
+fi
 
 if [ -f dist/index.html ]; then
     sed \
@@ -91,10 +110,10 @@ if [ -f dist/index.html ]; then
     mv dist/index.html.tmp dist/index.html
 fi
 
-# The bundle is the page, scripts and wasm; anything else is a mistake.
-# (Trunk may leave its lock file behind.)
+# The bundle is the page, scripts, wasm and the original Windy City archive;
+# anything else is a mistake. (Trunk may leave its lock file behind.)
 rm -f dist/.trunk-lock
-stray=$(find dist -type f ! -name '*.html' ! -name '*.js' ! -name '*.wasm' ! -name '*.css')
+stray=$(find dist -type f ! -name '*.html' ! -name '*.js' ! -name '*.wasm' ! -name '*.css' ! -name 'windy_city.zip')
 if [ -n "$stray" ]; then
     echo "build.sh: unexpected files in the bundle:" >&2
     echo "$stray" >&2

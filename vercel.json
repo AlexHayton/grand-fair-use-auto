@@ -3,7 +3,7 @@
   "framework": null,
   "installCommand": "echo 'nothing to install: tools/web/build.sh fetches Rust and Trunk'",
   "buildCommand": "sh tools/web/build.sh",
-  "outputDirectory": "crates/gfa-web/dist",
+  "outputDirectory": "crates/ppc-web/dist",
   "headers": [
     {
       "source": "/(.*).wasm",

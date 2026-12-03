@@ -1,0 +1,227 @@
+# Mission 3: Bascule Bridge Gauntlet (Windy Pier -> Michigan Ave Stunt Jump)
+# Compiled by `ppc-tool pack` into GTADATA/MISSION.INI ([3]) and GTADATA/ENGLISH.FXT.
+
+[section]
+id = 3
+name = "Bascule Bridge Gauntlet"
+map = "windy.cmp"
+settings = [100, 1, 1, 1, 1, 0]
+
+# Declarations (id, flag, pos, kind, nums)
+[[decl]]
+id = 1
+flag = 1
+pos = [196, 76, 3]
+kind = "PLAYER"
+nums = [0, 0]
+
+[[decl]]
+id = 2
+flag = 1
+pos = [194, 75, 3]
+kind = "TELEPHONE"
+nums = [0, 512]
+
+[[decl]]
+id = 3
+flag = 1
+pos = [194, 75, 3]
+kind = "MPHONES"
+nums = [1010, 5]
+
+# Fast Lakefront Muscle on Windy Pier approach facing West
+[[decl]]
+id = 4
+flag = 1
+pos = [192, 76, 3]
+kind = "FUTURECAR"
+nums = [31, 768]
+
+# Local 714 treasurer's Lincoln Town Car near Michigan Ave south approach
+[[decl]]
+id = 5
+flag = 1
+pos = [152, 85, 3]
+kind = "FUTURECAR"
+nums = [18, 0]
+
+# Michigan Ave bridge north landing TARGET: (153, 70, 3) -> (9824, 4512, 192)
+[[decl]]
+id = 6
+flag = 1
+pos = [9824, 4512, 192]
+kind = "TARGET"
+nums = [0, 0]
+
+# North landing TRIGGER at (153, 70, 3), radius 4
+[[decl]]
+id = 7
+flag = 1
+pos = [153, 70, 3]
+kind = "TRIGGER"
+nums = [1040, 4]
+
+# Startup trigger at Windy Pier to disable north landing trigger until jump begins
+[[decl]]
+id = 8
+flag = 1
+pos = [196, 76, 3]
+kind = "TRIGGER"
+nums = [1005, 3]
+
+[[decl]]
+id = 10
+flag = 1
+pos = [0, 0, 0]
+kind = "MISSION_COUNTER"
+nums = [1, 0]
+
+[[decl]]
+id = 11
+flag = 1
+pos = [0, 0, 0]
+kind = "SECRET_MISSION_COUNTER"
+nums = [0, 0]
+
+[[decl]]
+id = 12
+flag = 1
+pos = [0, 0, 0]
+kind = "MISSION_TOTAL"
+nums = [1, 0]
+
+[[decl]]
+id = 13
+flag = 1
+pos = [0, 0, 0]
+kind = "TARGET_SCORE"
+nums = [30000, 0]
+
+# Commands (id, op, [p1, p2, p3, p4, p5])
+[[cmd]]
+id = 1000
+op = "DONOWT"
+nums = [0, 0, 0, 0, 0]
+
+[[cmd]]
+id = 1005
+op = "DISABLE"
+nums = [7, -2, 0, 0, 0]
+
+[[cmd]]
+id = 1010
+op = "MPHONE"
+nums = [2, 1020, 1, 0, 0]
+
+[[cmd]]
+id = 1020
+op = "BRIEF"
+nums = [0, 1021, 0, 0, 1201]
+
+[[cmd]]
+id = 1021
+op = "P_BRIEF"
+nums = [0, 1022, 0, 0, 1202]
+
+[[cmd]]
+id = 1022
+op = "PARKED_ON"
+nums = [4, 1023, 1023, 0, 0]
+
+[[cmd]]
+id = 1023
+op = "PARKED_ON"
+nums = [5, 1024, 1024, 0, 0]
+
+[[cmd]]
+id = 1024
+op = "ARROWCAR"
+nums = [4, 1025, 0, 0, 0]
+
+[[cmd]]
+id = 1025
+op = "STEAL"
+nums = [4, 1026, -2, 0, 500]
+
+[[cmd]]
+id = 1026
+op = "P_BRIEF_TIMED"
+nums = [0, 1027, 0, 40, 1203]
+
+[[cmd]]
+id = 1027
+op = "KICKSTART"
+nums = [1050, 1028, 0, 0, 0]
+
+[[cmd]]
+id = 1028
+op = "ARROW"
+nums = [6, 1029, 0, 0, 0]
+
+[[cmd]]
+id = 1029
+op = "ENABLE"
+nums = [7, -2, 0, 0, 0]
+
+[[cmd]]
+id = 1040
+op = "KILL_SIDE_PROC"
+nums = [1027, 1041, 0, 0, 0]
+
+[[cmd]]
+id = 1041
+op = "CANCEL_BRIEFING"
+nums = [0, 1042, 0, 0, 0]
+
+[[cmd]]
+id = 1042
+op = "ARROW_OFF"
+nums = [0, 1043, 0, 0, 0]
+
+[[cmd]]
+id = 1043
+op = "BRIEF"
+nums = [0, 1044, 0, 0, 1204]
+
+[[cmd]]
+id = 1044
+op = "MESSAGE_BRIEF"
+nums = [0, 1045, 0, 0, 2500]
+
+[[cmd]]
+id = 1045
+op = "MISSION_END"
+nums = [0, -2, 0, 0, 30000]
+
+# 40-second bridge-raise failure timer (40s * 23.333 Hz = 933 game frames)
+[[cmd]]
+id = 1050
+op = "SURVIVE"
+nums = [0, 1051, 0, 933, 0]
+
+[[cmd]]
+id = 1051
+op = "DISABLE"
+nums = [7, 1052, 0, 0, 0]
+
+[[cmd]]
+id = 1052
+op = "ARROW_OFF"
+nums = [0, 1053, 0, 0, 0]
+
+[[cmd]]
+id = 1053
+op = "CANCEL_BRIEFING"
+nums = [0, 1054, 0, 0, 0]
+
+[[cmd]]
+id = 1054
+op = "MESSAGE_BRIEF"
+nums = [0, -2, 0, 0, 2501]
+
+[fxt]
+"1201" = "Local 714's treasurer is making a break north in a Lincoln Town Car with the pension cash. Bridge tender's raising the span at Michigan in forty seconds--ram him into the drink or jump the leaves before they go up!"
+"1202" = "JOB 3: BASCULE BRIDGE GAUNTLET - HOP IN THE MUSCLE COUPE AND BURN RUBBER OFF WINDY PIER"
+"1203" = "HIT MICHIGAN AVE AT FULL THROTTLE AND CLEAR THE BASCULE BRIDGE SPAN BEFORE IT LOCKS!"
+"1204" = "Airborne across the Chicago River! You cleared the open Michigan Ave leaves with rubber to spare and bagged the union ledger."
+"mission3" = "Bascule Bridge Gauntlet"

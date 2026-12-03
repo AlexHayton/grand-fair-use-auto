@@ -1,0 +1,90 @@
+{
+  "arrow": {
+    "file": "arrow.png",
+    "facing": "north",
+    "category": "Arrow"
+  },
+  "objects": {
+    "payphone": [
+      "payphone_0.png",
+      "payphone_1.png",
+      "payphone_2.png"
+    ],
+    "briefcase": [
+      "briefcase.png"
+    ],
+    "bullet": [
+      "bullet.png"
+    ],
+    "muzzle": [
+      "muzzle_0.png",
+      "muzzle_1.png"
+    ],
+    "rocket": [
+      "rocket_0.png",
+      "rocket_1.png"
+    ],
+    "flame_jet": [
+      "flame_jet_0.png",
+      "flame_jet_1.png",
+      "flame_jet_2.png",
+      "flame_jet_3.png"
+    ],
+    "splat": [
+      "splat.png"
+    ],
+    "fire": [
+      "fire_0.png",
+      "fire_1.png",
+      "fire_2.png",
+      "fire_3.png",
+      "fire_4.png",
+      "fire_5.png",
+      "fire_6.png",
+      "fire_7.png"
+    ],
+    "explosion_64x64": [
+      "explosion_00.png",
+      "explosion_01.png",
+      "explosion_02.png",
+      "explosion_03.png",
+      "explosion_04.png",
+      "explosion_05.png",
+      "explosion_06.png",
+      "explosion_07.png",
+      "explosion_08.png",
+      "explosion_09.png",
+      "explosion_10.png",
+      "explosion_11.png"
+    ],
+    "trashcan": [
+      "trashcan.png"
+    ],
+    "dumpster": [
+      "dumpster.png"
+    ],
+    "crate": [
+      "crate.png"
+    ],
+    "crate_smash": [
+      "crate_smash_00.png",
+      "crate_smash_01.png",
+      "crate_smash_02.png",
+      "crate_smash_03.png",
+      "crate_smash_04.png",
+      "crate_smash_05.png",
+      "crate_smash_06.png",
+      "crate_smash_07.png",
+      "crate_smash_08.png",
+      "crate_smash_09.png",
+      "crate_smash_10.png",
+      "crate_smash_11.png"
+    ],
+    "traffic_cone": [
+      "traffic_cone.png"
+    ],
+    "barricade": [
+      "barricade.png"
+    ]
+  }
+}

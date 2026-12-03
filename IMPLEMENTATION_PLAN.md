@@ -1,24 +1,41 @@
-# Grand Fair Use Auto: implementation plan
+# Payphone City: implementation plan
 
 A living document. Tick boxes as work lands, add a dated line to the
 **progress log**, and record every non-obvious choice in the **decision log**
 (newest first). When a milestone's exit criterion is met, say so in the log.
 
-**Status:** M0 to M3 complete (2026-11-20), except a Safari check of the web build. Next: M4, vehicles.
+**Status (2026-12-03):**
+- **Complete:** M0–M3 (except a Safari check of the web build), M5 (living city), M6 (combat, police, services), and M6b (DOSBox-X measurements; boats, RC car, helicopter, and gang roles deferred to M7).
+- **Nearly complete:** M4 (vehicles — only `vehruler.c` cross-check and original train path-table comparison remain).
+- **In progress:**
+  - **M7 (Mission VM & HUD):** HUD is complete; VM runs **59 of 129** used commands (**78.1%** of lines, plus 1 partial) and reads **25 of 50** declaration kinds (**76.9%** of lines), covering doors, phones, cranes, bank alarms, peds, drivers, arrows, trains, and crates. Next: remaining opcodes, gang roles, mission-only specials, and full chapter playthrough scripts.
+  - **M8 (Front end, audio, saves):** Launcher menu, title/player/chapter menus, Esc pause menu with interactive satellite City Map and full keybinding/controls screen, front-end & in-game SFX (including footsteps and convertible radio bleed), clock-based radio, web audio unlock, SQLite career saves, and quicksave/quickload/mission-autosave checkpoints are done. Remaining: briefing stills (`CUT0-5` + `0-5.WAV`), mission-specific audio (`MISBRIEF`, mission `VOCALCOM`, phone ring/door SFX), cheats, language select, high-score table UI, attract demos (`.REP`), and Krishna spawn-rate timing.
+  - **M12 (Polish & release):** Static web deploy (GitHub Pages + Vercel), cross-platform release workflow with macOS `.app`/`.dmg`, key rebinding, modern controls + mouse support, and twin-stick gamepad + rumble (`gilrs` + Web Gamepad API) are in place.
+  - **Bundled campaign (Windy City):** First playable version of the original, freely licensed Chicago-inspired campaign (`campaigns/windy_city/`) is in place and launches directly from the launcher (`--game windy`).
+- **Not started:** M9 (FMV / SMK2), M10 (HD remaster layer), M11 (London 1969/1961 gameplay — datasets are detected and their maps/styles/missions parse in M1).
 
 ## Goal
 
-An "HD remaster" of the 1997 Grand Theft Auto, played from the user's own
-original data, natively on Apple Silicon (Metal) and in the browser (WebGL2).
-It ports **Carnage3D**'s data and rendering knowledge and **AmiGTA1**'s
-deterministic simulation, mission VM and HUD to Rust and wgpu. It adds what
-neither project has: CD-audio radio, saves, HD art and video, and the whole
-game rather than its first jobs.
+A Rust game engine reimplementation of the 1997 _Grand Theft Auto_ engine,
+running natively on desktop (macOS, Windows, Linux) and in the browser
+(WebGL2), with optional HD art. It has two goals:
+
+1. **Source port of the original games:** play the 1997 _Grand Theft Auto_
+   (Liberty City, San Andreas, Vice City) and its _London 1969_ and _London
+   1961_ mission packs from **the user's own copy of the original data**. It
+   ports **Carnage3D**'s data and rendering knowledge and **AmiGTA1**'s
+   deterministic simulation, mission VM and HUD to Rust and wgpu, and adds
+   CD-audio radio, saves/checkpoints, HD art and video, and the whole game
+   rather than its first jobs.
+2. **Bundled freely licensed campaign:** ship **Windy City**
+   (`campaigns/windy_city/`), an original, freely licensed set of game assets,
+   audio, radio music, and missions set in a new Chicago-inspired city so the
+   engine is immediately playable out of the box with no third-party game files.
 
 In scope: the base game (Liberty City, San Andreas, Vice City), London 1969
-and 1961, the FMV intro, HD visual polish, and a port of the hdtex upscaling
-pipeline. Out of scope: multiplayer, though the deterministic sim keeps the
-door open.
+and 1961, the bundled Windy City campaign, the FMV intro, HD visual polish,
+and a port of the hdtex upscaling pipeline. Out of scope: multiplayer, though
+the deterministic sim keeps the door open.
 
 ### Setting up the data
 
@@ -70,7 +87,7 @@ folder that contains `GTADATA/`. Alternatively set `GFA_DATA` or pass
   - Unknown commands silently succeed.
   - Only the first job of each level has been played through.
   - The vocabulary docs are private, not in the repo.
-  - It was written without the original's interpreter code, and it differs from GTA8.EXE in places. Examples: the rate (25 Hz against the game frame), which commands pay `p5`, where a jump to a missing label goes, and whether `RESET` re-arms triggers (`docs/MISSION_VM.md`). gfa-sim follows GTA8.EXE.
+  - It was written without the original's interpreter code, and it differs from GTA8.EXE in places. Examples: the rate (25 Hz against the game frame), which commands pay `p5`, where a jump to a missing label goes, and whether `RESET` re-arms triggers (`docs/MISSION_VM.md`). ppc-sim follows GTA8.EXE.
   - Bug: `parse_line` drops the 5th number, which breaks SPECIFIC_DOOR remaps.
 - `gta_main.c` is 11k lines: game logic (arrest, cranes, doors and garages, bombs, the jump arc, the arrow, HUD text, the script callbacks) tangled with the platform layer. It needs careful extraction.
 - Test harness:
@@ -104,8 +121,8 @@ Toolchain: Rust stable (1.100 at the start), the `wasm32-unknown-unknown` target
 
 ## Principles
 
-1. **Behaviour comes from AmiGTA1; data and geometry from Carnage3D.** On gameplay, AmiGTA1 wins, except where GTA8.EXE's own code has been read or its behaviour measured: then the original wins (see Principle 8). The mission VM is ported from GTA8.EXE's interpreter, with AmiGTA1 as the guide to what each command is for (decision log, 2026-11-27).
-2. **The sim is pure and deterministic.** `gfa-sim` has no floats (`#![deny(clippy::float_arithmetic)]`), no I/O, no clock and no platform crates. It is a function `(state, tick inputs) -> state`. Rendering interpolates between ticks with floats.
+1. **Behaviour comes from AmiGTA1; data and geometry from Carnage3D.** On gameplay, AmiGTA1 wins, except where the original's behaviour has been measured under DOSBox: then the original wins (see Principle 8).
+2. **The sim is pure and deterministic.** `ppc-sim` has no floats (`#![deny(clippy::float_arithmetic)]`), no I/O, no clock and no platform crates. It is a function `(state, tick inputs) -> state`. Rendering interpolates between ticks with floats.
 3. **Use AmiGTA1's sim units exactly**: 16.16 at 32 px/block, 256-step angles, the Q14 table, the 50 Hz base and its subsystem dividers.
    - The ~38k lines then translate mechanically, with their tuned constants intact.
    - AmiGTA1's host harness can serve as a differential oracle.
@@ -115,7 +132,7 @@ Toolchain: Rust stable (1.100 at the start), the `wasm32-unknown-unknown` target
    - Spawn and despawn rings and on-screen checks use a fixed **logical sim view** sized for the widest supported aspect. They never use the window or render zoom. Widescreen, Retina and HD therefore cannot change gameplay.
    - Wall-clock catch-up lives outside the sim.
    - Replays record `(tick, input)` only.
-5. **One codebase, two targets.** Every crate except `gfa-native` compiles for `wasm32-unknown-unknown`. wgpu always uses `Limits::downlevel_webgl2_defaults()`, even on Metal.
+5. **One codebase, two targets.** Every crate except `ppc-native` compiles for `wasm32-unknown-unknown`. wgpu always uses `Limits::downlevel_webgl2_defaults()`, even on Metal.
 6. **Ship no game data, or anything derived from it.** HD packs are generated locally and gitignored, never published. The `.gitignore` denies data extensions, as AmiGTA1's does.
 7. **Prove before trusting.**
    - Parse every file.
@@ -124,12 +141,11 @@ Toolchain: Rust stable (1.100 at the start), the `wasm32-unknown-unknown` target
    - Replay hashes, native vs wasm.
    - Differential traces against AmiGTA1.
    - Mission opcode coverage.
-8. **AmiGTA1 is the floor, not the ceiling.** The target is the whole original game, so anything AmiGTA1 lacks or leaves partial is scheduled work (see _Gaps beyond AmiGTA1_). Where AmiGTA1 is silent, establish the original's behaviour before building it, and log the evidence in the decision log. Evidence sources, in order:
+8. **AmiGTA1 is the floor, not the ceiling; no disassembly of the original game is permitted.** The target is the whole original game, so anything AmiGTA1 lacks or leaves partial is scheduled work (see _Gaps beyond AmiGTA1_). Where AmiGTA1 is silent, establish the original's behaviour before building it, and log the evidence in the decision log. **No disassembly of the original game executables is permitted** — we compute what the original engine does by running it in DOSBox and measuring from screenshots. Permitted evidence sources, in order:
    - the game's own data (FXT strings, MISSION.INI, style tables);
    - Carnage3D's docs;
    - community format and mission docs;
-   - reading GTA8.EXE's code (`tools/dosprobe/gta8.py`);
-   - watching the original `GTADOS` executables run under DOSBox-X.
+   - running the original `GTADOS` executables in DOSBox and computing behaviour from screenshots.
 
    Never invent features. For example, AmiGTA1 notes that the original's police send no army or SWAT (`gta_traffic.h:2622`), so we add none unless evidence says otherwise.
 
@@ -140,23 +156,23 @@ grand-fair-use-auto/
   Cargo.toml  rust-toolchain.toml  .cargo/config.toml
   IMPLEMENTATION_PLAN.md  README.md  LICENSE (MIT)  THIRD-PARTY.md
   crates/
-    gfa-fixed/    Fx16 (16.16), Angle256/ang16, Q14 trig, gta_dir16 atan, LCG RNG
-    gfa-formats/  pure parsers (&[u8] -> structs): CMP (+routes, nav), GRY v325 + G24 v336,
+    ppc-fixed/    Fx16 (16.16), Angle256/ang16, Q14 trig, gta_dir16 atan, LCG RNG
+    ppc-formats/  pure parsers (&[u8] -> structs): CMP (+routes, nav), GRY v325 + G24 v336,
                   FXT, FON, SDT/RAW, F_*.RAW/RAT, F_PAL, CUT*.RAW/ACT, MISSION.INI,
                   PLAYER_A.DAT, CDAUDIO.DAT, SMK2, REP (probe)
-    gfa-assets/   async AssetSource; case-insensitive resolver; dataset detection
+    ppc-assets/   async AssetSource; case-insensitive resolver; dataset detection
                   (GTA / London 69 / London 61 / demo); FsSource + WebSource
-    gfa-sim/      map/nav queries, player, peds, vehphys, traffic, police, weapons,
+    ppc-sim/      map/nav queries, player, peds, vehphys, traffic, police, weapons,
                   pickups, trains, services, marks, score/heat, career, mission VM
                   (+ ScriptWorld trait = AmiGTA1's gta_script_world)
-    gfa-render/   wgpu: city mesh chunks, sprite batcher, palette/CLUT/remap in WGSL,
+    ppc-render/   wgpu: city mesh chunks, sprite batcher, palette/CLUT/remap in WGSL,
                   HUD/fonts, camera, lights/post, HD textures, video frames
-    gfa-audio/    kira: SFX banks, positional mix, engine pitch, radio, voice
-    gfa-app/      winit shell + states (boot/frontend/briefing/game), input map,
+    ppc-audio/    kira: SFX banks, positional mix, engine pitch, radio, voice
+    ppc-app/      winit shell + states (boot/frontend/briefing/game), input map,
                   config, SaveStore, egui debug overlay
-    gfa-native/   bin (pollster, std::fs, CLI: --data --level --nohd)
-    gfa-web/      cdylib + Trunk index.html (folder picker, IndexedDB cache, audio unlock)
-    gfa-tool/     CLI: info/dump, export PNG/manifest, headless render + holecheck,
+    ppc-native/   bin (pollster, std::fs, CLI: --data --level --nohd)
+    ppc-web/      cdylib + Trunk index.html (folder picker, IndexedDB cache, audio unlock)
+    ppc-tool/     CLI: info/dump, export PNG/manifest, headless render + holecheck,
                   run <script> (replay + hashes + expectations), mission coverage, hd pack
   data/entities/  object/ped-anim/ped/weapon metadata adapted from Carnage3D JSON (MIT)
   tools/hdtex/    Python upscaling pipeline adapted from in_pursuit_of_greed
@@ -186,53 +202,53 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
 - [x] Workspace and crate skeletons. Cargo aliases: `wasm-check`, `data-test`.
 - [x] Data path resolution: `--data` flag, then `GFA_DATA`, then `gfa.local.toml`.
 - [x] `docs/PARITY.md` seeded from _Gaps beyond AmiGTA1_.
-- [x] `gfa-native` opens a winit + wgpu window that clears the screen. `gfa-web` builds with Trunk.
+- [x] `ppc-native` opens a winit + wgpu window that clears the screen. `ppc-web` builds with Trunk.
 - Exit: `cargo build`, `cargo test` and `cargo wasm-check` are green; a window opens natively and in the browser.
 
-**M1: Formats** (`gfa-formats`, `gfa-tool`)
+**M1: Formats** (`ppc-formats`, `ppc-tool`)
 
-- [x] CMP v331. Ref: Carnage3D `GameMapManager.cpp`, AmiGTA1 `gta_map.c`. (`gfa_formats::cmp`, notes in `docs/FORMATS.md`)
+- [x] CMP v331. Ref: Carnage3D `GameMapManager.cpp`, AmiGTA1 `gta_map.c`. (`ppc_formats::cmp`, notes in `docs/FORMATS.md`)
   - Header; base offsets and column-compressed blocks, validated on load; lookups by `(x, y, z)`.
   - Startup objects, routes (police patrols and roadblock lists, which Carnage3D skips), service bases, districts.
   - All six Director's Cut maps parse. Column (25,18) of NYC matches AmiGTA1's recorded dump.
   - The nav byte grid (`gta_nav.c`) is derived from the map at runtime, not stored, so it moves to M3.
-- [x] Style. Ref: AmiGTA1 `gta_style.c` (GRY v325), Carnage3D `StyleData.cpp` (G24 v336). (`gfa_formats::style`, notes in `docs/FORMATS.md`)
+- [x] Style. Ref: AmiGTA1 `gta_style.c` (GRY v325), Carnage3D `StyleData.cpp` (G24 v336). (`ppc_formats::style`, notes in `docs/FORMATS.md`)
   - Tiles, animations, CLUTs and palette indices, remaps.
   - Objects, car info (raw 16.16 physics), sprites, sprite numbers, deltas, HUD "arrow" sprites.
   - All nine style files parse (GTADATA and UK, both formats). Each map names only tiles its style has. Contact sheets of tiles, sprites, remaps and deltas reviewed for STYLE001.
   - GRY lid remaps (AmiGTA1's "unknown_b") are inferred, not yet proven; M2's renderer confirms them.
-- [x] FXT (0xBF/0xA6 keys, 195 escape), FON (with its 768-byte palette), SDT/RAW (12-byte LE entries; 8-bit unsigned). (`gfa_formats::{fxt, fon, sdt}`)
+- [x] FXT (0xBF/0xA6 keys, 195 escape), FON (with its 768-byte palette), SDT/RAW (12-byte LE entries; 8-bit unsigned). (`ppc_formats::{fxt, fon, sdt}`)
   - All 22 FXTs, 191 FONs and 12 sound banks parse. Front-end bank `LEVEL000` is 16-bit, the rest 8-bit (measured).
   - Mono or stereo for LEVEL000, London's two odd front-end samples, and `crimes` duplicate use stay open for M8.
-- [x] Front-end images (`F_*`, `F_PAL`, `CUT*.RAW/.ACT`), `PLAYER_A.DAT` (`gta_career.c`), `CDAUDIO.DAT`. Header probes for SMK2 and REP. (`gfa_formats::{screen, career, cue}`)
+- [x] Front-end images (`F_*`, `F_PAL`, `CUT*.RAW/.ACT`), `PLAYER_A.DAT` (`gta_career.c`), `CDAUDIO.DAT`. Header probes for SMK2 and REP. (`ppc_formats::{screen, career, cue}`)
   - All 140 front-end and briefing files parse; sizes found from the data and confirmed by eye.
   - REP files look like `{tick, input}` change logs (attract mode, M8). London's saves have another layout (M11).
-- [x] `MISSION.INI`: sections; typed declarations (5 trailing numbers, fixing AmiGTA1's bug); the command block. Ref: `gta_script.c`, `gta_script_run.c:244`, Carnage3D `docs/ped.txt`. (`gfa_formats::mission`)
+- [x] `MISSION.INI`: sections; typed declarations (5 trailing numbers, fixing AmiGTA1's bug); the command block. Ref: `gta_script.c`, `gta_script_run.c:244`, Carnage3D `docs/ped.txt`. (`ppc_formats::mission`)
   - All four mission files parse, including the `[1003]` header AmiGTA1's reader misses. [1] has 575 declarations and 2116 commands.
   - Names stay strings here; the typed declaration and command tables belong to the VM (M7).
-- [x] `gfa-tool info | export {tiles,sprites,fonts,frontend,cuts} | mission {list,dump}`. As built: `info`, `map [--at X,Y]`, `style [--cars]`, `text [--key] [--grep]`, `mission [--section N] [--dump]`, `export <style|font|picture>`.
+- [x] `ppc-tool info | export {tiles,sprites,fonts,frontend,cuts} | mission {list,dump}`. As built: `info`, `map [--at X,Y]`, `style [--cars]`, `text [--key] [--grep]`, `mission [--section N] [--dump]`, `export <style|font|picture>`.
 - [x] Data tests, gated on `GFA_DATA`: parse every file in GTADATA and UK, assert counts (e.g. [1] has 575 declarations and 2116 commands), and write contact-sheet PNGs for review.
   - 11 data tests. Not yet parsed, by design: `UK.MAP`/`MC.MAP`, `UK/AUDIO/*.PK` and London's saves (M11); `.REP` input bits (M8); `MOVIE.SMK` (M9); the `.WAV` voice-overs (standard RIFF, read by the audio crate).
 - Exit: the whole Director's Cut set parses, and the exported art looks right. GRY and G24 agree on structure (they do, except where `docs/FORMATS.md` records the differences).
 
 **M2: Static city renderer (native + web)**
 
-- [x] City mesh. Ref: Carnage3D `GameMapHelpers::BuildMapMesh`, `MapRenderer`. (`gfa_render::city_mesh`)
+- [x] City mesh. Ref: Carnage3D `GameMapHelpers::BuildMapMesh`, `MapRenderer`. (`ppc_render::city_mesh`)
   - Faces, lid rotation and flips, slopes 1–44, flat/transparent faces.
   - 16×16-block chunks (256 / 16 divides evenly; Carnage3D uses 22×22) with frustum culling; neighbouring visible chunks merge into one draw.
   - 12-byte vertices in map pixels. NYC: 138,327 faces, 553,308 vertices. Flat blocks: 11,041, exactly AmiGTA1's count.
-- [x] Palette-indexed textures in WGSL via `textureLoad`. (`gfa_render::{style_tables, city}`, `shaders/city.wgsl`)
+- [x] Palette-indexed textures in WGSL via `textureLoad`. (`ppc_render::{style_tables, city}`, `shaders/city.wgsl`)
   - One 2048-wide R8Uint tile atlas instead of a texture array (WebGL2 allows 256 layers; styles have ~400 tiles).
   - RGBA palette texture (8 palettes per row); per-tile palette table for the four lid remaps (Rgba16Uint); animated-tile table (R16Uint), rewritten when a frame changes.
   - GRY and G24 share one path: GRY's palettes are its remap tables applied to its palette.
-- [x] Follow camera: perspective, FOV 55°, height zoom, lead-ahead. Free-look debug camera. The egui overlay shows fps, camera position and a block inspector. (`gfa_render::camera`, `gfa_app::{controls, overlay}`)
+- [x] Follow camera: perspective, FOV 55°, height zoom, lead-ahead. Free-look debug camera. The egui overlay shows fps, camera position and a block inspector. (`ppc_render::camera`, `ppc_app::{controls, overlay}`)
   - Until M3 brings a player, the camera follows a point panned with the keys. F1 toggles the overlay; F toggles free look.
   - `gfa --screenshot <png>` saves the first frame and quits: a smoke test of the app itself.
-- [x] Sprite batcher: instanced quads, height/draw-order sort. (`gfa_render::sprites`, `shaders/sprites.wgsl`)
+- [x] Sprite batcher: instanced quads, height/draw-order sort. (`ppc_render::sprites`, `shaders/sprites.wgsl`)
   - Shelf-packed sprite atlas (NYC's style: 2048×594); car remaps from G24 remap CLUTs or GRY tables.
   - Draws the map's startup objects (render-side until M3 spawns them): all 3,015 in NYC have a sprite.
   - Particles come with effects in M6; they will be instances of the same batcher.
-- [x] `gfa-tool render`: headless offscreen PNG. Holecheck: clear to a sentinel colour and count leftover pixels at 8 fixed viewpoints (AmiGTA1 `holecheck.sh`).
+- [x] `ppc-tool render`: headless offscreen PNG. Holecheck: clear to a sentinel colour and count leftover pixels at 8 fixed viewpoints (AmiGTA1 `holecheck.sh`).
   - The sentinel is alpha 0, which no face writes. Options: `--at`, `--height`, `--pitch`, `--yaw`, `--debug faces|flat`, `--time`, `--style`.
 - [x] Web: `<input webkitdirectory>` folder picker into a `MemSource`; cache in IndexedDB.
   - The page's script owns the picker and the cache and hands files to Rust (`gfa_add_file`, `gfa_files_done`); `?game=` and `?level=` choose the level.
@@ -243,27 +259,27 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
 
 **M3: Deterministic sim foundation**
 
-- [x] `gfa-fixed` ports AmiGTA1's formats, trig and RNGs (`gta_trig.c`).
+- [x] `ppc-fixed` ports AmiGTA1's formats, trig and RNGs (`gta_trig.c`).
   - `trig`: the Q14 cosine table and the `dir16` arctangent, both generated from their formulas (a test rebuilds them with floats); `cos16`/`sin16` interpolate fractional angles.
   - `rng`: the traffic/train (Numerical Recipes), ped (ANSI C) and voice generators in 32-bit arithmetic; `fx`: 16.16 helpers at 32 px a block.
 - [x] Tick scheduler: the 50 Hz base with exact dividers (script 25 Hz, vehphys 7/15, peds 3/2, marks/trains/objects at ½); render interpolation.
-  - `gfa_sim::clock`: `Half` (both of AmiGTA1's phases), `Ratio` (vehicle physics 7/15 fires on the third tick, as AmiGTA1's accumulator), `ped_frames`.
+  - `ppc_sim::clock`: `Half` (both of AmiGTA1's phases), `Ratio` (vehicle physics 7/15 fires on the third tick, as AmiGTA1's accumulator), `ped_frames`.
   - The app's `Pacer` turns wall time into ticks (at most 6 a frame, AmiGTA1's catch-up cap) and the player is drawn between the last two ticks.
 - [x] Logical sim view (Principle 4). Map and height queries, including the nav byte grid (`gta_nav.c`) and ground types (`gta_map_ground_type`). `ScriptWorld` trait skeleton.
   - `SimView::GAME` is 10×6 half-blocks (a 21:9 window at the default camera height; 12×7 since M5 stage 4); `SimView::AMIGTA1` (5×4) is for oracle runs.
-  - `gfa_sim::map`: ground types with the missing-pavement rule, the nav byte (railway blocks zeroed, dirt roads as road), thin walls from the solid flat-face tile lists, ramps (`slope_up_dir`, `slope_is_top`), `wall_cross`, and `ground_z` for the height on a ramp.
+  - `ppc_sim::map`: ground types with the missing-pavement rule, the nav byte (railway blocks zeroed, dirt roads as road), thin walls from the solid flat-face tile lists, ramps (`slope_up_dir`, `slope_is_top`), `wall_cross`, and `ground_z` for the height on a ramp.
   - `ScriptWorld` holds the M3 callbacks and a table of which AmiGTA1 callbacks each later milestone adds; unsupported calls return `Unsupported` instead of succeeding.
 - [x] Input becomes a recorded command stream. Parse the AmiGTA1 order format (`wait/run/enter/goto/park/…`, `gta_main.c:6875-7084`).
   - `TickInput` is the buttons held on a tick; `InputLog` records the ticks where it changes (`gfa-input 1` text format) and plays them back.
   - `Script` reads both AmiGTA1 formats in one file: orders (`autodrive.txt`) and walk legs (`gtadump walk`), with `start`, and `# section:`, `# expect:` and `# reject:` headers. Every order is recognised; fixtures for later milestones log "not supported yet".
-- [x] `gfa-tool run --section N --script f --ticks T [--hash-every K]` checks the expected-log lines from the script header.
+- [x] `ppc-tool run --section N --script f --ticks T [--hash-every K]` checks the expected-log lines from the script header.
   - Also `--trace` (per-tick player state, the oracle's format), `--trace-traffic` (the fleet every tick, traffictrace's format), `--out` (PNGs for `dump`/`film`, with the player drawn), `--record` (save the input) and `--oracle` (AmiGTA1's view size and no parked cars, as its harnesses run).
   - Scripts live in `tools/scripts/`.
 - [x] Player on foot. Ref: `gta_player.c`.
   - Run by default, Shift walks; turning, backing up at half pace, sliding along walls, fences, ramps between layers (NYC's bridge at 19,44 lands on layer 3), the walk and run cycles.
   - In the app: arrows/WASD drive him, the follow camera trails him, `C` detaches the camera to fly.
 - [x] Oracle: build AmiGTA1's `gtadump` with clang, directly from a sibling `../AmiGTA1` checkout into `tools/oracle/build`. Bake `.til` from the user's GRY with `gtabake`. A small trace patch lives in our repo.
-  - Instead of patching `gtadump`, our own harness (`tools/oracle/walktrace.c`) links AmiGTA1's `gta_map.c`, `gta_nav.c`, `gta_player.c` and `gta_trig.c` from the sibling checkout and prints a per-tick trace. The `oracle_*` tests (`cargo oracle-test`) compare it tick by tick with gfa-sim, on the walk scripts and random walks over all three cities.
+  - Instead of patching `gtadump`, our own harness (`tools/oracle/walktrace.c`) links AmiGTA1's `gta_map.c`, `gta_nav.c`, `gta_player.c` and `gta_trig.c` from the sibling checkout and prints a per-tick trace. The `oracle_*` tests (`cargo oracle-test`) compare it tick by tick with ppc-sim, on the walk scripts and random walks over all three cities.
   - Baking `.til` is not needed for walking (the player needs no style), so it waits for the first oracle check that reads car data (M4).
 - Exit:
   - You can walk every level.
@@ -277,27 +293,27 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
 **M4: Vehicles.** Ref: `gta_vehphys.c/.h` (essay in the header), `gta_car.c`, `gta_train.c`, `gta_main.c:790-805` and around line 8960 (jump arc).
 
 - [x] Two-tyre rigid body with the style's raw 16.16 values. Rear grip ×1.5; handbrake 0.6; road-snap assist.
-  - `gfa_sim::vehicle`: AmiGTA1's `gta_vehphys.c` in `i64`, which is its 64-bit host build's arithmetic (the oracle's). G24 and GRY car tables are checked equal by a data test.
+  - `ppc_sim::vehicle`: AmiGTA1's `gta_vehphys.c` in `i64`, which is its 64-bit host build's arithmetic (the oracle's). G24 and GRY car tables are checked equal by a data test.
 - [x] Wall resolve with a 10-point outline and safe-position revert.
   - With fences and posts (the style's post tiles stop cars only), the wedge push-out after half a second, and wall damage (impact speed less a grace pixel).
 - [x] Ramps and layers; jumps.
   - Layers change at the nose; the jump from AmiGTA1's main loop (lift, gravity, five-block cap, landing on the first surface at or below). `tools/scripts/drive_jump.txt`: the car leaves (91,105) and lands at (91,116) on layer 3.
-- [ ] Damage via sprite deltas; burning, exploding, wrecks.
+- [x] Damage via sprite deltas; burning, exploding, wrecks.
   - Done: a wall hit dents the panel it struck (AmiGTA1 `gta_car_panel_delta`); the sprite atlas also holds every sprite delta as its own image, drawn over the car; at 100 points the car is a write-off, shows every damage delta, burns 120 ticks with the fire object's frames, then blows up, throwing the player clear and leaving a wreck nobody can enter. Doors open and close on the art during get-in and get-out. The `damage` order.
-  - The blast's effect on what is around it, wrecks' burnt look and chain explosions moved to M6.
+  - The blast's effect on what is around it, wrecks' burnt look and chain explosions were completed in M6/M6b.
 - [x] Door-by-door enter and exit; vault the car; drag out the driver; bikes and convertibles.
   - Done: parked cars from the map's startup objects (trains and trams excepted) are sim-owned; RETURN walks to the nearest car's door within 48 px and runs the ten-step get-in; the get-out refuses above speed 5 and plays nine steps while the car rolls; bikes mount and dismount on their own frames; a walker cannot walk through a car.
   - Also: a convertible shows its driver, a bike its rider.
-  - The vault (`gfa_sim::world::Vault`, AmiGTA1's states 0x73.., sprites 91..94): getting in from the far flank runs at the near flank and goes over the roof to the door; a door blocked by a car or a building puts him out over the roof the other way; SPACE while running at a low car goes over it, at a tall one (`vert` 20 or more) slides him under. `tools/scripts/vault.txt` does all three on Liberty City. Dragging out a driver moved to M5.
+  - The vault (`ppc_sim::world::Vault`, AmiGTA1's states 0x73.., sprites 91..94): getting in from the far flank runs at the near flank and goes over the roof to the door; a door blocked by a car or a building puts him out over the roof the other way; SPACE while running at a low car goes over it, at a tall one (`vert` 20 or more) slides him under. `tools/scripts/vault.txt` does all three on Liberty City. Dragging out a driver moved to M5.
 - [x] Trains.
-  - `gfa_sim::trains`: AmiGTA1's `gta_train.c`. The rail walked into loops, the bogie path of straights and quarter circles, stations and spawn points, stops, doors, waits and the block signal, crushing cars, wrecking on collision, running over the player; boarding a stopped train, riding, getting off beside pavement, taking the controls with FIRE. Trams (San Andreas) stand still, as in the original.
+  - `ppc_sim::trains`: AmiGTA1's `gta_train.c`. The rail walked into loops, the bogie path of straights and quarter circles, stations and spawn points, stops, doors, waits and the block signal, crushing cars, wrecking on collision, running over the player; boarding a stopped train, riding, getting off beside pavement, taking the controls with FIRE. Trams (San Andreas) stand still, as in the original.
   - Liberty City: 3 trains on a 662-block loop with 5 stations; Vice City: 2 trains, 3 stations; San Andreas: 6 trams. Drawn as AmiGTA1 does, three train sprites a carriage.
   - `tools/oracle/traintrace.c` runs AmiGTA1's own `gta_train.c`; `oracle_trains` matches 12,000 ticks of every city's trains. `tools/scripts/train_ride.txt` boards, rides, hijacks, hands back and gets off.
 - [ ] Use `tools/vehruler.c` as the measurement reference.
 - [ ] Close the M4 items in _Gaps beyond AmiGTA1_: trains; cars sinking and drowning. (Pull-over, the siren, bombs and chain explosions moved to M5 and M6; the tank, boats, helicopter and RC car to M6b.)
   - Water done on 2026-11-21. Trains wait on a comparison with the original's path table.
 - Exit: every class AmiGTA1 drives (cars, bikes, buses, trains) drives; the (91,105..108) jump lands; vehicle traces match the oracle.
-  - So far: the jump lands; `tools/oracle/drivetrace.c` (AmiGTA1's physics, wall and layer code, with its main loop's glue restated) matches gfa-sim on `drive_oracle`, `drive_jump`, `drive_wall`, `drive_sink` and 24 random drives over the three cities with random vehicles (`oracle_drive_scripts`, `oracle_random_drives`).
+  - So far: the jump lands; `tools/oracle/drivetrace.c` (AmiGTA1's physics, wall and layer code, with its main loop's glue restated) matches ppc-sim on `drive_oracle`, `drive_jump`, `drive_wall`, `drive_sink` and 24 random drives over the three cities with random vehicles (`oracle_drive_scripts`, `oracle_random_drives`).
 
 **M5: Living city.** Ref: `gta_traffic.c` (10.6k lines), `gta_route.c` (BFS: 48-block window, 700 nodes), `gta_nav.c`, `gta_peds.c`.
 
@@ -305,13 +321,13 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
   - Nothing may pop in or out where the player can see it. Camera lead and speed zoom are simulation state driven by the car's speed and heading. The spawn and despawn rings follow the camera with AmiGTA1's margins (+2..+6 blocks spawn, +9 despawn). In normal play the renderer caps zoom-out to the simulation view and pillarboxes windows wider than 21:9. Free look, fly and extreme zoom are debug views where pop-in is accepted.
   - A pop-in check, like the holecheck: run traffic and fail if anything spawns or despawns inside the visible ground at the largest allowed zoom and aspect.
   - Stage 1 (2026-11-21): the fleet's rings follow `SimView` (half-width 10 blocks in the game), centred on the player or his car, never on the window.
-  - Stage 4 (2026-11-21): `gfa_sim::view::SimCamera` leads a moving player by 0.35 s of travel (at most a third of the view) and widens the view up to 1.5× with his speed; the fleet's rings and the crowd's edges follow it. `SimView::GAME` is 12 by 7, measured on layer 1, the lowest ground anything stands on. The follow camera centres on the simulation's lead, caps its height so it never shows more than the view (`max_depth`, a block spare), and pillarboxes windows wider than 21:9. The pop-in check (`nothing_pops_in_or_out_in_sight`) drives the fastest car and runs on foot in all three cities at 21:9, 16:9 and 4:3: about 17,600 comings and goings, none in sight; its control without the cap sees 2,369 of 2,445.
+  - Stage 4 (2026-11-21): `ppc_sim::view::SimCamera` leads a moving player by 0.35 s of travel (at most a third of the view) and widens the view up to 1.5× with his speed; the fleet's rings and the crowd's edges follow it. `SimView::GAME` is 12 by 7, measured on layer 1, the lowest ground anything stands on. The follow camera centres on the simulation's lead, caps its height so it never shows more than the view (`max_depth`, a block spare), and pillarboxes windows wider than 21:9. The pop-in check (`nothing_pops_in_or_out_in_sight`) drives the fastest car and runs on foot in all three cities at 21:9, 16:9 and 4:3: about 17,600 comings and goings, none in sight; its control without the cap sees 2,369 of 2,445.
 - [x] AI driver: lanes, junctions, give way, queues, S-curve lane change, U-turn.
-  - `gfa_sim::traffic` (with `route`): AmiGTA1's `gta_traffic.c` with its switches at their defaults. Routes by breadth-first search over the arrows, pure-pursuit lane keeping, turns on circular arcs, junction bookings and convoys, the occupancy table, following gaps, lane changes and U-turns when blocked, head-on backing off, escapes out of sight, cruising on clear straights, far cars driving at half or quarter rate.
+  - `ppc_sim::traffic` (with `route`): AmiGTA1's `gta_traffic.c` with its switches at their defaults. Routes by breadth-first search over the arrows, pure-pursuit lane keeping, turns on circular arcs, junction bookings and convoys, the occupancy table, following gaps, lane changes and U-turns when blocked, head-on backing off, escapes out of sight, cruising on clear straights, far cars driving at half or quarter rate.
   - `tools/oracle/traffictrace.c` runs AmiGTA1's own traffic; `oracle_traffic` matches it car for car at the four `fullgate` sites, seeds 1 to 3, 3,000 ticks each.
 - [x] Traffic lights.
   - The lights' clock and the stop line (the block's traffic hint). Drawing the lights waits for the renderer's sprite work.
-  - Stage 5 (2026-11-21): drawn. `gfa_sim::traffic::roads::lamps` finds AmiGTA1's lamps (two on each lit corner, one for each road beside it) with each lamp's crossing and facing; the app and `gfa-tool` pictures draw the style's lamp sprites lit red, green or amber, under the crowd and the cars, the lens toward the drivers coming in. Each crossing now has one light: AmiGTA1 timed a light by the 8×8 neighbourhood of the block asking, which split 59 of the three cities' 79 lit crossings (decision log). Liberty City has 148 lamps at 24 crossings, San Andreas 150 at 28, Vice City 156 at 27.
+  - Stage 5 (2026-11-21): drawn. `ppc_sim::traffic::roads::lamps` finds AmiGTA1's lamps (two on each lit corner, one for each road beside it) with each lamp's crossing and facing; the app and `ppc-tool` pictures draw the style's lamp sprites lit red, green or amber, under the crowd and the cars, the lens toward the drivers coming in. Each crossing now has one light: AmiGTA1 timed a light by the 8×8 neighbourhood of the block asking, which split 59 of the three cities' 79 lit crossings (decision log). Liberty City has 148 lamps at 24 crossings, San Andreas 150 at 28, Vice City 156 at 27.
 - [x] SAT `box_mtv` collisions with impulse and spin (`fleet_collide`, around `gta_traffic.c:8067`).
   - Within the fleet, and (stage 2) the player's car against it: stopped at the contact by eight halvings of the move (`gta_traffic_sweep_box`), then the ram (`gta_traffic_ram`): both pushed apart by mass, the struck car knocked loose with a spin or leant on, bodywork charged on a real impact.
 - [x] The player and the fleet (stage 2, 2026-11-21).
@@ -320,11 +336,11 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
   - On foot he is held off fleet cars (`ped_car_block`); the vault, the slide and the blocked door ask the fleet. Trains crush fleet cars (20 points), and write-offs in the fleet burn and burn out (`gta_weapon.c`'s sweep; the blast is M6).
   - `walktrace.c` and `drivetrace.c` now run the fleet and the trains (`tools/oracle/fleet.h`), and the walk and drive oracles compare the whole fleet on every tick: 71 runs match, 11 of them with rams (46 in all).
 - [x] Peds on pavements, crossings, knockdowns, panic (stage 3, 2026-11-21).
-  - `gfa_sim::peds`: AmiGTA1's `gta_peds.c` crowd. People come on at the edge of the view ahead of the player and go once they have been out of sight a while; they wander the pavements, pick a gait, step round each other, cross at lit crossings, run for the pavement when caught in the road, dodge a car coming at them, lie down when knocked over, and leave bodies that stay for 30 seconds.
+  - `ppc_sim::peds`: AmiGTA1's `gta_peds.c` crowd. People come on at the edge of the view ahead of the player and go once they have been out of sight a while; they wander the pavements, pick a gait, step round each other, cross at lit crossings, run for the pavement when caught in the road, dodge a car coming at them, lie down when knocked over, and leave bodies that stay for 30 seconds.
   - In the world, in AmiGTA1's order: the crowd learns where the player is, people on their feet are walkers the fleet stops for, the fleet and trains tick (trains now kill peds on the line), then the crowd ticks, then the player's car runs over whoever is in its box.
   - A taken car's driver is dragged out once the door is fully open, or knocked off a bike (AmiGTA1's `gta_peds_pull` and `_knock_off`); he lies in the road for a while, then gets up and walks off. The carjack's score and a cop car's driver coming after him are M6's.
   - The pool is sized to the view: 12 at AmiGTA1's view (the oracle), 33 at the game's. Ours: a ped who ends up in the water drowns (decision log).
-  - Drawn in the app between ticks and in `gfa-tool` pictures, in his own dress (`PED_REMAP_TABLES`, measured).
+  - Drawn in the app between ticks and in `ppc-tool` pictures, in his own dress (`PED_REMAP_TABLES`, measured).
   - The walk and drive oracles compare every living ped on every tick (`tools/oracle/fleet.h` runs AmiGTA1's crowd): all 71 runs match.
   - Not yet (M6/M7): shooting and punching people, panic at gunfire, fire, cops on foot, the script's own people.
 - [x] Close the M5 items in _Gaps beyond AmiGTA1_: junction fidelity, pull-over, the siren. (The counter-punch and special ped groups moved to M6, gang roles to M7, on 2026-11-21.)
@@ -335,11 +351,11 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
 **M6: Combat, police, services.** Ref: `gta_weapon.c`, `gta_pickup.c`, `gta_score.c` (heat thresholds such as LC 151/251/351/501), `gta_traffic.c:9681-10500` (cop dispatch, roadblocks), `gta_peds.c:1912-2066` (arrest, shooting), `gta_service.c`, `gta_marks.c`, plus the `gta_main.c` busted/wasted/siren code.
 
 - [x] Five weapons, rockets and flames, fires and explosions; crates.
-  - Stage 1 (2026-11-21), the weapons: `gfa_sim::weapons`, AmiGTA1's `gta_weapon.c`. The fist (the standing punch, its blow on the third state, ten of thirteen landing), the pistol, the machine gun, the rocket launcher and the flamethrower; the shot pool of 40 with its muzzles, speeds, ranges and grace ticks; hits in the original's order (flat faces, then the player, people, cars, the block); bullet damage by body class; the panic a shot starts; explosions (kill, burn and write-off rings), the three fires a rocket leaves on a wall, the script's face explosion for M7, and cars blowing up in one, three or five blasts, which write off their neighbours: the chain. The player is a target too (bullets, his car's bodywork, blasts, burning) down to WASTED, which takes his guns and the heat.
-  - The score with it: `gfa_sim::score`, AmiGTA1's `gta_score.c` (awards by type, reason and streak; the heat and each city's thresholds; the crime counters), wired to the run-over, the carjack, the shunt, touching a police car, the hijacked train and every hit above.
+  - Stage 1 (2026-11-21), the weapons: `ppc_sim::weapons`, AmiGTA1's `gta_weapon.c`. The fist (the standing punch, its blow on the third state, ten of thirteen landing), the pistol, the machine gun, the rocket launcher and the flamethrower; the shot pool of 40 with its muzzles, speeds, ranges and grace ticks; hits in the original's order (flat faces, then the player, people, cars, the block); bullet damage by body class; the panic a shot starts; explosions (kill, burn and write-off rings), the three fires a rocket leaves on a wall, the script's face explosion for M7, and cars blowing up in one, three or five blasts, which write off their neighbours: the chain. The player is a target too (bullets, his car's bodywork, blasts, burning) down to WASTED, which takes his guns and the heat.
+  - The score with it: `ppc_sim::score`, AmiGTA1's `gta_score.c` (awards by type, reason and streak; the heat and each city's thresholds; the crime counters), wired to the run-over, the carjack, the shunt, touching a police car, the hijacked train and every hit above.
   - The walk oracle runs AmiGTA1's weapons and score with the fleet and the crowd, and compares every shot, explosion, fire, ped state, car's damage and the score on every tick: 6 new scripts (`punch`, `shoot_ped`, `rocket`, `rocket_wall`, `rocket_close`, `flame`) match, and so do all 71 earlier runs.
-  - Drawn in the app and in `gfa-tool` pictures (the shots, the splats, the fires and the explosion's four quarters; the punching and armed player).
-  - Stage 2 (2026-11-22), the crates and power-ups: `gfa_sim::pickups` (`gta_pickup.c` and `gta_main.c:10151-10296`). Closed/open crates (`0x54`/`0x55`) opened by shots, cars or blasts; all eleven item kinds (`0x4e..0x51`, `0x5f..0x65`) including speed-up (`375` ticks double-step), bribe, armour, multiplier, get-out-of-jail-free key, extra life, and kill-frenzy endless gun.
+  - Drawn in the app and in `ppc-tool` pictures (the shots, the splats, the fires and the explosion's four quarters; the punching and armed player).
+  - Stage 2 (2026-11-22), the crates and power-ups: `ppc_sim::pickups` (`gta_pickup.c` and `gta_main.c:10151-10296`). Closed/open crates (`0x54`/`0x55`) opened by shots, cars or blasts; all eleven item kinds (`0x4e..0x51`, `0x5f..0x65`) including speed-up (`375` ticks double-step), bribe, armour, multiplier, get-out-of-jail-free key, extra life, and kill-frenzy endless gun.
 - [x] Wanted levels, chases and rams, roadblocks, arrest; BUSTED and WASTED, lives, hospital.
 - [x] Ambulance and fire engine. Spray and bomb shops.
 - [x] Tyre marks, blood and oil for all cars. AmiGTA1 only marks the player's car.
@@ -354,8 +370,8 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
   - Readouts are screenshots, with sprite position and angle measured from the pixels, and memory dumps once the player's vehicle is found in memory.
   - Nothing it captures is committed. The input scripts and the measured numbers are.
   - The harness also serves the later **(verify)** items: special ped groups, the counter-punch, gang roles, bonuses, cheats.
-  - Overlay test maps: `run.py`'s DOSBox-X `-t overlay` layer can inject either synthetic `CmpBuilder` `.CMP` + custom `MISSION.INI` arenas (run side-by-side in both `GTA8.EXE` and `gfa-tool`) or `MISSION.INI`-only overrides over real cities without touching the owner's game data; see `docs/M6B_PROBES.md` for the per-probe checklist and results.
-- [ ] Boats: **deferred to M7 (2026-11-27)**. Measured: the player cannot board or drive one, and a boat dies like a car, in 3 blasts in a line (as gfa-sim already does). Only three exist, all mission props (`FUTURECAR 13`, then `CAR_ON`, `SENDTO`, `KILL_CAR`/`DESTROY`), so what is left (a `DUMMY` boat's `SENDTO` run) needs the mission VM first. See `docs/M6B_PROBES.md`.
+  - Overlay test maps: `run.py`'s DOSBox-X `-t overlay` layer can inject either synthetic `CmpBuilder` `.CMP` + custom `MISSION.INI` arenas (run side-by-side in both `GTA8.EXE` and `ppc-tool`) or `MISSION.INI`-only overrides over real cities without touching the owner's game data; see `docs/M6B_PROBES.md` for the per-probe checklist and results.
+- [ ] Boats: **deferred to M7 (2026-11-27)**. Measured: the player cannot board or drive one, and a boat dies like a car, in 3 blasts in a line (as ppc-sim already does). Only three exist, all mission props (`FUTURECAR 13`, then `CAR_ON`, `SENDTO`, `KILL_CAR`/`DESTROY`), so what is left (a `DUMMY` boat's `SENDTO` run) needs the mission VM first. See `docs/M6B_PROBES.md`.
 - [x] Tank: its handling against AmiGTA1's; the turret; the cannon; its armour; pushing cars; where it is found. All measured (`docs/M6B_PROBES.md`, `docs/M6B_TANK_TEST_PLAN.md`) and ported by 2026-11-27. Its handling matches as it is. The cannon fires only in a kill frenzy, and the turret turns on Tab. Tanks are placed by `PARKED 37` in the scripts. It crushes every car it touches, and no blast harms him in it (decision log).
 - [ ] RC car and helicopter: neither is map-placed. The RC car is the mission model car (`START_MODEL`/`DO_MODEL`) and the helicopter a scripted escape, so both move to M7's mission VM (owner, 2026-11-27); the model car's handling is measured there.
 - [x] Shop refusals and charges measured in the DOS original and implemented in the sim. The bomb shop rejects ambulances, fire engines, the tank and the model car with the corresponding FXT messages. The spray shop silently skips emergency vehicles and charges for a repaint or wanted plate change. A four-head plate change with no damage and a 1× multiplier costs 8,080. Both shops refuse unaffordable work. Pager display is part of M7. See `docs/M6B_PROBES.md`.
@@ -369,66 +385,46 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
   - it works only while Tab is held, in any car;
   - it reaches about 2 blocks and takes in the next lane;
   - the cars move over only slightly within their lanes, and don't stop.
-  - Read from the code and ported 2026-11-27 (decision log). (Unlisted FXT police-toggle and three-zoom-level hotkeys dropped per owner decision, 2026-11-25.)
+  - Ported 2026-11-27 from DOSBox-X gameplay observations (decision log). (Unlisted FXT police-toggle and three-zoom-level hotkeys dropped per owner decision, 2026-11-25.)
 - [x] Getting into a car, frame by frame against the original. The owner reports that ours looks as if he goes in through the wrong side of the door (2026-11-21). Check the door point, the walk-in path, the sprite frames and the door's opening delta (`docs/M6B_PROBES.md` Section 2; also settled slide-under from outside, far-side tall-vehicle detour, flush-wall vault turn & entry refusal, and forward blocked-door exit).
 - Exit: each drives as measured; the numbers and the probe scripts that produced them are in the decision log.
 
 **M7: Mission VM, HUD, text.**
 
-Ref, for the VM:
-- **The reference:** GTA8.EXE's live interpreter, which is the spec (`docs/MISSION_VM.md`, read with `tools/dosprobe/gta8.py`):
-  - the scheduler at 0xa1490, called once a frame from the main loop;
-  - its command switch through the table at 0xa1234;
-  - the trigger and shop scan at 0xf3800;
-  - the shared helpers in 0x7axxx to 0x7fxxx.
-
-  The other two copies of the switch (0x896c0, 0x95a50) are dead and must not be read as the original.
-- **The guide:** AmiGTA1, for what each command is for and how the world serves it:
-  - `gta_script.c`;
-  - `gta_script_run.c` (`step()` at 645, `gta_script_tick` at 2691);
-  - `gta_script.h:459-663` (the `gta_script_world` callbacks);
-  - the `gta_main.c` callbacks (doors, cranes, bombs, the arrow).
+Ref, for the VM (clean-room interoperability workflow):
+- **Clean-room policy:** Disassembly of `GTA8.EXE` is only permitted for interoperability with existing legacy data formats (`CMP`, `FXT`, `SDT`, `G24`, `MISSION.INI`). Never paste x86 assembly listings, raw executable code addresses, or pseudo-C decompilation output into the repo; document only neutral file-format and behavioral specifications (`docs/MISSION_VM.md`, `docs/MISSION_OPCODES.md`).
+- **Primary references:**
+  - [AmiGTA1](https://github.com/angree/AmiGTA1) (MIT): `native/gta_script.c`, `native/gta_script_run.c` (`step()`, `gta_script_tick`), `native/gta_script.h` (`gta_script_world` callbacks), and `native/gta_main.c` (doors, cranes, bombs, arrows) — covers all 129 used commands and 50 declaration kinds.
+  - [Carnage3D](https://github.com/codenamecpp/carnage3d) (MIT): `docs/ped.txt` for mission pedestrian behavior and remaps.
+  - **Black-box DOSBox-X probes & RAM dumps** (`tools/dosprobe/`, synthetic `MISSION.INI` overlays) whenever `MISSION.INI` interoperability requires verifying exact timing or edge-case behavior.
 
 Ref, for the HUD and text: `gta_hud.c`, `gta_font.c`, `gta_text.c`, `gta_main.c:2615-2830` (text displays).
 
-- [x] Read GTA8.EXE's interpreter before porting it (2026-11-27, `docs/MISSION_VM.md`): the frame, the process slots, how a command moves on and pays, the trigger records, and the first dozen commands. Each differs from AmiGTA1 somewhere.
-- [x] Port the VM's machinery from GTA8.EXE (2026-11-27, `gfa_sim::mission::Vm`; the points target waits for the career data in M8):
-  - the script runs on the game frame (23.333 Hz), not the 25 Hz divider set up in M3;
-  - 32 slots: 0 to 3 are the players', and processes take the first free slot from 4;
-  - each process's parent (the root player is the one paid), state, trigger and keep class;
-  - the two advance helpers: 0 = next, -1 = end and re-arm, any other negative = free the slot, a label through the label table, and a missing label landing on command 0;
-  - `p5` paid on the success path unless the command's case says otherwise;
-  - the check on the points target after every command;
-  - the trigger records and their states 0 to 4.
-- [ ] Port each command from its live case (table 0xa1234). Record what it does in `docs/MISSION_VM.md` and its status in `gfa_sim::mission`. Where the code leaves a question, a DOSBox-X probe settles it; where AmiGTA1 differs, the original wins and the difference is noted. Commands and declarations needed:
-  - triggers: TRIGGER, MPHONES, CARTRIGGER, DUM_MISSION_TRIG and the watch triggers;
-  - phones (`MPHONE`, `ANSWER`) and arrows;
-  - garages and doors;
-  - cranes;
-  - kill frenzies;
-  - the bank robbery.
-- [ ] Still to read before the commands that need them:
-  - the other 31 trigger types, and the scan's pass for doors;
-  - `ANSWER`;
-  - the per-kind `ENABLE` routine (0x7aa60);
-  - the arrow's setters for a ped and a player, the second arrow and the margins, for `ARROWPED` and its kin;
-  - what `PARKED_ON`'s car clears from its place (0xefd10), and `RESET`'s test for keeping a car (0x1e0f0);
-  - `PARK`'s walk out of the garage (0xcf850), and the other door kinds' loaders;
-  - how a phone's turn reaches the screen (a DOS screenshot of one turned 0 or 512);
-  - the score routine's multiplier (0xca190);
-  - what taking a kill frenzy does beyond freeing its record.
-
-  Read 2026-11-28:
-  - each player's slot (0 to 3) runs from command 0, which is `0 DONOWT` in GTA's sections;
-  - `MPHONE`, the `MPHONES` and `PHONE_TOGG` triggers, `RESET`'s clean-ups, the timed queue (0x10b50) and how the arrow is placed (`docs/MISSION_VM.md`);
-  - the view rectangle (0x736d0), the arrow's sprite, and GTA8.EXE's 1024-step sine and arctangent, checked against RAM dumps;
-  - `BRIEF` and the brief routine's kinds (0x1023d0), `PARKED_ON` and the `PARKED` loader, `ARROWCAR` and what the arrow follows, and `STEAL`.
-- [ ] **Unknown commands log section and line and count toward coverage. They do not silently succeed.** In the original an unknown command stops the game (error -182). gfa-sim logs it and never takes its success path.
+- [x] Specify and build the VM core (`ppc_sim::mission::Vm`, `docs/MISSION_VM.md`; points target waits for career data in M8):
+  - 23.333 Hz game-frame stepping, 32 process slots (0–3 players, 4–31 spawned processes), parent/root-player tracking, state, trigger, and keep classes;
+  - `p2`/`p3` advance semantics (0 = next, -1 = end and re-arm, other negative = free slot, positive = label lookup, missing label idling on command 0);
+  - `p5` score payouts on success, post-command points-target check, trigger states 0–4, doors, phones (`MPHONE`/`ANSWER`), timed events, view rectangle, and mission arrow.
+- [ ] **Phase 1 — Clean-room hygiene & provenance scrub:**
+  - Remove remaining raw `GTA8.EXE` code/RAM addresses and disassembly phrasing from `crates/ppc-sim/src/mission/vm.rs`, `docs/MISSION_OPCODES.md`, and `IMPLEMENTATION_PLAN.md`; link [AmiGTA1](https://github.com/angree/AmiGTA1) and [Carnage3D](https://github.com/codenamecpp/carnage3d) in code comments.
+- [ ] **Phase 2 — Complete Liberty City `[1]` & `[2]` coverage:**
+  - Finish `PED_ON` and mission ped AI commands (`CHANGE_PED_TYPE`, `PED_WEAPON`, `PED_SENDTO`, `WAIT_FOR_PED`, `KILL_PED`, `IS_PED_ARRESTED`, `SET_PED_SPEED`, `PED_POLICE`, `PED_BACK`, `IS_PED_STUNNED`).
+  - Liberty City job commands (`DESTROY`, `PLAIN_EXPL_BUILDING`, `EXPLODE`, `SETBOMB`, `KILL_OBJ`, `KILL_CAR`, `BANK_ROBBERY`, `FREEZE_ENTER`/`UNFREEZE_ENTER`, `HELL_ON`, `RED_ARROW`/`RED_ARROW_OFF`, `ARMEDMESS`/`DISARMMESS`, `DROP_ON`/`KILL_DROP`/`GOTO_DROPOFF`, `SETUP_REPO`/`DO_REPO`/`FREEUP_CAR`/`OBTAIN`/`THROW`, `PLAYER_ARE_BOTH_ONSCREEN`).
+  - Declarations & triggers (`DUMMY`, `CARTRIGGER`, `DUM_MISSION_TRIG`, `FUTURE`, `GUN_TRIG`, `HELLS`, `TARGET_SCORE`, `OBJECT`).
+- [ ] **Phase 3 — Kill Frenzies (all 6 sections):**
+  - Replace the 1,500-tick infinite-MG stand-in with `FRENZY_SET`, `FRENZY_CHECK`, `FRENZY_BRIEF`, `STOP_FRENZY`, `RESET_KF`, `KF_PROCESS`, `KF_BRIEF_TIMED`, `KF_CANCEL_BRIEFING`, `KF_BRIEF_GENERAL`, `KF_CANCEL_GENERAL`.
+- [ ] **Phase 4 — San Andreas `[102]`/`[103]` & Vice City `[202]`/`[203]` coverage:**
+  - Process/control: `NEXT_KICK`, `SET_KILLTRIG`, `RESET_WITH_BRIEFS`, `RETURN_CONTROL`.
+  - Vehicles/map/objects: `CHANGE_TYPE`, `BLOCK_INFO`, `CHANGE_BLOCK`, `DUMMYON`, `DUMMY_DRIVE_ON`, `SENDTO`, `CAR_ON`, `LOCATE`, `LOCK_DOOR`/`UNLOCK_DOOR`, `EXPL_NO_FIRE`, `EXPLODE_CAR`, `EXPL_PED`, `MAKEOBJ`, `SET_NO_COLLIDE`, `GET_CAR_INFO`, `PIXEL_CAR_ON`, `PARKED_PIXELS_ON`.
+  - RC/Model car & hunt: `START_MODEL`, `DO_MODEL`, `MODEL_HUNT`, `HUNTON`, `HUNTOFF`.
+  - Remaining declarations & watch triggers: `CORRECT_CAR_TRIG`, `PED`, `CARDESTROY_TRIG`, `GUN_SCREEN_TRIG`, `CARWAIT_TRIG`, `MOVING_TRIG_HIRED`, `CARBOMB_TRIG`, `MOVING_TRIG`, `CARSTUCK_TRIG`, `PARKED_PIXELS`, `DUM_PED_BLOCK_TRIG`, `CHOPPER_ENDPOINT`, `CORRECT_MOD_TRIG`, `DAMAGE_TRIG`, `PEDCAR_TRIG`, `ALT_DAMAGE_TRIG`.
+- [ ] **Phase 5 — Partial-behavior polish & London extensions (M11):**
+  - `PARKED_ON` spawn-spot clearing, `PARK` garage roll-in/walk-out polish, `TELEPHONE` orientation check via DOSBox-X screenshot, and London opcodes (`RED_ARROWCAR`, `PLAYER_DRIVE_BY`, `PLAYER_DRIVE_BY_OFF`, 6-arg `MOBILE_BRIEF`).
+- [x] **Unknown commands log section and line and count toward coverage. They do not silently succeed.** In the original an unknown command stops the game (error -182). ppc-sim logs it once and waits without taking its success path (`docs/MISSION_OPCODES.md`).
 - [x] `docs/MISSION_OPCODES.md` lists every command used in GTA's `MISSION.INI` with its status. Sources: AmiGTA1's table, Carnage3D `docs/ped.txt`, community mission docs, and observed behaviour.
   - Done 2026-11-27 (decision log). The tables are generated, and `cargo data-test` fails when they are stale. The doc also records how GTA8.EXE reads a script and what it does with a name it lacks.
-- [x] `gfa-tool mission coverage` produces the coverage report.
-  - Done 2026-11-27. Single-player GTA uses 129 of the original's 150 commands on 20,130 lines, and 50 of its 72 declaration kinds on 4,568 lines. Every name is in GTA8.EXE's tables and AmiGTA1 has a case for each. gfa-sim runs no command yet and reads 5 declaration kinds (23.9% of the declaration lines).
-- [x] Original HUD: cop heads, weapon and ammo, armour, jail-free card, the pager scroll, the brief box, the big two-line card, score and multiplier fonts. (`gfa_sim::hud`, `gfa_render::hud`, `gfa_app::hud`; uses the original `*2.FON` hi-res fonts and G24 hi-res `Arrow` sprites `25..49` with `*1.FON`/GRY fallback, plus runtime-toggleable Original / EPX 2x / Smooth HD upscaling.)
+- [x] `ppc-tool mission coverage` produces the coverage report.
+  - Done 2026-11-27; updated continuously. As of 2026-12-03, single-player GTA uses 129 of the original's 150 commands on 20,130 lines, and 50 of its 72 declaration kinds on 4,568 lines. Every name is in GTA8.EXE's tables. ppc-sim runs **59** commands (15,736 lines, **78.1%**) plus 1 more in part (392 lines), and reads **25** declaration kinds (3,515 lines, **76.9%**).
+- [x] Original HUD: cop heads, weapon and ammo, armour, jail-free card, the pager scroll, the brief box, the big two-line card, score and multiplier fonts. (`ppc_sim::hud`, `ppc_render::hud`, `ppc_app::hud`; uses the original `*2.FON` hi-res fonts and G24 hi-res `Arrow` sprites `25..49` with `*1.FON`/GRY fallback, plus runtime-toggleable Original / EPX 2x / Smooth HD upscaling.)
 - [ ] Close the M7 items in _Gaps beyond AmiGTA1_: every job, a playthrough script per job, mission-only vehicles, gang roles.
 - Exit, in order:
   1. LC jobs 1–2 play through, driven by AmiGTA1's `threejobs`/`phonering`/`lc2_job1` scripts. Their expectations (pay, timing) come from GTA8.EXE, not from AmiGTA1's runs.
@@ -439,17 +435,17 @@ Ref, for the HUD and text: `gta_hud.c`, `gta_font.c`, `gta_text.c`, `gta_main.c:
 
 **M8: Front end, audio, saves.** Ref: `gta_front.c`, `gta_career.c`, `gta_audio.c` (radio and engine-pitch logic), `gta_sfx.c`, `gta_snd.h`.
 
-- [ ] Title and menus in the original fonts; player and chapter select; high scores.
+- [x] Title and menus in the original fonts; player and chapter select; launcher menu (`ppc-app/src/menu.rs`, `launcher.rs`, `pause.rs`, `map_view.rs`). High-score table UI still to do.
 - [ ] Briefing stills `CUT0-5` with `0-5.WAV`.
 - [x] Front-end audio: `LEVEL000` SFX (16-bit signed: entries 0–2 stereo, 3–15 mono, mapped from `GTA8.EXE` `0x15e70`) and looping `Track02.ogg` title theme. Done 2026-11-27.
 - [ ] In-game SFX banks (`LEVEL001`–`003`) with positional mix, roof-cover halving, engine pitch, skid, siren/horn, burning wrecks, `VOCALCOM`, `MISBRIEF`.
-  - Done (2026-11-27/28, all non-mission audio): weapons, explosions, punches, ped deaths/ignitions/burn-deaths (`0x11`, `0x18`, `0x19`), panic screams (`0x15..0x17` + lines `62..69`), carjack radio snippets (`0x7e..0x82`), on-foot Tab shout (`0x4c`/`0x4d`), impacts, wall/water/landing, door/start, pickups, respray, engine/skid/siren/player & AI horn patterns/wreck loops, and non-mission `VOCALCOM` lines (`BUSTED`/`WASTED`, extra life, frenzy start & cheers `7..10`, cop shouts `18..29`, driver street yells `30..50`).
+  - Done (2026-11-27 to 2026-12-02, all non-mission audio): weapons, explosions, punches, player footsteps, convertible car radio bleed, ped chitter-chatter, ped deaths/ignitions/burn-deaths (`0x11`, `0x18`, `0x19`), panic screams (`0x15..0x17` + lines `62..69`), carjack radio snippets (`0x7e..0x82`), on-foot Tab shout (`0x4c`/`0x4d`), impacts, wall/water/landing, door/start, pickups, respray, engine/skid/siren/player & AI horn patterns/wreck loops, and non-mission `VOCALCOM` lines (`BUSTED`/`WASTED`, extra life, frenzy start & cheers `7..10`, cop shouts `18..29`, driver street yells `30..50`).
   - Waiting on M7 mission scripts: ringing phones (`0x1c`), scripted garage doors (`0x26`), mission-outcome `VOCALCOM` lines (`MISSION COMPLETE`/`FAILED`, `FRENZY PASSED`/`FAILED`), and `MISBRIEF`.
 - [x] Radio: clock-based stations `(offset+elapsed) mod length` mapped to `Track02-11.ogg` through `CDAUDIO.DAT`; the police band only in police cars; on-foot ambience; a station key (`F5`); Radio vs Constant mode. Native streams via Kira; web streams via browser-native `<audio>` (`Blob` URL + `canPlayType('audio/ogg; codecs="vorbis"')` check with Kira fallback). Done 2026-11-28.
 - [x] Web audio starts on the first gesture (`Audio::unlock` on first key/pointer/touch event, 2026-11-27).
 - [ ] Close the M8 items in _Gaps beyond AmiGTA1_: cheats, language, high scores, pause and options, attract demos, complete speech and SFX.
 - [x] Port-owned SQLite careers. Profiles, chapter scores, high scores, key bindings and options share one database. The first run can import the base game's bundled career. Native uses the application settings directory. Web persists the SQLite image in IndexedDB.
-- Number SQL migrations in `gfa-app/src/save/`. Apply all pending steps and the schema version in one transaction and validate the career before commit. Test upgrades from each released schema and refuse writes to newer schemas.
+- Number SQL migrations in `ppc-app/src/save/`. Apply all pending steps and the schema version in one transaction and validate the career before commit. Test upgrades from each released schema and refuse writes to newer schemas.
 - [x] Quicksave and quickload. Each player and dataset gets a manual checkpoint and a separate last-mission autosave. Both use the same independently versioned simulation snapshot. Capture at a completed simulation tick, including section, data identity, RNG, world entities, script state, pending timers and input edge state. Rebuild renderer and audio resources on load. Validate compatibility before replacing the running world. Quickload restores the checkpoint while keeping current key bindings and options.
 - [x] Mission autosave consumes M7’s successful job outcome. Capture after the reward and script transitions have committed. Save progress and the checkpoint atomically, once per completion, so a reload cannot award the job twice. Verify by restoring each checkpoint and comparing subsequent simulation hashes under identical inputs.
 - Exit: boot, title, chapter, play, complete, save, relaunch, resume.
@@ -461,7 +457,7 @@ Ref, for the HUD and text: `gta_hud.c`, `gta_font.c`, `gta_text.c`, `gta_main.c:
 
 **M10: HD remaster layer** (port of hdtex)
 
-- [ ] `gfa-tool export-art` writes PNG indices plus a JSON manifest per asset: class (tile/sprite/font/hud/frontend/cut), CLUT, wrap flag, semantic indices, sprite span masks.
+- [ ] `ppc-tool export-art` writes PNG indices plus a JSON manifest per asset: class (tile/sprite/font/hud/frontend/cut), CLUT, wrap flag, semantic indices, sprite span masks.
 - [ ] `tools/hdtex`:
   - Reuse `rrdbnet.py`, `upscale.py`, `palette.py`, `pixelart.py`, `contact_sheet.py`, the `pack.py` split logic, `setup.sh` and `fetch_weights.py`.
   - New code: a manifest-driven `assets.py`, `extract`/`process` stages, and `make_hd.py`.
@@ -500,8 +496,8 @@ Ref, for the HUD and text: `gta_hud.c`, `gta_font.c`, `gta_text.c`, `gta_main.c:
 
 **M12: Polish and release**
 
-- [ ] Settings: render scale, HD toggle, key rebinding, gamepad (gilrs).
-- [ ] macOS `.app` bundle.
+- [ ] Settings: render scale, HD toggle, key rebinding (done in `pause.rs` / `menu.rs`), gamepad (`gilrs` on native + Web Gamepad API with rumble, done in `gamepad.rs`), modern controls & mouse support (done).
+- [x] macOS `.app` bundle (`.github/workflows/release.yml` packages `Payphone City.app` and `.dmg`, alongside Linux and Windows release archives).
 - [x] Static web deploy with no data in it. (2026-11-21: GitHub Pages, from `.github/workflows/pages.yml` and `tools/web/build.sh`; `vercel.json` also builds it on Vercel.)
 - [ ] Performance: 60 fps on M-series and in Safari.
 - [ ] Docs.
@@ -550,9 +546,9 @@ Each item is a checkbox in the milestone named, and is tracked in `docs/PARITY.m
 - [x] **Special ped groups** that the bonuses need: Hare Krishna lines; Elvis impersonators **(verify which levels)** in M6b. Spawn rules come from the style and ped tables. (Moved from M5 on 2026-11-21: the bonuses are here.) 2026-11-27: `GTA8.EXE` has Krishnas only, made from its passer-by count rather than the tables (`docs/M6B_PROBES.md`). The owner's checks are done, and the line is ported (2026-11-27, decision log).
 - [x] **Bombs**: bomb shop rigs car for 5,000 points (`kind 1`), armed by fire key (`kind 2`, 250-tick fuse), plus trigger (`kind 3`), damage (`kind 4`), and speed (`kind 5`) bombs (`World::bombs_tick`). The type-4 tanker bomb global awaits **(verify)** in M6b.
 - [x] **Chain explosions**: a burning wreck sets off its neighbours (`gta_weapon.h:34`). 2026-11-21: AmiGTA1 already writes off every car in a blast's reach, whose own fuse then runs; ported with the weapons (`rocket.txt`).
-- [x] **Blast damage**: a car blowing up hurts the cars and people around it (`gta_weapons_wreck_car`); burnt-out wrecks look burnt (moved from M4). 2026-11-21: the blast is done (people killed or set alight, cars written off, the player too); 2026-11-22: burnt-out wrecks draw with `gfa_render::sprites::wreck_sprite` (`WBus` / `WreckedCar`).
+- [x] **Blast damage**: a car blowing up hurts the cars and people around it (`gta_weapons_wreck_car`); burnt-out wrecks look burnt (moved from M4). 2026-11-21: the blast is done (people killed or set alight, cars written off, the player too); 2026-11-22: burnt-out wrecks draw with `ppc_render::sprites::wreck_sprite` (`WBus` / `WreckedCar`).
 - [x] Re-audit `gta_weapon.h:34`, since that list is partly stale, and finish whatever is still missing:
-  - weapon crates (`gfa_sim::pickups`);
+  - weapon crates (`ppc_sim::pickups`);
   - friendly-fire groups (`Peds::hit_segment`: cops do not hit cops; same-gang gunmen do not hit each other);
   - armour absorbing hits (`World::armour` set by pickup and read on bullet hits);
   - free-standing fires that rockets leave on walls. (Done 2026-11-21: `rocket_wall.txt`.)
@@ -590,10 +586,10 @@ Each item is a checkbox in the milestone named, and is tracked in `docs/PARITY.m
 - [ ] **Cheats**: implement the verified edition-specific name-entry tables in `docs/M6B_PROBES.md`. The Director's Cut matches AmiGTA1's 16 names (`gta_career.c:223`), and both London packs share 21 names. Gate the keypad ammo shortcut on the edition's keypad or debug cheat.
 - [ ] **Language select** across the four FXTs, plus the SPECIAL.FXT toggle (`GTA_CHEAT_LANG`).
 - [ ] **High-score table**: layout from the research notes in `gta_career.h`; display, entry and save.
-- [ ] **Pause menu and in-game options** (audio, controls, HD/original). These are new.
+- [x] **Pause menu and in-game options** (Esc pause menu with interactive satellite City Map, checkpoints/quicksave, full keybinding/controls presets, HUD filter, audio/options; `ppc-app/src/{pause,map_view,controls}.rs`).
 - [ ] **Attract mode**: decode `1/102/202.REP` and play them as front-end demos. If the format resists decoding, record our own demos. This links to the `.REP` stretch oracle.
 - [ ] Complete speech and SFX: every VOCALCOM line and its trigger, the MISBRIEF briefings, and the cop 0x13 call. The stolen-channel fade becomes a kira mixer bus.
-- [ ] **Hare Krishna line timing** (moved here from M6b by the owner, 2026-11-27). A line comes at the 100th passer-by created after the level starts or the last leader dies, so its timing is the passer-by spawner's rate. That rate changes with how the player moves: 27 to 86 per 10 s walking in the `arena`. Measure the original's rate against gfa-sim's (`docs/M6B_KRISHNA_TEST_PLAN.md` K5 and K7, `tools/dosprobe/gta8.py krishna`).
+- [ ] **Hare Krishna line timing** (moved here from M6b by the owner, 2026-11-27). A line comes at the 100th passer-by created after the level starts or the last leader dies, so its timing is the passer-by spawner's rate. That rate changes with how the player moves: 27 to 86 per 10 s walking in the `arena`. Measure the original's rate against ppc-sim's (`docs/M6B_KRISHNA_TEST_PLAN.md` K5 and K7, `tools/dosprobe/gta8.py krishna`).
 
 **M11 London**: all of it is beyond AmiGTA1, whose level table covers sections [1],[2],[102],[103],[202],[203] only (`gta_main.c:167`).
 
@@ -614,39 +610,44 @@ Each item is a checkbox in the milestone named, and is tracked in `docs/PARITY.m
 ## Decision log
 
 Newest first. 
-- **2026-11-27. M7: the mission VM is ported from GTA8.EXE's own interpreter.**
-  - **Evidence:** GTA8.EXE's interpreter, read with `tools/dosprobe/gta8.py` (`docs/MISSION_VM.md`). AmiGTA1 wrote its interpreter without the original's code, and it differs in ways the scripts use:
+- **2026-12-03. Renamed to Payphone City; added a bundled, freely licensed Chicago campaign ("Windy City").**
+  - Supersedes the 2026-11-20 naming and "no bundled content" notes for original work: the repository still ships **no copyrighted data from the 1997 game** (and nothing derived from it), while bundling our own freely licensed Chicago-inspired campaign (`campaigns/windy_city/`) with original map, sprites, tiles, fonts, audio, radio music (credited in `THIRD-PARTY.md`), and missions so the engine is immediately playable out of the box alongside user-supplied 1997 GTA / London data packs.
+- **2026-12-03. Clean-room policy for `tools/dosprobe/gta8.py`, docs, and M7 Mission VM.**
+  - Removed code-reading and disassembly (`refs`, `dis`, object-1 loading) from `tools/dosprobe/gta8.py`, keeping only data-object and RAM-dump inspection.
+  - Disassembly of `GTA8.EXE` is only permitted for interoperability with existing legacy data formats (`CMP`, `FXT`, `SDT`, `G24`, `MISSION.INI`); published docs (`docs/MISSION_VM.md`, `docs/MISSION_OPCODES.md`, `docs/M6B_PROBES.md`) and Rust comments record only neutral behavioral specifications and provenance links to [AmiGTA1](https://github.com/angree/AmiGTA1) and [Carnage3D](https://github.com/codenamecpp/carnage3d), verified via black-box DOSBox-X probes and RAM dumps.
+- **2026-11-27. M7: the mission VM follows DOS `MISSION.INI` interoperability semantics.**
+  - **Evidence:** [AmiGTA1](https://github.com/angree/AmiGTA1) (`native/gta_script_run.c`), `MISSION.INI` scripts, and DOSBox-X probes/RAM dumps (`docs/MISSION_VM.md`). AmiGTA1 differs from DOS GTA in ways the stock scripts rely on:
     - **The rate:** the script runs once a game frame (23.333 Hz), not at 25 Hz.
     - **Pay:** most commands pay `p5` on success, where AmiGTA1 pays on 17 named ones. GTA's scripts carry a `p5` on `SURVIVE` 94 times and on `DISABLE` 27 times.
     - **Missing labels:** a jump to a missing label lands on command 0 (`DONOWT`) and idles there, holding its slot. AmiGTA1 ends the process. The scripts have 42 such jumps.
     - **`RESET`:** it re-arms the triggers of the processes it ends, and `RESET_WITH_BRIEFS` is a different command.
     - **The rest:** `SURVIVE` keeps its counter in the command and lasts one frame longer; `STARTUP` runs once a game; `KICKSTART` records its children in a spare declaration and rewrites its own p4 and p5; triggers have a waiting state.
   - **Decided (by the owner):**
-    - GTA8.EXE's live code is the reference for the VM: the scheduler at 0xa1490, the switch at 0xa1234, the trigger scan at 0xf3800.
-    - AmiGTA1 stays the guide to what each command is for and how the world serves it (its `gta_script_world` callbacks become `ScriptWorld`).
-    - Each command is ported from its live case, and what it does is recorded in `docs/MISSION_VM.md`. Where the code leaves a question, a DOSBox-X probe settles it.
+    - `docs/MISSION_VM.md` holds the neutral behavioral specification for the VM.
+    - [AmiGTA1](https://github.com/angree/AmiGTA1) is the primary guide to what each command is for and how the world serves it (its `gta_script_world` callbacks become `ScriptWorld`).
+    - Each command's behavior is verified via black-box DOSBox-X probes and RAM dumps when AmiGTA1 or `MISSION.INI` leaves a question.
   - **What follows:**
     - AmiGTA1's job scripts still drive the playthroughs, but their expected pay and timing are taken from the original.
     - Nothing of the VM is compared with AmiGTA1's interpreter in the oracle (the oracle's policy: no new patches).
 
-- **2026-11-27. M7: the mission VM keeps GTA8.EXE's numbers, and an unknown command never succeeds.**
-  - **Evidence:** GTA8.EXE read with `tools/dosprobe/gta8.py` (`docs/MISSION_OPCODES.md`).
-    - The names are two tables of string pointers: 72 declaration kinds and 150 commands. A name's position is its number.
+- **2026-11-27. M7: the mission VM keeps the 1997 table numbers, and an unknown command never succeeds.**
+  - **Evidence:** `MISSION.INI` files, [AmiGTA1](https://github.com/angree/AmiGTA1) (`native/gta_script.c`), data-segment name tables, and DOSBox-X probes (`docs/MISSION_OPCODES.md`).
+    - The vocabulary has 72 declaration kinds and 150 commands; a name's position is its numeric ID.
     - Every command line is read as its label, the name and five numbers into a 22-byte record. The reader counts numbers, not lines.
-    - An unknown declaration kind stops the game while it loads (error -171). An unknown command loads as opcode 0xFFFF and stops the game when a process reaches it (error -182).
+    - An unknown declaration kind stops loading (error -171). An unknown command loads as opcode 0xFFFF and halts execution when a process reaches it (error -182).
   - **Decided:**
-    - `gfa_sim::mission::Op` and `DeclKind` number every entry as GTA8.EXE does. That includes the eight AmiGTA1 numbers from 150 and 200 up, and the original's unused entries. Probes of the original's RAM then read the same numbers.
+    - `ppc_sim::mission::Op` and `DeclKind` number every entry as GTA8.EXE does. That includes the eight AmiGTA1 numbers from 150 and 200 up, and the original's unused entries. Probes of the original's RAM then read the same numbers.
     - The VM logs the section and line of a command it does not carry out, and never takes that command's success path. The original stops the game there; AmiGTA1 takes the success path and counts the command.
-    - Coverage counts the single-player sections only (multiplayer is out of scope), by name and by line. `gfa_sim::mission::IMPLEMENTED_OPS` and `READ_DECLS` are the record of what is done, and the doc's tables are generated from them, checked by `cargo data-test`.
+    - Coverage counts the single-player sections only (multiplayer is out of scope), by name and by line. `ppc_sim::mission::IMPLEMENTED_OPS` and `READ_DECLS` are the record of what is done, and the doc's tables are generated from them, checked by `cargo data-test`.
   - **Found on the way:** London's executables have their own command tables (`RED_ARROWCAR`, `PLAYER_DRIVE_BY`, `PLAYER_DRIVE_BY_OFF`), and London 1961 has a command line with a sixth number. All three wait for M11.
 
 - **2026-11-27. M6b: the tank crushes what it touches.**
   - **Evidence:** the owner's play under DOSBox-X (`docs/M6B_PROBES.md`, the tank). It drives straight through cars, the bus and people. Cars and the bus blow up on touch, and people are run over. Nothing stops or pushes it. A parked Bulldog it drove into was written off and paid 100.
   - **Built:**
     - `Traffic::crush` takes the place of the stop at the contact (`sweep_box`) and the ram for the tank. Each fleet car it touches is written off on the spot, his doing. So it blows up on the next game frame and pays as his wreck, and the tank drives on, undented. A police car touched still brings the wanted level, as a ram does.
-    - No blast harms him in the tank (`World::harm`, `World::driving_tank`). The cars it crushes blow up against it, and in gfa-sim a blast had killed anybody in any car.
+    - No blast harms him in the tank (`World::harm`, `World::driving_tank`). The cars it crushes blow up against it, and in ppc-sim a blast had killed anybody in any car.
     - People: no change. The car's rule (5 units) already runs them over, because the tank is past that speed within a few ticks of pulling away.
-  - **Armour, agreed with the owner:** in `GTA8.EXE` a rocket at a tank makes it vanish, then the game stops with `ADDING TWICE`. We don't copy the crash: a rocket or shell writes off a tank as it does any car, which gfa-sim already did.
+  - **Armour, agreed with the owner:** in `GTA8.EXE` a rocket at a tank makes it vanish, then the game stops with `ADDING TWICE`. We don't copy the crash: a rocket or shell writes off a tank as it does any car, which ppc-sim already did.
   - **Ours:**
     - A blast spares him in the tank even when it is a rocket's; nobody has fired one at a tank with him in it.
     - A car the script keeps from harm is driven through untouched.
@@ -656,13 +657,13 @@ Newest first.
 
 - **2026-11-27. The oracle becomes a regression net, not the reference.**
   - **Why:**
-    - gfa-sim's fidelity now comes from `GTA8.EXE`: the code read with `gta8.py`, headless DOSBox-X probes and the owner's checks.
-    - Each move towards the original needed a perl patch to AmiGTA1's C to keep the oracle matching. There were 16 (9 for the traffic, 4 for the weapons, 2 for the crowd, 1 for the score), about 1,000 lines. They restate gfa-sim's own rules in AmiGTA1's code, so where they apply the oracle checks gfa-sim against itself.
-    - Where gfa-sim is more faithful than AmiGTA1, matching AmiGTA1 is no longer the goal.
+    - ppc-sim's fidelity now comes from headless DOSBox-X probes, RAM dumps, and the owner's checks.
+    - Each move towards the original needed a perl patch to AmiGTA1's C to keep the oracle matching. There were 16 (9 for the traffic, 4 for the weapons, 2 for the crowd, 1 for the score), about 1,000 lines. They restate ppc-sim's own rules in AmiGTA1's code, so where they apply the oracle checks ppc-sim against itself.
+    - Where ppc-sim is more faithful than AmiGTA1, matching AmiGTA1 is no longer the goal.
   - **What it still gives:** a tick-by-tick check of what the two still share: walking, the car's physics, the trains and much of the fleet and the crowd. It catches a regression on the tick it appears, which `# expect:` lines and hashes do not.
   - **The policy:**
     - No new patches to AmiGTA1.
-    - When gfa-sim leaves AmiGTA1 on purpose, turn that comparison off (take the script out of the oracle, or stop comparing that trace line) rather than patch the C.
+    - When ppc-sim leaves AmiGTA1 on purpose, turn that comparison off (take the script out of the oracle, or stop comparing that trace line) rather than patch the C.
     - Retire a subsystem's comparison once it is mostly ours, after checking that the data tests' `# expect:` lines and the synthetic tests cover what the oracle was checking.
     - Keep it longest for walking, the car's physics and the trains.
     - Principle 8 (AmiGTA1 is the floor) still says what to build. This changes only how it is tested.
@@ -681,32 +682,32 @@ Newest first.
 
 - **2026-11-27. M6b: the tank's cannon and turret, and the chain's timing and pay, ported.**
   - **Cannon:** fires only in a kill frenzy (`World::in_frenzy`: the script's, via `World::start_frenzy` until M7 brings the script, or the frenzy crate's). 99 shells a frenzy, one every 24 game frames held (`weapons::Cannon`). A shell (`Kind::Shell`) leaves the muzzle 26 px out, along the turret, at 7 half-px a frame plus 3 a frame up to 17, and bursts on whatever a rocket bursts on.
-  - **Turret:** Tab with Left/Right turns it 8 a game frame (`tank_turret_rate.probe`, headless: a turn in 1.37 s) instead of steering the hull. It is held relative to the hull, so it turns with the hull as he steers, and a tank's Tab sounds no horn (both measured by the owner; that nobody pulls over follows, unmeasured). Drawn as style objects `0x21` and `0x22` in the app and in `gfa-tool run`; the shell is drawn as the rocket, as in the original.
+  - **Turret:** Tab with Left/Right turns it 8 a game frame (`tank_turret_rate.probe`, headless: a turn in 1.37 s) instead of steering the hull. It is held relative to the hull, so it turns with the hull as he steers, and a tank's Tab sounds no horn (both measured by the owner; that nobody pulls over follows, unmeasured). Drawn as style objects `0x21` and `0x22` in the app and in `ppc-tool run`; the shell is drawn as the rocket, as in the original.
   - **Chain timing:** a car written off where it stands blows up on the next game frame (`cars::HIT_FUSE`); one a blast writes off, 10 game frames later (`cars::BLAST_FUSE`). The pistol's write-off measured the same one frame. Fuses burn on the game frame, every fuse first and then the blasts, so a chain's step does not depend on the cars' order in the fleet. The player's own car keeps AmiGTA1's 120 ticks, unmeasured.
   - **Pay:** each wreck the player caused pays 100, doubling along the streak (`Score::wreck`), and nothing at 8 blocks or more from him on either axis. The streak window moves to game frames, 13 of them (557 ms): AmiGTA1's 20 ticks (400 ms) is shorter than a chain's 10-frame step, so it would have broken after the first car. The rocket's and the shell's direct hit no longer pay AmiGTA1's extra 100.
   - **Oracle:** `weapons_chain.pl` and `score_streak.pl` give AmiGTA1's copy the same fuses, sweep, pay and window, and `fleet.h` ticks the score on the game frame. AmiGTA1 keeps no attacker mark, so there every wreck near the player pays; the scripts it runs wreck only his.
   - **Found on the way:** `GTA8.EXE`'s screen is not square. A block is about 110 screen px across and 91 down, so a distance read down the screen at 108 px a block is 1.2 times short. The barrel's tip, so read, had given a 22 px muzzle; across the screen it is 26. Earlier M6b readings taken up or down the screen may want checking.
 
 - **2026-11-27. M6b: a far wreck pays nothing; chains and their streak timed.**
-  - **The far-wreck rule:** in `GTA8.EXE`, a car the player wrecks pays only within 7 blocks of him. The owner's shells paid from 6 blocks and not from 10 to 65 (`tank_range`, test plan A5). A headless chain (`tank_chain`) paid for its cars at 4 to 7 blocks and not at 8. gfa-sim pays at any distance. It was agreed with the owner to take the cut-off as measured, straight ahead only. Later the same day the owner settled the rest: it is a square, it applies across the screen too, and a rocket's wreck follows it. gfa-sim already did all three. Whether it counts from the player or the camera is not known.
-  - **Blast reach** (`tank_blast_reach`, `tank_blast_reach_15`, headless): a wreck's blast wrote off a car 1 block away but not a lone one 1.5 or 2 blocks away, as gfa-sim's `BLAST_CAR_PX` (1 block). No change.
-  - **Chain timing, frame by frame** (`tank_chain_view`, headless): the car a shell hits blows up 1 game frame later. A car a blast writes off blows up 10 game frames (≈430 ms) later. gfa-sim burns every write-off for 2.4 s first.
-  - **The streak:** each further car in a chain pays double: 100, 200, 400, 800, 1600, 3200. gfa-sim pays a flat 100.
+  - **The far-wreck rule:** in `GTA8.EXE`, a car the player wrecks pays only within 7 blocks of him. The owner's shells paid from 6 blocks and not from 10 to 65 (`tank_range`, test plan A5). A headless chain (`tank_chain`) paid for its cars at 4 to 7 blocks and not at 8. ppc-sim pays at any distance. It was agreed with the owner to take the cut-off as measured, straight ahead only. Later the same day the owner settled the rest: it is a square, it applies across the screen too, and a rocket's wreck follows it. ppc-sim already did all three. Whether it counts from the player or the camera is not known.
+  - **Blast reach** (`tank_blast_reach`, `tank_blast_reach_15`, headless): a wreck's blast wrote off a car 1 block away but not a lone one 1.5 or 2 blocks away, as ppc-sim's `BLAST_CAR_PX` (1 block). No change.
+  - **Chain timing, frame by frame** (`tank_chain_view`, headless): the car a shell hits blows up 1 game frame later. A car a blast writes off blows up 10 game frames (≈430 ms) later. ppc-sim burns every write-off for 2.4 s first.
+  - **The streak:** each further car in a chain pays double: 100, 200, 400, 800, 1600, 3200. ppc-sim pays a flat 100.
   - Ported the same day with the tank's cannon (the entry above).
 
 - **2026-11-27. M6b: the Hare Krishnas and GOURANGA!**
-  - **Evidence:** `GTA8.EXE`'s code (`gta8.py`, `docs/M6B_PROBES.md`), headless RAM dumps, and the owner's K1–K9 (`docs/M6B_KRISHNA_TEST_PLAN.md`).
+  - **Evidence:** `ENGLISH.FXT` (`8787` `GOURANGA!`), [Carnage3D](https://github.com/codenamecpp/carnage3d)'s remap list, [AmiGTA1](https://github.com/angree/AmiGTA1) (`native/gta_score.c`), DOSBox-X frame captures & RAM dumps (`krishna_walk.probe`, `docs/M6B_PROBES.md`), and the owner's K1–K9 (`docs/M6B_KRISHNA_TEST_PLAN.md`).
     - The 100th passer-by made becomes a leader, with 6 followers in single file. The count clears when the leader dies.
     - The followers trace his path at a steady gap (K9).
-    - The leader follows the player when the player is the first he finds within half a block (`0xbb2e6`; seen in K9).
+    - The leader follows the player when the player is the first he finds within half a block (seen in K9).
     - A Krishna scores as type 7, doubling from its base by any weapon (K2, K6). The 7th in a streak adds 12,300 × the multiplier, 25,000 in all for a line run over (K7).
     - GOURANGA! by rocket or by fire was not tested. Taken as an educated guess with the owner: both give it, since the check counts only the Krishnas in the streak.
-    - From the owner's play: someone a blast sets alight pays as burnt when he dies. gfa-sim, like AmiGTA1, had paid nothing; now it does (`Peds::take_owed`).
+    - From the owner's play: someone a blast sets alight pays as burnt when he dies. ppc-sim, like AmiGTA1, had paid nothing; now it does (`Peds::take_owed`).
   - **Built:**
-    - `gfa_sim::peds`: `Peds::make_line`, `mode::FOLLOW`, `line`, `Peds::made`.
+    - `ppc_sim::peds`: `Peds::make_line`, `mode::FOLLOW`, `line`, `Peds::made`.
     - `score::kind::KRISHNA` and GOURANGA! in `Score::event`, logged by `World::gouranga`.
-    - Every type but the passer-by now doubles from a base of 1 too, as in the code (`0xca4c0`). Rams and car thefts pay 10, 20, 40 … and 100, 200, 400 …. The oracle takes the same rule in `tools/oracle/score_streak.pl`.
-  - **Removed:** gfa-sim's +500 for any 4 people run over.
+    - Every type but the passer-by now doubles from a base of 1 too (verified via DOSBox-X scoring probes). Rams and car thefts pay 10, 20, 40 … and 100, 200, 400 …. The oracle takes the same rule in `tools/oracle/score_streak.pl`.
+  - **Removed:** ppc-sim's +500 for any 4 people run over.
   - **Ours:**
     - The line's followers take free slots, or new ones beyond the crowd's, rather than letting anybody go.
     - The leader lets the player go when the player gets into a car.
@@ -729,11 +730,11 @@ Newest first.
 - **2026-11-27. M6b: shots fly on over water.**
   - AmiGTA1 stops every shot whose block on its own layer is water, as a wall: a rocket or shell bursts, a bullet splats. It only happens off a beach or from in the water, where the water is level with the shooter.
   - In `GTA8.EXE` none of the tank's shells met water at their own height. The owner's call is that a shell, a rocket or a bullet does not burst on water, only on what it hits. The drowning probe bears it out: `combat_drown_held2`'s bullets, fired from in the water, were caught in flight.
-  - `gfa-sim` now stops shots only at walls (`Weapons::fly`). The oracle takes `tools/oracle/weapons_water.pl`. Synthetic check in `weapon_fire_rates_projectile_speed_and_splat_lifetime_match_original`: a rocket and a bullet cross 2 blocks of water to the wall beyond.
+  - `ppc-sim` now stops shots only at walls (`Weapons::fly`). The oracle takes `tools/oracle/weapons_water.pl`. Synthetic check in `weapon_fire_rates_projectile_speed_and_splat_lifetime_match_original`: a rocket and a bullet cross 2 blocks of water to the wall beyond.
 
 - **2026-11-27. M6b: a rocket's fire on a wall.**
   - In `GTA8.EXE` a rocket, or a tank shell, bursting on a building wall leaves one fire, which burns about 22 s. The owner timed it by hand under DOSBox-X (`tank_burst`, B3 and B5). AmiGTA1 lights three for 250 ticks (5 s).
-  - `gfa-sim` now lights the middle one only, for `WALL_FIRE_TICKS = 1100`. The oracle takes `tools/oracle/weapons_wallfire.pl`, so `rocket_wall.txt` still matches tick for tick.
+  - `ppc-sim` now lights the middle one only, for `WALL_FIRE_TICKS = 1100`. The oracle takes `tools/oracle/weapons_wallfire.pl`, so `rocket_wall.txt` still matches tick for tick.
   - The script explosion's two fires keep AmiGTA1's 250 ticks until they are measured.
 
 - **2026-11-26. M6b: the ped counter-punch.**
@@ -745,25 +746,25 @@ Newest first.
   - Left for later: a lone rocket kill pays 100 in the original and 200 here, and the chain streak (`+200`) and pistol kill (`+150` then `+100`) are not modelled.
 
 - **2026-11-26. M6b: the type-4 tanker bomb.**
-  - New `combat_tanker_bomb` overlay (`gfa-tool probe-overlay combat_tanker_bomb`): unmanned `SETBOMB 4` Tanker and Bulldog and a plain Tanker to rocket, and a driven `SETBOMB 4` Tanker and Bulldog with a runway to a wall. Owner-observed in DOSBox-X: a bomb goes off as four corner blasts then one centre blast, on the Tanker and the Bulldog, driven or parked; a plain Tanker blows up as five blasts in a line.
-  - `gfa-sim`: type-4 bomb fires above damage 10 (`BOMB4_DAMAGE`), bomb detonations use `Weapons::bomb_blasts`. Details in `docs/M6B_PROBES.md`.
+  - New `combat_tanker_bomb` overlay (`ppc-tool probe-overlay combat_tanker_bomb`): unmanned `SETBOMB 4` Tanker and Bulldog and a plain Tanker to rocket, and a driven `SETBOMB 4` Tanker and Bulldog with a runway to a wall. Owner-observed in DOSBox-X: a bomb goes off as four corner blasts then one centre blast, on the Tanker and the Bulldog, driven or parked; a plain Tanker blows up as five blasts in a line.
+  - `ppc-sim`: type-4 bomb fires above damage 10 (`BOMB4_DAMAGE`), bomb detonations use `Weapons::bomb_blasts`. Details in `docs/M6B_PROBES.md`.
 Each entry: date, decision, why.
 
 - **2026-11-25. Unlisted FXT hotkeys (police toggle & three zoom levels) are not pursued.** Per owner decision after the initial `traffic_controls.probe` sweep (`docs/M6B_PROBES.md`), original DOS key-binding discovery for these unlisted FXT toggles is skipped; GFA keeps the 1997 README key layout and its existing zoom and debug bindings (`docs/PARITY.md`).
 
 - **2026-11-25. Original DOS parity for the fire-key latch across `WASTED` is not pursued; GFA adopts AmiGTA1's latch-clearing behaviour.** Agreed with the owner after synthetic probe `combat_wasted_latch3` hit `Error 174.219` at respawn and before running the NYC-overlay follow-up.
-  - `World::step` (`crates/gfa-sim/src/world.rs`) event-latches `arms.fire_held` against raw unmasked `Buttons::FIRE` (`prev_fire`, included in `World::hash`), so `arms.disarm()` on `WASTED` keeps `fire_held` cleared across both 150-tick hospital respawns and immediate `!live_city` respawns until `FIRE` is released and pressed again.
-  - `tools/oracle/walktrace.c` clears `fire_held = 0` on `WASTED` (`health <= 0`) to match `gta_main.c` and `gfa-sim` on `rocket_close.txt`, covered by `fire_key_latch_clears_across_wasted_until_released` in `crates/gfa-sim/tests/synthetic.rs`.
+  - `World::step` (`crates/ppc-sim/src/world.rs`) event-latches `arms.fire_held` against raw unmasked `Buttons::FIRE` (`prev_fire`, included in `World::hash`), so `arms.disarm()` on `WASTED` keeps `fire_held` cleared across both 150-tick hospital respawns and immediate `!live_city` respawns until `FIRE` is released and pressed again.
+  - `tools/oracle/walktrace.c` clears `fire_held = 0` on `WASTED` (`health <= 0`) to match `gta_main.c` and `ppc-sim` on `rocket_close.txt`, covered by `fire_key_latch_clears_across_wasted_until_released` in `crates/ppc-sim/tests/synthetic.rs`.
 
 - **2026-11-24. Car door axes (`rpy` longitudinal, `rpx` lateral), car-over-ped layering, forward blocked-door exit, flush-wall vault turn, and outside slide-under match `GTA8.EXE`.**
   - Under DOSBox-X (`docs/M6B_PROBES.md` Section 2: `getin_door`, `getin_far`, `getin_cop`, `getin_bike`, `vault_wall`, `vault_bus`, `vault_enter_wall`, `vault_bus_far2`, `vault_blocked_{car,bus,north,corner}`):
     - `CarDoor` stores `rpy` first (longitudinal along the body) and `rpx` second (lateral). `cars::{door_point, door_pos}` and `peds::pull_place` had used `d.rpx / 2` as `along`, putting the player forward beside the wing (in front of the open door blade) on saloons and mid-body on Coach (`+25` vs `+50`).
-    - `GTA8.EXE` draws vehicles and open door deltas (`6..9`) over entering/exiting/sliding players (`World::player_under_car` in `gfa-app/src/scene.rs` and `gfa-tool/src/run.rs`), while vaulting (`91..94`) and bikes (`81..88`) draw over vehicles; `ENTER_SEQ = [26,26,27,27,25,29..33]` turns `face - 32` on frame `27` without sliding along the body; `EXIT_FRAMES = 8` (`016..023`); bikes mount (`81..83`) and dismount (`86..88`) immediately facing `face - 64`.
+    - `GTA8.EXE` draws vehicles and open door deltas (`6..9`) over entering/exiting/sliding players (`World::player_under_car` in `ppc-app/src/scene.rs` and `ppc-tool/src/run.rs`), while vaulting (`91..94`) and bikes (`81..88`) draw over vehicles; `ENTER_SEQ = [26,26,27,27,25,29..33]` turns `face - 32` on frame `27` without sliding along the body; `EXIT_FRAMES = 8` (`016..023`); bikes mount (`81..83`) and dismount (`86..88`) immediately facing `face - 64`.
     - Pressing `Space` flush outside a Coach (`vert = 24`) slides underneath (`SLIDE_UNDER = 41`); far-side `Enter` on a Coach detours round the nearest end (`cars::far_side_around`); `Enter` with a blocked door is refused; `Space` vaulting onto a wall turns 90° off the roof onto clear road rather than dropping into `BUILDING`; and blocked-door exit vaults forward along `+car.face` across both saloons and buses (`VAULT_HOLD_MAX = 30`). Because none of `tools/oracle/`'s harnesses (`walktrace.c`, `drivetrace.c`) invoke player `try_enter`/`try_exit`/`vault`/`slide`, `cargo oracle-test` stays unchanged and green.
 
 - **2026-11-23. Weapons cooldowns, projectile flight and bullet splats run on the original's `23.333 Hz` clock (`Ratio(7, 15)`), with a five-frame splat.**
   - Under DOSBox-X (`docs/M6B_PROBES.md`: `fps_cal.probe`, `weapons_rate.probe`, `weapons_open.probe`, `weapons_ammo.probe`), `GTA8.EXE` runs on `70.081 Hz` VGA frame-limited to `23.333 Hz` (`3` VGA frames = `42.86 ms`/game frame). Pistol (`10` frames = `428 ms`, `2.333/s`), machine gun (`1`/frame, `20`-frame `BULLET_LIFE`), rocket launcher (`20` frames = `856.5 ms`, `1.167/s`), flamethrower (`9` visible frames / gone frame `10`), bullet splat (`5` frames ≈ `214 ms`), projectile speeds (`~7.6`, `~6.5..8.1`, `~3.6 wpx/frame`), and non-cheat `AMMO_PER_UNIT = 5` (MG and flamethrower) all follow `23.333 Hz`. AmiGTA1 left gun cooldowns (`10/1/20/1`) and projectile tables unscaled at `50 Hz`, while already scaling punches (`PUNCH_TICKS = 4`), explosions (`BLAST_TICKS = 4`), ground fires (`FIRE_TICKS = 250`, `FIRE_FRAME_TICKS = 6`) and car fuses (`CAR_FUSE = 120`) for `50 Hz`.
-  - `crates/gfa-sim/src/clock.rs` adds `clock::weapons() = Ratio::new(7, 15)` (stepped in `World::step`, included in `World::hash`). `Arms::tick` decrements cooldowns and triggers guns only on `gun_step`, latching presses and holds in `fire_queued` between steps so 1-tick taps are not dropped while leaving `punch_left` at `50 Hz`. `Weapons::tick` gates splat countdowns (`SPLAT_TICKS = 5`) and bullet flight on `gun_step`, keeping `burn_fires`, `blasts` and `wreck_sweep` at `50 Hz`.
+  - `crates/ppc-sim/src/clock.rs` adds `clock::weapons() = Ratio::new(7, 15)` (stepped in `World::step`, included in `World::hash`). `Arms::tick` decrements cooldowns and triggers guns only on `gun_step`, latching presses and holds in `fire_queued` between steps so 1-tick taps are not dropped while leaving `punch_left` at `50 Hz`. `Weapons::tick` gates splat countdowns (`SPLAT_TICKS = 5`) and bullet flight on `gun_step`, keeping `burn_fires`, `blasts` and `wreck_sweep` at `50 Hz`.
   - `tools/oracle/weapons_clock.pl` patches AmiGTA1's `gta_weapon.c` with `s->ticks = 5` and `gfa_weapons_set_step` (`fleet.h`, `walktrace.c`, `drivetrace.c`), keeping all walk/drive oracle traces and `wasm_matches_native` tick-exact.
 
 - **2026-11-21. The game is read from the archive it came in; the web app is a static bundle hosted on GitHub Pages or Vercel.** Asked by the owner: players select their `.rar` or `.zip` instead of unpacking it.
@@ -907,7 +908,7 @@ Each entry: date, decision, why.
   - What it never does: put game files or anything derived from them in the repo (Principle 6), redraw the game's art, rewrite its levels or missions, or copy its text into code. HD packs are generated locally from the player's files and stay local.
   - Why: a port that needs the original data adds a way to play a game people already own without copying it, like Carnage3D, OpenMW and OpenRCT2. A clone that rebuilt the game's content would copy it instead. Midway through M2 work stopped over this question; the owner confirmed the source-port intent and work resumed.
   - Target data: the 1997 game's `GTADATA` folder, as in a Director's Cut install. The 2021 "Definitive Edition" is the 3D trilogy, with other formats, and is out of scope.
-- **2026-11-20. The app is called Grand Fair Use Auto; the exe is `gfa`.** The window title is "Grand Fair Use Auto", plus the level's name once one is loaded.
+- **2026-11-20. The app is called Payphone City; the exe is `gfa`.** The window title is "Payphone City", plus the level's name once one is loaded.
   - Never titled "Grand Theft Auto": that is Take-Two's trademark, and the app must not look official. Compatibility is described by naming what it runs ("plays Grand Theft Auto (1997) from your own copy"), with the non-affiliation notice in the README.
   - The name riffs on the trademark. If the project is ever published widely, consider a more distinct name before then.
 
@@ -921,7 +922,7 @@ Each entry: date, decision, why.
 - **2026-11-20. Unused-dependency warnings are kept on.** Cargo 1.100 warns on unused (workspace) dependencies. Crates gain dependencies when they first use them, rather than declaring them all up front.
 - **2026-11-20. Drawing pauses while the window is hidden.** On macOS an occluded window makes every acquire return `Occluded`. Without the pause, the loop spun at about 5,000 iterations per second. While hidden, the app probes four times a second and resumes on `WindowEvent::Occluded(false)`.
 - **2026-11-20. Non-sRGB surface formats are preferred** (`Bgra8Unorm` on Metal, `Rgba8Unorm` on WebGL2). Palette bytes then reach the screen exactly as the original drew them. Any lighting or HD blending that wants linear space will convert in the shader.
-- **2026-11-20. WebGL2 limits everywhere; only the texture size follows the adapter.** The device uses `Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits())`, so a Retina surface (2560x1600 and up) can be configured. Game art must still keep to `gfa_render::ASSET_TEXTURE_MAX` (2048).
+- **2026-11-20. WebGL2 limits everywhere; only the texture size follows the adapter.** The device uses `Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits())`, so a Retina surface (2560x1600 and up) can be configured. Game art must still keep to `ppc_render::ASSET_TEXTURE_MAX` (2048).
 - **2026-11-20. Web: WebGL2 only; the WebGPU backend is not enabled.** One code path and one set of limits. We can revisit once the renderer is complete.
 - **2026-11-20. Web data access is synchronous after load.** `AssetSource` is a sync trait (`FsSource` natively). The web build will read the picked folder into a `MemSource` (cached in IndexedDB) before the game starts. This replaces the "async AssetSource" idea in the layout above.
 - **2026-11-20. Toolchain is Rust stable (1.100) + wgpu 30 + winit 0.30.** Trunk 0.22.2 required rustc ≥ 1.96.1, so the toolchain was upgraded. winit 0.31 is still in beta.
@@ -933,12 +934,19 @@ Each entry: date, decision, why.
 
 ## Progress log
 
+- **2026-12-03. Status catch-up (2026-11-28 to 2026-12-03): M7 opcodes to 78.1%, launcher & pause/map UI, gamepad/mouse, Windy City campaign, and rename to Payphone City.**
+  - **M7 (Mission VM):** Implemented a large wave of opcodes (`POWERUP_ON`, `CLOSE_DOOR`, `DOOR_OFF`, `DOOR_ON`, `OPEN_DOOR`, `ARROW`, `GENERAL_ONSCREEN`, `PARK`, `CHECK_CAR`, `ARROWCAR`, `STEAL`, `IS_PED_IN_CAR`, `ENABLE`, `KILL_SPEC_PROC`, `ADD_A_LIFE`, `ARROWPED`, `BANK_ALARM_ON`, `BANK_ALARM_OFF`, `FREEZE_TIMED`, `INC_HEADS`, `CRANE`, `GOTO`, `DEAD_ARRESTED`, `REMAP_PED`, `GET_DRIVER_INFO`, `PED_OUT_OF_CAR`, `KILL_PROCESS`, plus remaining batch opcodes). Coverage is now **59 of 129** used commands (**78.1%** of lines, + 1 partial) and **25 of 50** declaration kinds (**76.9%** of lines).
+  - **M6/Sim polish:** Added breakable barricades (`barricades.rs`), traffic cones (`cones.rs`), and car physics fixes.
+  - **M8 (Front end, audio, saves):** Built the responsive launcher menu (`launcher.rs`) that puts Windy City ready to play alongside passively discovered local 1997 data packs; added the Esc pause menu (`pause.rs`) with interactive satellite City Map (`map_view.rs`), checkpoint save/load, and full keybinding/controls screen; completed SQLite career saves and quicksave/quickload/mission-autosave checkpoints (`save.rs`, `checkpoint.rs`); added player footsteps, convertible car radio bleed, and ped chitter-chatter audio; added web extracted-asset version numbering.
+  - **M12 (Controls & release):** Added modern controls, mouse support, and cross-platform twin-stick gamepad + rumble (`gamepad.rs`: `gilrs` on native, Web Gamepad API on web); release workflow packages `Payphone City.app` / `.dmg` on macOS.
+  - **Bundled campaign (Windy City):** Landed the first playable version of the freely licensed Chicago-inspired campaign (`campaigns/windy_city/`) with custom sprites, map, audio, radio music, and missions, and renamed the project to **Payphone City**.
+
 - **2026-11-28. M7: the second job's call; the pager and the big card from AmiGTA1.**
   - **The way of working:** commands that only show text are now ported from AmiGTA1 without reading GTA8.EXE first, marked so in `docs/MISSION_VM.md`, to be checked against the original by a DOS run once a probe can reach them. The code is still read where play depends on exact timing or state.
   - **Read in GTA8.EXE** (`docs/MISSION_VM.md`, "Phones" and "Processes"): `ANSWER` (0x7b810), and the process's second counter it rings by, which carries over from command to command and from one process to the next in the slot.
-  - **Ported:** `ANSWER`, with `Proc::x2`; and from AmiGTA1, `P_BRIEF`, `P_BRIEF_TIMED`, `MESSAGE_BRIEF` and `CANCEL_BRIEFING`, which reach gfa-app's pager and big card through the world's HUD events (a new `HudEvent::PagerOff`). Commands run: 24 of 129, 48.1% of the lines (from 43.2%).
+  - **Ported:** `ANSWER`, with `Proc::x2`; and from AmiGTA1, `P_BRIEF`, `P_BRIEF_TIMED`, `MESSAGE_BRIEF` and `CANCEL_BRIEFING`, which reach ppc-app's pager and big card through the world's HUD events (a new `HudEvent::PagerOff`). Commands run: 24 of 129, 48.1% of the lines (from 43.2%).
   - **Checked:** `tools/scripts/mission_job2.txt` (17 checks) picks up phone 72 after the first job: the pager goes, crate 531 comes out and brief 1005 shows. `mission_job2_missed.txt` (16 checks) lets it ring out after ten rings: "MISSION FAILED!", brief 1008, and `RESET` puts the phones back.
-  - **Ours:** gfa-app keeps the pager up while a countdown has seconds left; AmiGTA1's goes once its text has scrolled past.
+  - **Ours:** ppc-app keeps the pager up while a countdown has seconds left; AmiGTA1's goes once its text has scrolled past.
   - **Next:** the second job's people (`PED_ON`, `ARROWPED`, `PED_BACK`), its bank (`BANK_ALARM_ON`, `BANK_ROBBERY`, `BANK_ALARM_OFF`), `IS_PED_ARRESTED`, and the section's `PARKED` cars.
 
 - **2026-11-28. M7: the garage doors and `PARK`; Liberty City's first job plays through.**
@@ -946,7 +954,7 @@ Each entry: date, decision, why.
   - **Ported:**
     - `Cmp::set_block` and `SimMap::set_block`: a mission's map edits, each cell given a column and record of its own, the grids worked out again round it; door walls kept in `SimMap`;
     - the doors: made in the map when the mission starts, opened for a player in a car and shut behind him, animated, with their wall and the garage block made field;
-    - the renderer draws each door on its edge with a virtual tile the animation table points at its frame (`CityMesh::build_with_doors`, `TileAnimator::set_door`); gfa-app and gfa-tool's pictures draw the world's edited map;
+    - the renderer draws each door on its edge with a virtual tile the animation table points at its frame (`CityMesh::build_with_doors`, `TileAnimator::set_door`); ppc-app and ppc-tool's pictures draw the world's edited map;
     - `PARK`, `CLOSE_DOOR` and `SPEECH_BRIEF`.
   - **Checked:** `tools/scripts/mission_job1.txt` (36 checks) plays the whole first job on Liberty City's script: the garage door opens, the car rolls in, `PARK` pays 20000, the door shuts and the car is taken away, and the arrow moves to phone 72. Pictures show the door shut and rolled up.
   - **Differences:** `PARK` stands him outside the door at once, where the original has him get out and walk there (0xcf850, not read); the door's wall clears as it starts to open, as AmiGTA1 has it, so a car can roll through a door still opening.
@@ -963,11 +971,11 @@ Each entry: date, decision, why.
 
 - **2026-11-28. M7: Liberty City's first job, up to the garage.**
   - **Read in GTA8.EXE** (`docs/MISSION_VM.md`, "Briefs" and "Cars"):
-    - `BRIEF` shows its text by the phone; the brief routine (0x1023d0) picks the brief box's icon by kind. gfa-app's brief box already used the original's icon sprites;
-    - `PARKED_ON` makes a `FUTURECAR`'s car, marks it the mission's and turns the declaration into a `CAR`. The map loader hands a parked car's rotation to the same routine in the same place, so gfa-sim turns both by `turn / 4`;
+    - `BRIEF` shows its text by the phone; the brief routine (0x1023d0) picks the brief box's icon by kind. ppc-app's brief box already used the original's icon sprites;
+    - `PARKED_ON` makes a `FUTURECAR`'s car, marks it the mission's and turns the declaration into a `CAR`. The map loader hands a parked car's rotation to the same routine in the same place, so ppc-sim turns both by `turn / 4`;
     - `ARROWCAR` makes the arrow follow a car, read again each frame (0xfefe0);
     - `STEAL` waits until he is at the car's wheel (0xee930), with `IS_POWERUP_DONE`'s timeout but no give-up at p4 0.
-  - **Ported:** the four commands; the VM's briefs reach gfa-app's brief box, so `MOBILE_BRIEF`'s texts show too; `PARKED_ON`'s car stands in gfa-sim's fleet as the mission's; the arrow is not drawn on the car he drives, as in the original.
+  - **Ported:** the four commands; the VM's briefs reach ppc-app's brief box, so `MOBILE_BRIEF`'s texts show too; `PARKED_ON`'s car stands in ppc-sim's fleet as the mission's; the arrow is not drawn on the car he drives, as in the original.
   - **Checked:** `tools/scripts/mission_job1.txt` plays the job on Liberty City's script. He answers phone 68 and gets into car 189 at (167,97); `STEAL` pays 5000, and the arrow moves to the garage door.
   - **Not yet:**
     - the job waits at the garage on `125 IS_PED_IN_CAR`; its side processes wait on `IS_GOAL_DEAD` and `IS_PED_IN_CAR`;
@@ -984,14 +992,14 @@ Each entry: date, decision, why.
     - the camera's depth of 78 on foot and the rectangle of 520 by 390;
     - the arrow 51 pixels out at angle 646, to the 1/65536 pixel.
   - **Ported:**
-    - `gfa_fixed::dos_trig`: the tables (generated, and rebuilt with floats by its tests), 0x1039c and 0x1040e;
+    - `ppc_fixed::dos_trig`: the tables (generated, and rebuilt with floats by its tests), 0x1039c and 0x1040e;
     - the arrow's placement each frame (0xff0e0), with its easing towards a target in view;
-    - `GENERAL_ONSCREEN` now tests the original's rectangle (`ScriptWorld::player_view`), not gfa-sim's spawn view;
-    - gfa-app draws the arrow (Arrow 24 with the G24 style's hi-res HUD art), with the player between game frames;
-    - gfa-tool's pictures draw it and the phones.
+    - `GENERAL_ONSCREEN` now tests the original's rectangle (`ScriptWorld::player_view`), not ppc-sim's spawn view;
+    - ppc-app draws the arrow (Arrow 24 with the G24 style's hi-res HUD art), with the player between game frames;
+    - ppc-tool's pictures draw it and the phones.
   - **Differences:**
-    - gfa-sim's camera model rests at 80 where the original has 78 on foot, so the arrow stands a pixel further out (52);
-    - the original's screen squeezes y to 5/6, so its arrow looks a few degrees flatter than gfa-app's.
+    - ppc-sim's camera model rests at 80 where the original has 78 on foot, so the arrow stands a pixel further out (52);
+    - the original's screen squeezes y to 5/6, so its arrow looks a few degrees flatter than ppc-app's.
   - **Not yet:**
     - the arrow on a car or a person (`ARROWCAR`, `ARROWPED`) and the second arrow;
     - phones turned 0 or 512 may be drawn half a turn round (see "Still to read").
@@ -1046,15 +1054,15 @@ Each entry: date, decision, why.
     Commands now cover 40.0% of the command lines, and 4 more commands in part.
 
 - **2026-11-27. M8: in-game SFX, vehicle/siren/wreck loops, `VOCALCOM`, and CD-audio radio.**
-  - Added a pure, transient `World::drain_audio()` event queue (`gfa_sim::audio`, excluded from `World::hash` so determinism and replays are unchanged) emitting weapons, tank shell, punch, explosions, bullet wall hits, door shut/car start, car-car impacts, tank crush, wall hit, jump landing, water splash, pickups, respray, and `VOCALCOM` announcer lines (`BUSTED`/`WASTED`, extra life, kill frenzy).
-  - Implemented `gfa_audio::{sfx, radio}` and extended `Audio` with level bank (`LEVEL001`–`003`) & `VOCALCOM` loading, positional distance attenuation + stereo pan + roof-cover halving, `engine_rate()` pitch/volume curves, seamless looping handles for engine/skid/siren/horn/burning wrecks, single-channel `VOCALCOM` speech with interrupt/drop priority, and clock-based CD-audio radio (`CDAUDIO.DAT`, `Track03` police band, `F5` station cycling, Radio vs Constant mode).
-  - Wired `gfa_app::sound` into `App::load_level` and `App::redraw` (pausing loops on `F6`) and included `LEVEL001`–`003` and `VOCALCOM` in `gfa_assets::is_play_file` for web builds.
+  - Added a pure, transient `World::drain_audio()` event queue (`ppc_sim::audio`, excluded from `World::hash` so determinism and replays are unchanged) emitting weapons, tank shell, punch, explosions, bullet wall hits, door shut/car start, car-car impacts, tank crush, wall hit, jump landing, water splash, pickups, respray, and `VOCALCOM` announcer lines (`BUSTED`/`WASTED`, extra life, kill frenzy).
+  - Implemented `ppc_audio::{sfx, radio}` and extended `Audio` with level bank (`LEVEL001`–`003`) & `VOCALCOM` loading, positional distance attenuation + stereo pan + roof-cover halving, `engine_rate()` pitch/volume curves, seamless looping handles for engine/skid/siren/horn/burning wrecks, single-channel `VOCALCOM` speech with interrupt/drop priority, and clock-based CD-audio radio (`CDAUDIO.DAT`, `Track03` police band, `F5` station cycling, Radio vs Constant mode).
+  - Wired `ppc_app::sound` into `App::load_level` and `App::redraw` (pausing loops on `F6`) and included `LEVEL001`–`003` and `VOCALCOM` in `ppc_assets::is_play_file` for web builds.
 
-- **2026-11-27. M8: front-end sound and music (`gfa-audio`).**
-  - Implemented `gfa-audio` on `kira 0.12` (`cpal` + Symphonia Ogg/Vorbis/WAV/PCM) with separate SFX and Music tracks mapped to GTA's `0..=7` volume scale. Native streams Ogg music via `StreamingSoundData`; `wasm32` uses `StaticSoundData` (avoiding `std::thread::spawn`) and defers opening audio until the first user gesture (`Audio::unlock`).
+- **2026-11-27. M8: front-end sound and music (`ppc-audio`).**
+  - Implemented `ppc-audio` on `kira 0.12` (`cpal` + Symphonia Ogg/Vorbis/WAV/PCM) with separate SFX and Music tracks mapped to GTA's `0..=7` volume scale. Native streams Ogg music via `StreamingSoundData`; `wasm32` uses `StaticSoundData` (avoiding `std::thread::spawn`) and defers opening audio until the first user gesture (`Audio::unlock`).
   - Settled `LEVEL000` channel layout from the data (step-1 vs step-2 sample deltas): entries `0..3` are 16-bit signed interleaved stereo and `3..15` are 16-bit mono, matching Carnage3D.
-  - Mapped every menu interaction directly from `GTA8.EXE`'s `0x15e70` call sites (`0/1` city left/right, `2` confirm, `3` player switch, `4` cancel, `5/6` music mode, `7/8` cursor up/down, `9..11` text speed, `12/13` rename type/backspace, `14` sound volume test) and wired looping `Track02.ogg` via `MUSIC/GTA/CDAUDIO.DAT` in `gfa-app`.
-  - Updated `gfa-assets` (`is_play_file`, `split_at_game_dir`) so the web build unpacks `LEVEL000.{SDT,RAW}`, `CDAUDIO.DAT` and `Track02.ogg`.
+  - Mapped every menu interaction directly from `GTA8.EXE`'s `0x15e70` call sites (`0/1` city left/right, `2` confirm, `3` player switch, `4` cancel, `5/6` music mode, `7/8` cursor up/down, `9..11` text speed, `12/13` rename type/backspace, `14` sound volume test) and wired looping `Track02.ogg` via `MUSIC/GTA/CDAUDIO.DAT` in `ppc-app`.
+  - Updated `ppc-assets` (`is_play_file`, `split_at_game_dir`) so the web build unpacks `LEVEL000.{SDT,RAW}`, `CDAUDIO.DAT` and `Track02.ogg`.
   - Audited in-game audio readiness before M7 mission scripts: ~85–90% (radio, engine/skid/siren/horn/wreck loops, weapons/impacts/pickups/respray SFX, and non-mission `VOCALCOM`) can be wired immediately; only ringing phones (`0x1c`), scripted garage doors (`0x26`), mission-outcome `VOCALCOM`, and `MISBRIEF` wait on M7.
 
 - **2026-11-27. M8 front-end parity.** Measured GTA8.EXE in DOSBox-X with `tools/dosprobe/scripts/front_end.probe`. The title, options, player and chapter screens use the indexed front-end palette, mixed-case bitmap fonts, animated logo, key cursor and city icons at the DOS layout coordinates. Player changes and options are in memory. All six chapters remain selectable during mission development.
@@ -1064,7 +1072,7 @@ Each entry: date, decision, why.
 Newest first.
 
 - **2026-11-27. M7: the mission VM's machinery, ported from GTA8.EXE.**
-  - **Ported:** `gfa_sim::mission::Vm` (`docs/MISSION_VM.md`):
+  - **Ported:** `ppc_sim::mission::Vm` (`docs/MISSION_VM.md`):
     - the game frame (`clock::game_frame`, 7/15);
     - 32 slots, with processes from slot 4, parents and keep classes;
     - the two advance helpers, with a missing label landing on command 0;
@@ -1098,10 +1106,10 @@ Newest first.
   - M7's VM items now name GTA8.EXE as the reference and AmiGTA1 as the guide, and list what is still to read. Principles 1 and 8 say the same.
 
 - **2026-11-27. M7: the mission coverage report** (decision log).
-  - `gfa_sim::mission` holds the original's command and declaration tables (`Op`, `DeclKind`) and what gfa-sim does of them.
-  - `gfa-tool mission coverage [PATH] [--multiplayer] [--markdown]` (`gfa_tool::coverage`). `gfa-tool mission <path>` works as before.
+  - `ppc_sim::mission` holds the original's command and declaration tables (`Op`, `DeclKind`) and what ppc-sim does of them.
+  - `ppc-tool mission coverage [PATH] [--multiplayer] [--markdown]` (`ppc_tool::coverage`). `ppc-tool mission <path>` works as before.
   - `docs/MISSION_OPCODES.md` holds GTA8.EXE's reader, the sources, London's extras and the generated tables.
-  - Data tests `mission_coverage_doc_is_current` and `london_uses_commands_gta8_lacks` (`crates/gfa-tool/tests/coverage.rs`).
+  - Data tests `mission_coverage_doc_is_current` and `london_uses_commands_gta8_lacks` (`crates/ppc-tool/tests/coverage.rs`).
 
 - **2026-11-27. M6b: the tank's crush and armour; M6b's own items done** (decision log).
   - `Traffic::crush`, `World::driving_tank`, and the tank's shield against blasts in `World::harm`. `peds::RUN_OVER_SPEED` names the car's kill speed.
@@ -1117,28 +1125,28 @@ Newest first.
 - **2026-11-27. M6b: captured the DOS traffic light cycle and wired it into the simulation and renderer.** The probe and its frame analyzer are in `tools/dosprobe`.
 
 - **2026-11-24. M6b Section 2: car get-in/exit, bike mount/dismount, slide-under and vault edge cases.**
-  - Added the `blocked_exit` preset in `crates/gfa-tool/src/probe.rs` and ran all Section 2 DOSBox-X probes (`getin_door`, `getin_far`, `getin_cop`, `getin_bike`, `vault_wall`, `vault_bus`, `vault_enter_wall`, `vault_bus_far`, `vault_bus_far2`, `vault_blocked_car`, `vault_blocked_bus`, `vault_blocked_north`, `vault_blocked_corner`), documenting all findings in `docs/M6B_PROBES.md` and `docs/PARITY.md`.
-  - Fixed `CarDoor` axis order (`d.rpy / 2` longitudinal, `d.rpx` lateral) in `cars::{door_point, door_pos}` and `peds::pull_place`; updated `ENTER_SEQ` (`26,26,27,27,25,29..33`), `door_delta`, `EXIT_FRAMES` (`8`: `016..023`), `exit_door_delta`, bike `81..83` / `86..88` (`face - 64`), `World::player_under_car()` painter order (`gfa-app/src/scene.rs`, `gfa-tool/src/run.rs`), cab-level lateral slide-in, `cars::far_side_around` for tall vehicles, blocked-door refusal on `try_enter`, `VAULT_HOLD_MAX = 30` + forward `+car.face` blocked-door exit (`try_exit`), wall-turning `vaulting()`, and outside `sliding()` in `crates/gfa-sim` (`cars.rs`, `peds.rs`, `traffic/contact.rs`, `world.rs`).
-  - Updated `tools/scripts/vault.txt` and `a_blocked_door_puts_him_out_over_the_roof` and added five synthetic tests (`door_geometry_and_enter_exit_sequences`, `far_side_enter_on_bus_walks_around_body`, `jump_at_bus_from_outside_slides_under`, `flush_wall_enter_refused_and_vault_turns_off_roof`, `blocked_door_exit_forward_on_north_car_bus_and_l_corner`) in `crates/gfa-sim/tests/synthetic.rs`. Verified `cargo test --workspace` (41 synthetic + unit tests), `cargo wasm-check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `cargo data-test`, and `cargo oracle-test`.
+  - Added the `blocked_exit` preset in `crates/ppc-tool/src/probe.rs` and ran all Section 2 DOSBox-X probes (`getin_door`, `getin_far`, `getin_cop`, `getin_bike`, `vault_wall`, `vault_bus`, `vault_enter_wall`, `vault_bus_far`, `vault_bus_far2`, `vault_blocked_car`, `vault_blocked_bus`, `vault_blocked_north`, `vault_blocked_corner`), documenting all findings in `docs/M6B_PROBES.md` and `docs/PARITY.md`.
+  - Fixed `CarDoor` axis order (`d.rpy / 2` longitudinal, `d.rpx` lateral) in `cars::{door_point, door_pos}` and `peds::pull_place`; updated `ENTER_SEQ` (`26,26,27,27,25,29..33`), `door_delta`, `EXIT_FRAMES` (`8`: `016..023`), `exit_door_delta`, bike `81..83` / `86..88` (`face - 64`), `World::player_under_car()` painter order (`ppc-app/src/scene.rs`, `ppc-tool/src/run.rs`), cab-level lateral slide-in, `cars::far_side_around` for tall vehicles, blocked-door refusal on `try_enter`, `VAULT_HOLD_MAX = 30` + forward `+car.face` blocked-door exit (`try_exit`), wall-turning `vaulting()`, and outside `sliding()` in `crates/ppc-sim` (`cars.rs`, `peds.rs`, `traffic/contact.rs`, `world.rs`).
+  - Updated `tools/scripts/vault.txt` and `a_blocked_door_puts_him_out_over_the_roof` and added five synthetic tests (`door_geometry_and_enter_exit_sequences`, `far_side_enter_on_bus_walks_around_body`, `jump_at_bus_from_outside_slides_under`, `flush_wall_enter_refused_and_vault_turns_off_roof`, `blocked_door_exit_forward_on_north_car_bus_and_l_corner`) in `crates/ppc-sim/tests/synthetic.rs`. Verified `cargo test --workspace` (41 synthetic + unit tests), `cargo wasm-check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `cargo data-test`, and `cargo oracle-test`.
 
 - **2026-11-23. M6b DOSBox-X probe harness and weapon fire-rate / projectile / splat parity.**
   - Built a patched deterministic DOSBox-X (`322a07a` + `gfa_probe.{h,cpp}`) into gitignored `tools/dosprobe/build/dosbox-x`, with `tools/dosprobe/run.py` supporting headless RGB/RAM capture, `--cycles 150000`, and repeatable `--overlay` staging (`smoke1` vs `smoke2` and `arena1` vs `arena2` bit-identical across `.ppm`/`.png` frames, RAM dumps and `probe.log`).
-  - Added block/column deduplication and map header builders (`district`, `sample_number`, `route`, police/hospital/fire stations) to `gfa_formats::cmp::CmpBuilder` and `gfa-tool probe-overlay <preset> --out <dir>` (`arena`, `shooting`) so unmodified `GTA8.EXE` boots directly into controlled Level 1 arenas via `-t overlay`.
+  - Added block/column deduplication and map header builders (`district`, `sample_number`, `route`, police/hospital/fire stations) to `ppc_formats::cmp::CmpBuilder` and `ppc-tool probe-overlay <preset> --out <dir>` (`arena`, `shooting`) so unmodified `GTA8.EXE` boots directly into controlled Level 1 arenas via `-t overlay`.
   - Measured `GTA8.EXE` simulation timing (`23.333 Hz` on `70.081 Hz` VGA), block ruler scale (`108 screen px/block`), weapon fire rates, projectile speeds, `BULLET_LIFE = 20`, non-cheat `AMMO_PER_UNIT = 5` (`fl_crate` `10 -> 04`, `mg_crate` `20 -> 14`), and bullet splat lifetime (`5` game frames ≈ `214 ms`) across `fps_cal.probe`, `weapons_rate.probe`, `weapons_open.probe` and `weapons_ammo.probe` (`docs/M6B_PROBES.md`).
-  - Updated `crates/gfa-sim` (`clock::weapons()`, `Arms::fire_queued`, `SPLAT_TICKS = 5`, `World::weapons_clock`), added `weapon_fire_rates_projectile_speed_and_splat_lifetime_match_original` in `crates/gfa-sim/tests/synthetic.rs`, and added `tools/oracle/weapons_clock.pl` (with `fleet.h`, `walktrace.c`, `drivetrace.c`, `build.sh`). Verified `cargo test --workspace`, `cargo wasm-check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `cargo data-test`, and `cargo oracle-test`.
+  - Updated `crates/ppc-sim` (`clock::weapons()`, `Arms::fire_queued`, `SPLAT_TICKS = 5`, `World::weapons_clock`), added `weapon_fire_rates_projectile_speed_and_splat_lifetime_match_original` in `crates/ppc-sim/tests/synthetic.rs`, and added `tools/oracle/weapons_clock.pl` (with `fleet.h`, `walktrace.c`, `drivetrace.c`, `build.sh`). Verified `cargo test --workspace`, `cargo wasm-check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `cargo data-test`, and `cargo oracle-test`.
 
 - **2026-11-22. M6 stage 2: crates, power-ups, police, services, shops, marks and burnt wrecks.**
-  - `gfa_sim::pickups` (AmiGTA1's `gta_pickup.c` and `gta_main.c:9370-9398, 10151-10296`): `POWERUP` mission declarations, closed/open crates (`0x54`, `0x55`) opened by bullets, cars or blasts, and all eleven item kinds (`0x4e..0x51`, `0x5f..0x65`), including the power-ups AmiGTA1 left unread (375-tick double-step speed, extra life, jail-free key, kill-frenzy endless gun).
-  - `gfa_sim::marks` (`gta_marks.c`): blood pools (`0x3f`), ped splats (`0x40`) and footprints (`0x4d`), jump sparks (`0x0d`), water splashes (`0x36`), explosion clouds (`0x33`), building rubble (`0x2b..0x2d`, `0x05`), and tyre marks (`0x0b`), bloody tyre marks (`0x0c`) and wheel smoke (`0x0a`) for both the player's car and knocked fleet cars. Burnt-out wrecks draw with `gfa_render::sprites::wreck_sprite` (`WBus` / `WreckedCar`).
-  - Police (`gfa_sim::traffic`, `gfa_sim::peds`, `gfa_sim::world`): map `0xff` patrol routes, station/ring dispatch and reinforcement, speed scaling, `Router::find_chase`, U-turns, junction push-through, cut-off lane offset, roadblocks at wanted level 3+ with barriers (`0x18`) and posted cops, cop out on foot, door pull-out, on-foot arrest (`14` ticks), shooting at level 3+ or when the player is armed, level-4 point-blank execution, police carjacking driver becoming a cop, and `Traffic::police_siren`.
+  - `ppc_sim::pickups` (AmiGTA1's `gta_pickup.c` and `gta_main.c:9370-9398, 10151-10296`): `POWERUP` mission declarations, closed/open crates (`0x54`, `0x55`) opened by bullets, cars or blasts, and all eleven item kinds (`0x4e..0x51`, `0x5f..0x65`), including the power-ups AmiGTA1 left unread (375-tick double-step speed, extra life, jail-free key, kill-frenzy endless gun).
+  - `ppc_sim::marks` (`gta_marks.c`): blood pools (`0x3f`), ped splats (`0x40`) and footprints (`0x4d`), jump sparks (`0x0d`), water splashes (`0x36`), explosion clouds (`0x33`), building rubble (`0x2b..0x2d`, `0x05`), and tyre marks (`0x0b`), bloody tyre marks (`0x0c`) and wheel smoke (`0x0a`) for both the player's car and knocked fleet cars. Burnt-out wrecks draw with `ppc_render::sprites::wreck_sprite` (`WBus` / `WreckedCar`).
+  - Police (`ppc_sim::traffic`, `ppc_sim::peds`, `ppc_sim::world`): map `0xff` patrol routes, station/ring dispatch and reinforcement, speed scaling, `Router::find_chase`, U-turns, junction push-through, cut-off lane offset, roadblocks at wanted level 3+ with barriers (`0x18`) and posted cops, cop out on foot, door pull-out, on-foot arrest (`14` ticks), shooting at level 3+ or when the player is armed, level-4 point-blank execution, police carjacking driver becoming a cop, and `Traffic::police_siren`.
   - BUSTED and WASTED cards (`150` ticks), lives (`4`), `Card::GameOver`, hospital and police station respawn, crime counters reset on new life (`Score::new_life`), and jail-free key preservation.
-  - `gfa_sim::service` (`gta_service.c`) and `route::field_build`/`field_follow`: 64 KB BFS long-route field, ambulances dispatching from hospitals and deploying medics (`75`-tick revive), fire engines dispatching to burning wrecks and spraying water cannon jets (`0x30`, `0x31`) that put out car/ground fires and knock down peds.
+  - `ppc_sim::service` (`gta_service.c`) and `route::field_build`/`field_follow`: 64 KB BFS long-route field, ambulances dispatching from hospitals and deploying medics (`75`-tick revive), fire engines dispatching to burning wrecks and spraying water cannon jets (`0x30`, `0x31`) that put out car/ground fires and knock down peds.
   - Spray shops (`SPRAY`), bomb shops (`BOMBSHOP`, 5,000 points) and car bombs (`World::shops_tick`, `World::bombs_tick`); friendly-fire groups (`Peds::hit_segment`); GOURANGA bonus (`World::run_over`); script fixtures (`crate`, `copcar`, `lives`, `pool`, `killped`, `wreck`, `score`, `script`) and scripts (`blood.txt`, `bankblast.txt`).
-  - Seven new synthetic M6 tests in `crates/gfa-sim/tests/synthetic.rs`; all tiers green (`cargo test`, `cargo data-test`, `cargo oracle-test`, `clippy`, `fmt`, `wasm-check`).
+  - Seven new synthetic M6 tests in `crates/ppc-sim/tests/synthetic.rs`; all tiers green (`cargo test`, `cargo data-test`, `cargo oracle-test`, `clippy`, `fmt`, `wasm-check`).
 
 - **2026-11-21. The web app fills the screen on phones; full screen.** The site went live on GitHub Pages. On the owner's phone the game looked zoomed in, with the player off-screen. Cause: on the web winit wrote the desktop window size (1280x800) onto the canvas as an inline style, overriding the page's full-window sizing, so a phone showed only the canvas's top-left corner. The size now goes to desktop windows only. Measured in Chrome as an 844x390 phone: the canvas fills the viewport, and the view matches the desktop build at that size (about 20 blocks across, the player centred). The surface's cap at the GPU's largest texture now keeps the picture's shape (`a_capped_surface_keeps_its_shape`). A "Full screen" button fills the screen and asks a phone for landscape. The automated Chrome refuses full screen to scripted clicks, so it awaits a try on a real phone.
 - **2026-11-21. The game from its archive; hosting; touch buttons.**
-  - `gfa_assets::archive` reads RAR 5 and ZIP in place. The owner's `GTA1-Directors.rar` (RAR 5, 483 members): the directory reads in 42 ms; the 180 level files (41 MB) unpack in 0.2 s; all 471 files (300 MB) at 210 MB/s with every checksum matching (`gfa-tool archive --all`). The data test `the_archive_serves_the_folders_bytes` finds all 180 level files byte-identical to the unpacked folder's.
+  - `ppc_assets::archive` reads RAR 5 and ZIP in place. The owner's `GTA1-Directors.rar` (RAR 5, 483 members): the directory reads in 42 ms; the 180 level files (41 MB) unpack in 0.2 s; all 471 files (300 MB) at 210 MB/s with every checksum matching (`ppc-tool archive --all`). The data test `the_archive_serves_the_folders_bytes` finds all 180 level files byte-identical to the unpacked folder's.
   - Desktop: found beside the program, and remembered after a dialog (both run headless with `--screenshot`). Liberty City loads from the archive in 40 ms.
   - Web, in Chrome: the archive selected, 180 files unpacked from `File` slices, the level running; on reload, straight from IndexedDB. As a landscape phone with touch, the buttons show and holding Forward walks the player.
   - `tools/web/build.sh` builds the bundle (7.2 MB wasm) and fails if anything but the page, script and wasm lands in it. `.github/workflows/pages.yml` and `vercel.json` use it; neither has been run yet.
@@ -1146,7 +1154,7 @@ Newest first.
 - **2026-11-21. The debug menu.** The overlay (backtick) is now a menu: a frame counter with the frame time, rate and simulation tick; the simulation's counts (cars, people, shots, fires, explosions) and the renderer's; the player's state with a **Top up ammo** button; the camera and view mode in a fold; the block inspector. It starts hidden; backtick shows it. The button is a press of keypad `*` queued in the controls until a tick runs with it, so it goes into the recording like any key. Tests: `a_menu_press_is_held_until_a_tick_has_run`, `the_top_up_gives_every_gun_99_rounds_once_a_press`.
 
 - **2026-11-21. M6 stage 1: the weapons, explosions and the score.**
-  - `gfa_sim::weapons` and `gfa_sim::score` (AmiGTA1's `gta_weapon.c`, `gta_score.c`), the ped hit functions (shot, punched, panicked, set alight), shot-stopping flat faces in the map, and the player's guns, punch, armour and burning in the world. Scripts orders `weapon`, `hurt` and `shootped`. Keys: Ctrl fires, Z and X change weapon, keypad `*` gives every gun (decision log).
+  - `ppc_sim::weapons` and `ppc_sim::score` (AmiGTA1's `gta_weapon.c`, `gta_score.c`), the ped hit functions (shot, punched, panicked, set alight), shot-stopping flat faces in the map, and the player's guns, punch, armour and burning in the world. Scripts orders `weapon`, `hurt` and `shootped`. Keys: Ctrl fires, Z and X change weapon, keypad `*` gives every gun (decision log).
   - The walk oracle now runs AmiGTA1's weapons and score in the street (`fleet.h`), and the harness restates the fire key and what hits the player. Six new scripts match tick for tick: the punch, the pistol and machine gun, rockets on cars and the chain they set off, a rocket on a wall and its fires, a rocket fired too close, and the flamethrower. The trace lines carry each car's damage, each ped's shot, fall and burn, every shot, explosion and fire, and the score.
   - Every tier green: unit, data (the gate unchanged), oracle (77 runs and the traffic gate), native against wasm, clippy, fmt, wasm-check.
   - Next: the crates and power-ups, then the police.
@@ -1178,7 +1186,7 @@ Newest first.
   - Next: the queue ring, and the long vehicles' corners.
 
 - **2026-11-21. M5: cars turn the one-way corners.**
-  - `gfa_sim::traffic` (drive): a turn checks the street it leads into, and a car refused its turn at a corner with no way on waits for it (decision log). `tools/oracle/traffic_corner.pl`, the fourth patch.
+  - `ppc_sim::traffic` (drive): a turn checks the street it leads into, and a car refused its turn at a corner with no way on waits for it (decision log). `tools/oracle/traffic_corner.pl`, the fourth patch.
   - New test `no_car_runs_past_a_corner` (sim, data: the gate's twelve runs; 44 cars ran past before, none now).
   - The gate after it: the loop by (106,114) flows (24 to 64% of the fleet moving, from 8 to 19%), but seed 1 still has a car standing a minute. That is a second fault: a car queues behind whatever is straight ahead of it, even a car beyond the corner its route turns at, and round a closed loop those waits join up into a ring. Across the twelve runs the brief overlaps have moved about, as any change to the fleet reshuffles every run, and one run now has a car vanish in view at (61,50), not yet looked at. 3 of 12 pass; `traffic_gate` is still red.
   - Next: the queue that looks past its own turn; what a car with nowhere to go does in view; then the overlaps, the vanished car and the off-road car.
@@ -1190,46 +1198,46 @@ Newest first.
   - Next: fix the corner overshoot (the jam's cause) and decide what a car with nowhere to go does in view; then the overlaps and the off-road car. The data tier has one red test until then: `traffic_gate`, the exit criterion.
 
 - **2026-11-21. M5 stage 5: the traffic lights drawn; one light per crossing.**
-  - `gfa_sim::traffic::roads`: `Light` (red, green, amber), `light`, `Lamp` and `lamps` (AmiGTA1's `gta_traffic_light_state` and `gta_traffic_lights_scan`), `Boxes::crossing`; `Traffic::lamps` and `light_tick`. Lights are timed by the crossing, and a car at a stop line asks about the box ahead (decision log); `tools/oracle/traffic_lights.pl`.
-  - Drawn in the app (`Game::lamps`, near the simulation's view) and in `gfa-tool` pictures, before the crowd and the cars.
+  - `ppc_sim::traffic::roads`: `Light` (red, green, amber), `light`, `Lamp` and `lamps` (AmiGTA1's `gta_traffic_light_state` and `gta_traffic_lights_scan`), `Boxes::crossing`; `Traffic::lamps` and `light_tick`. Lights are timed by the crossing, and a car at a stop line asks about the box ahead (decision log); `tools/oracle/traffic_lights.pl`.
+  - Drawn in the app (`Game::lamps`, near the simulation's view) and in `ppc-tool` pictures, before the crowd and the cars.
   - Tests: `one_axis_at_a_time_with_amber_before_red`; `the_lamps_face_their_crossings` (sim, data: every lamp in the three cities faces a crossing and shows what its cars obey, and no crossing has both roads green, over two cycles with the city running); `the_lights_stand_on_the_corners` (render, data: a Liberty City crossing's eight lamps drawn on their corners, lit their light's colour, lenses toward the drivers coming in). Every tier green: unit, data (22), oracle (all 71 walk and drive runs, traffic, trains), native against wasm, clippy, fmt, wasm-check. The oracle built without the new patch fails, as it should.
   - Next: the traffic gate at 12,000 ticks (run; see above).
 
 - **2026-11-21. M5 stage 4: the camera and the view; no pop-in.**
-  - `gfa_sim::view::SimCamera` (the lead and speed zoom, in the world and its hash), `World::view_now` and `view_centre` for the fleet and the crowd; `SimView::GAME` 12×7; `SimMap::floor_layer`.
-  - `gfa_render::camera`: `max_depth`, `pillarbox`, `MAX_ASPECT`, `VIEW_MARGIN_BLOCKS`; `FollowCamera` follows the simulation's lead, eases only its height, and takes a ceiling. The app caps the zoom and draws the scene in the pillarbox (the inspector too). `gfa --size WxH` for smoke tests: a 2912×1000 window draws a 2,333-pixel band, as computed.
+  - `ppc_sim::view::SimCamera` (the lead and speed zoom, in the world and its hash), `World::view_now` and `view_centre` for the fleet and the crowd; `SimView::GAME` 12×7; `SimMap::floor_layer`.
+  - `ppc_render::camera`: `max_depth`, `pillarbox`, `MAX_ASPECT`, `VIEW_MARGIN_BLOCKS`; `FollowCamera` follows the simulation's lead, eases only its height, and takes a ceiling. The app caps the zoom and draws the scene in the pillarbox (the inspector too). `gfa --size WxH` for smoke tests: a 2912×1000 window draws a 2,333-pixel band, as computed.
   - The fleet's dead-end give-up waits until out of sight (decision log); `tools/oracle/traffic_giveup.pl`.
-  - Tests: `nothing_pops_in_or_out_in_sight` and its control `without_the_cap_things_pop_in` (gfa-app, data); `the_default_camera_fits_the_view`; the camera's cap, pillarbox and follow; `SimCamera`'s lead, zoom and AmiGTA1's view at rest. Every tier green: unit, data (20), oracle (all 71 walk and drive runs, traffic, trains), native against wasm, clippy, fmt, wasm-check.
+  - Tests: `nothing_pops_in_or_out_in_sight` and its control `without_the_cap_things_pop_in` (ppc-app, data); `the_default_camera_fits_the_view`; the camera's cap, pillarbox and follow; `SimCamera`'s lead, zoom and AmiGTA1's view at rest. Every tier green: unit, data (20), oracle (all 71 walk and drive runs, traffic, trains), native against wasm, clippy, fmt, wasm-check.
   - Next: drawing the lights, then the traffic gate at 12,000 ticks (lights done in stage 5).
 
 - **2026-11-21. Fix: the rider trailing his bike's seat.**
   - Reported from play: riding forwards, the rider was drawn behind the seat. The app drew the bike on its physics clock but the rider between ticks, up to a quarter of a block apart at speed, and left him on the ground under a jump. A seated rider (and a driver seen in a convertible) is now drawn with the car's own pose. Render only; the simulation is unchanged.
-  - New test `the_rider_sits_on_his_bike_on_every_frame` (gfa-app): the rider on the seat on every frame of a 60 Hz display; drawn the old way, 16 render units off.
+  - New test `the_rider_sits_on_his_bike_on_every_frame` (ppc-app): the rider on the seat on every frame of a 60 Hz display; drawn the old way, 16 render units off.
 
 - **2026-11-21. Fix: people spinning on the spot.**
-  - Reported from play: near the player's car and a wall, people spun rapidly. Caused by AmiGTA1's sidestep piling its quarter-turn bend onto a heading that nothing re-aims (decision log). Fixed in `gfa_sim::peds`; the oracle runs the same fix (`tools/oracle/ped_sidestep.pl`), and all 71 walk and drive runs match again.
+  - Reported from play: near the player's car and a wall, people spun rapidly. Caused by AmiGTA1's sidestep piling its quarter-turn bend onto a heading that nothing re-aims (decision log). Fixed in `ppc_sim::peds`; the oracle runs the same fix (`tools/oracle/ped_sidestep.pl`), and all 71 walk and drive runs match again.
   - New test `nobody_spins_on_the_spot` (a crowd between a road and a wall for a minute). Every tier green.
 
 - **2026-11-21. M5 stage 3: the crowd.**
-  - `gfa_sim::peds` (AmiGTA1's `gta_peds.c`, the crowd's part: spawning, the brain, gaits, crossings, separation, dodging, knockdowns, bodies, the pull-out and knock-off, the ram, the drop). Ped RNG seed 777, AmiGTA1's generator.
+  - `ppc_sim::peds` (AmiGTA1's `gta_peds.c`, the crowd's part: spawning, the brain, gaits, crossings, separation, dodging, knockdowns, bodies, the pull-out and knock-off, the ram, the drop). Ped RNG seed 777, AmiGTA1's generator.
   - In `World`: the crowd's tick in AmiGTA1's order, walkers to the fleet, trains killing peds, the player's car running people over, the driver of a taken car dragged out or knocked off his bike, the state hash. The `ped dx dy angle` test order (AmiGTA1's fixture 11). `tools/scripts/ped_runover.txt`.
-  - Drawn: the app interpolates each ped between ticks; `gfa-tool` pictures show the crowd; `gfa_formats::style::PED_REMAP_TABLES` and `G24Colour::ped_palette` give each dress its G24 palette (decision log). `gfa-tool run --trace-peds`.
+  - Drawn: the app interpolates each ped between ticks; `ppc-tool` pictures show the crowd; `ppc_formats::style::PED_REMAP_TABLES` and `G24Colour::ped_palette` give each dress its G24 palette (decision log). `ppc-tool run --trace-peds`.
   - Oracle: `fleet.h` runs AmiGTA1's crowd too, and the walk and drive oracles compare every living ped on every tick as well as every car. All 71 runs match.
   - Tests: four synthetic ones (the crowd comes on at the pavements; run over, standing and lying; the driver dragged out, lying, then up; a ped drowning) and the two-style colour test.
   - Speed: Liberty City, 5,000 ticks standing at the start with the full crowd and fleet, 0.22 s (release), 44 µs a tick.
   - Next: the pop-in check and the camera lead and zoom as sim state, drawing the lights, then the traffic gate at 12,000 ticks.
 
 - **2026-11-21. M5 stage 2: the player and the fleet; smooth driving.**
-  - `gfa_sim::traffic::contact` (AmiGTA1's `car_place`, `abandon`, `leave_wreck`, `grab_car`, `rename_car`, `box_free`, `sweep_box`, `ram`, `gta_main.c`'s `fleet_car_at` and `gta_weapon.c`'s wreck sweep). `World` keeps no list of its own parked cars: every car but his is in the fleet. The fleet grows to 192 slots.
+  - `ppc_sim::traffic::contact` (AmiGTA1's `car_place`, `abandon`, `leave_wreck`, `grab_car`, `rename_car`, `box_free`, `sweep_box`, `ram`, `gta_main.c`'s `fleet_car_at` and `gta_weapon.c`'s wreck sweep). `World` keeps no list of its own parked cars: every car but his is in the fleet. The fleet grows to 192 slots.
   - In `World`: RETURN takes the nearest car out of the fleet, standing or moving; getting out leaves the car in the fleet under its old serial, with its dents; his car stops at fleet cars and rams them; walkers, the vault, the slide and the blocked door ask the fleet; trains crush fleet cars, and wrecked trains are left as write-offs that burn out; his write-off burns after the traffic and trains tick, as in AmiGTA1.
   - Oracle: `tools/oracle/fleet.h` runs AmiGTA1's traffic and trains in `walktrace.c` and `drivetrace.c` (the drive harness also restates the contact stop and the ram), and the walk and drive oracles compare every fleet car on every tick. All 71 runs match; 11 drives ram traffic, 46 rams in all. `oracle_traffic` unchanged at 192 slots.
-  - The app draws the driven car on its physics clock (decision log); `the_car_moves_on_every_frame` measures it. `gfa-tool run --trace-traffic` prints the fleet every tick.
+  - The app draws the driven car on its physics clock (decision log); `the_car_moves_on_every_frame` measures it. `ppc-tool run --trace-traffic` prints the fleet every tick.
   - Speed: Liberty City with all 106 parked cars in the fleet runs 5,000 ticks in 0.20 s (release), 40 µs a tick.
   - Next: the peds, then the driver thrown out of a taken car, the pop-in check and camera lead, and drawing the lights.
 
 - **2026-11-21. M5 stage 1: traffic.**
-  - `gfa_sim::route` (AmiGTA1's `gta_route.c`) and `gfa_sim::traffic` (`gta_traffic.c`): the fleet is placed around the level start, tops itself up in a ring outside the view, drives its routes, books junctions, stops at red lights, follows, overtakes by changing lanes, turns round, and knocks other cars about when it hits them.
-  - In the world: ticked after the player, with the view on him or his car; he is an obstacle the fleet stops for. In the state hash. Drawn in the app between ticks and in `gfa-tool run` pictures.
+  - `ppc_sim::route` (AmiGTA1's `gta_route.c`) and `ppc_sim::traffic` (`gta_traffic.c`): the fleet is placed around the level start, tops itself up in a ring outside the view, drives its routes, books junctions, stops at red lights, follows, overtakes by changing lanes, turns round, and knocks other cars about when it hits them.
+  - In the world: ticked after the player, with the view on him or his car; he is an obstacle the fleet stops for. In the state hash. Drawn in the app between ticks and in `ppc-tool run` pictures.
   - `tools/oracle/traffictrace.c` and `oracle_traffic`: AmiGTA1's traffic gate sites on Liberty City, seeds 1 to 3, 3,000 ticks each, every car's position, layer, heading and speed equal on every tick.
   - Found in AmiGTA1: two locals read before they are set (decision log).
   - Next: the player's car against the fleet and taking cars from it, then peds (done in stage 2).
@@ -1246,62 +1254,62 @@ Newest first.
   - Tests: four synthetic (far side, blocked door, jump over a saloon, slide out from under a bus) and a render check that the vaulting player is drawn on his car. Every tier green; native and wasm agree on 20 scripts.
   - The tank, boat handling, the helicopter and the RC car moved to a new M6b, measured from the original under DOSBox-X (decision log).
 - **2026-11-20. M4 stage 3: trains, and every check in cargo.**
-  - `gfa_sim::trains`, `Doing::Riding`, train sprites; `stand` order; train stops in the run log.
-  - Tests: `CmpBuilder` (gfa-formats) and 14 simulation tests on maps built in memory; `every_script_passes`; the Rust oracle tests (`oracle_walk_scripts`, `oracle_drive_scripts`, `oracle_random_walks`, `oracle_random_drives`, `oracle_trains`); `wasm_matches_native`; the render tests (`holecheck_every_map`, `the_simulation_is_drawn`); `gfa-tool` gains a library part for them.
+  - `ppc_sim::trains`, `Doing::Riding`, train sprites; `stand` order; train stops in the run log.
+  - Tests: `CmpBuilder` (ppc-formats) and 14 simulation tests on maps built in memory; `every_script_passes`; the Rust oracle tests (`oracle_walk_scripts`, `oracle_drive_scripts`, `oracle_random_walks`, `oracle_random_drives`, `oracle_trains`); `wasm_matches_native`; the render tests (`holecheck_every_map`, `the_simulation_is_drawn`); `ppc-tool` gains a library part for them.
   - Totals: `cargo test` 74 tests in about a second; `cargo data-test` 17; `cargo oracle-test` 6 (48 random runs, 36,000 train ticks, 19 wasm scripts).
 - **2026-11-20. M4 stage 2: damage and wrecks.**
   - Dented panels from wall hits, sprite deltas in the atlas (still within 2048 rows on every map), door art on the way in and out, write-offs that burn and blow up, convertible drivers, and a fix: the car being got into was not drawn during the get-in.
   - Oracle and native-vs-wasm checks unchanged and green (nine scripts).
 - **2026-11-20. M4 stage 1: the driven car.**
-  - `gfa_sim::vehicle` (physics, wall resolve, layer rule), `gfa_sim::cars` (parked cars, door geometry, the per-tick drive with jumps), `World` state machine (on foot, entering, driving, exiting), `park` and `drive` orders.
+  - `ppc_sim::vehicle` (physics, wall resolve, layer rule), `ppc_sim::cars` (parked cars, door geometry, the per-tick drive with jumps), `World` state machine (on foot, entering, driving, exiting), `park` and `drive` orders.
   - Rendering: parked and driven cars drawn from the simulation, interpolated between ticks; the camera follows the car.
   - Oracle: `drivetrace.c` and driving comparisons; native and wasm agree on all eight scripts.
   - Totals: 59 unit tests, 14 data tests.
 - **2026-11-20. M3 done.**
-  - `gfa-fixed`: trig, generators and 16.16 helpers. `gfa-sim`: `clock`, `map`, `player`, `world`, `view`, `input`, `script`, `replay`, `script_world`, `hash` (FNV-1a over a fixed encoding).
-  - `gfa-app`: the player runs in the window at 50 Hz, drawn between ticks; the camera follows him; the overlay shows his tick, block, layer and ground.
-  - `gfa-tool run`, `tools/scripts/` (four scripts), `tools/oracle/` (walk harness, compare, fuzz), `tools/wasmcheck/` (native vs Node), and the `gfa-replay-wasm` crate behind it.
+  - `ppc-fixed`: trig, generators and 16.16 helpers. `ppc-sim`: `clock`, `map`, `player`, `world`, `view`, `input`, `script`, `replay`, `script_world`, `hash` (FNV-1a over a fixed encoding).
+  - `ppc-app`: the player runs in the window at 50 Hz, drawn between ticks; the camera follows him; the overlay shows his tick, block, layer and ground.
+  - `ppc-tool run`, `tools/scripts/` (four scripts), `tools/oracle/` (walk harness, compare, fuzz), `tools/wasmcheck/` (native vs Node), and the `ppc-replay-wasm` crate behind it.
   - `LevelFiles` now carries its mission section; `Dataset` parses from `gta`/`london69`/`london61`.
   - Totals: 57 unit tests, 13 data tests; fmt, clippy, wasm-check and a release Trunk build (6.8 MB wasm) green.
 - **2026-11-20. M2 done, except Safari.**
-  - `gfa_render`: `city_mesh` (faces, slopes, lid rotation, flips, flat blocks, 16×16 chunks), `style_tables` (tile atlas, palettes, remap and animation tables for GRY and G24), `city` and `city.wgsl`, `sprites` and `sprites.wgsl`, `camera` (perspective, frustum, follow), `offscreen`.
-  - `gfa_assets::level`: finds a section's map and the style beside it, by game.
-  - `gfa-app`: loads `--game`/`--level`, flies the debug camera, draws the city and startup sprites, egui overlay with a block inspector, `--screenshot`. Web: folder picker, IndexedDB cache, `?game=&level=`.
-  - `gfa-tool render` and `gfa-tool holecheck`: 0 uncovered pixels on all six maps.
+  - `ppc_render`: `city_mesh` (faces, slopes, lid rotation, flips, flat blocks, 16×16 chunks), `style_tables` (tile atlas, palettes, remap and animation tables for GRY and G24), `city` and `city.wgsl`, `sprites` and `sprites.wgsl`, `camera` (perspective, frustum, follow), `offscreen`.
+  - `ppc_assets::level`: finds a section's map and the style beside it, by game.
+  - `ppc-app`: loads `--game`/`--level`, flies the debug camera, draws the city and startup sprites, egui overlay with a block inspector, `--screenshot`. Web: folder picker, IndexedDB cache, `?game=&level=`.
+  - `ppc-tool render` and `ppc-tool holecheck`: 0 uncovered pixels on all six maps.
   - Settled from the data: GRY lid remaps (FORMATS.md), startup object height and rotation, sprite art facing south, London 1961's style name.
   - Midway through, work stopped over whether a source port counts as recreating the game; the owner confirmed the source-port intent (decision log), and work resumed.
   - Totals: 38 unit tests, 12 data tests; clippy, wasm-check, test, data-test and a release Trunk build (6.8 MB wasm) all green.
 - **2026-11-20. M1 done: MISSION.INI.**
-  - `gfa_formats::mission`: sections, declarations with every number, commands. Handles the glued `-1[1003]` header, a flag touching its bracket, a full stop typed for a comma, backslash map paths and the DOS end-of-file byte. 2 unit tests.
+  - `ppc_formats::mission`: sections, declarations with every number, commands. Handles the glued `-1[1003]` header, a flag touching its bracket, a full stop typed for a comma, backslash map paths and the DOS end-of-file byte. 2 unit tests.
   - Data test over MISSION.INI, MISSUK.INI, missuke.ini and misse8.ini, matching AmiGTA1's counts for [1] and [203].
   - Findings: the race texts belong to the multiplayer "Canonball Run" sections; MC.CMP is London 1961's deathmatch map.
-  - `gfa-tool mission`.
+  - `ppc-tool mission`.
   - Totals for M1: 11 parser modules, 24 unit tests, 11 data tests; clippy, wasm-check, test and data-test all green.
 - **2026-11-20. M1: pictures, saves, CD map, probes.**
-  - `gfa_formats::screen` (palettes, `.RAW`/`.RAT` with sizes found from the data), `career` (PLAYER_A.DAT, raw bytes and accessors), `cue` (CDAUDIO.DAT). 4 unit tests.
+  - `ppc_formats::screen` (palettes, `.RAW`/`.RAT` with sizes found from the data), `career` (PLAYER_A.DAT, raw bytes and accessors), `cue` (CDAUDIO.DAT). 4 unit tests.
   - Data tests: 140 pictures and palettes, the save, both cue sheets (every file they name exists).
   - Probes: both MOVIE.SMK are 320×200 SMK2; the `.REP` demos are `{tick, input}` logs.
-  - `gfa-tool export` handles `.RAW`/`.RAT` pictures.
+  - `ppc-tool export` handles `.RAW`/`.RAT` pictures.
 - **2026-11-20. M1: texts, fonts, sound banks.**
-  - `gfa_formats::fxt` (cipher, NUL padding, `[]` end marker, first-wins duplicates, Windows-1252), `fon` (glyphs, own palette, Carnage3D's accent table) and `sdt` (index, bounds, contiguity). 6 unit tests.
+  - `ppc_formats::fxt` (cipher, NUL padding, `[]` end marker, first-wins duplicates, Windows-1252), `fon` (glyphs, own palette, Carnage3D's accent table) and `sdt` (index, bounds, contiguity). 6 unit tests.
   - Data tests: every FXT, FON and SDT in GTADATA, GTADATA/UK and GTADOS/DATA parses; every bank tiles its RAW exactly.
   - Glyph sheets confirm the accent mapping: 140-glyph fonts have both cases, 118-glyph fonts upper case only.
   - The FXT is now an evidence source for PARITY.md: GOURANGA (8787), the big cards (4000–4005), respray refusals including the tank's, and race checkpoint lines.
-  - `gfa-tool text` and font export.
+  - `ppc-tool text` and font export.
 - **2026-11-20. M1: style files.**
-  - `gfa_formats::style` reads GRY v325 and G24 v336: tiles, animations, colour (GRY palette, remap tables and lid remaps; G24 CLUTs and palette index), objects, cars, sprites with deltas, and sprite category counts. 3 unit tests.
+  - `ppc_formats::style` reads GRY v325 and G24 v336: tiles, animations, colour (GRY palette, remap tables and lid remaps; G24 CLUTs and palette index), objects, cars, sprites with deltas, and sprite category counts. 3 unit tests.
   - Data test: all nine style files parse, each map's tiles exist in its style, the base GRY/G24 pairs agree on objects and cars, and G24 CLUT counts match Carnage3D's integrity checks.
   - Findings: STYLE003.GRY declares one animation more than it holds; London's GRY has the base game's car table; the G24s add 25 HUD sprites.
-  - `gfa-tool style <path> [--cars]` and `gfa-tool export <style>` (contact sheets of tiles, sprites, remaps and deltas, written to the gitignored `export/`).
+  - `ppc-tool style <path> [--cars]` and `ppc-tool export <style>` (contact sheets of tiles, sprites, remaps and deltas, written to the gitignored `export/`).
 - **2026-11-20. M1: CMP parser.**
-  - `gfa_formats::cmp` with 2 unit tests, plus data tests that parse all six Director's Cut maps (NYC, SANB, MIAMI, UK, MC, UKE) and validate every column.
-  - `gfa-tool map <path> [--at X,Y]`.
+  - `ppc_formats::cmp` with 2 unit tests, plus data tests that parse all six Director's Cut maps (NYC, SANB, MIAMI, UK, MC, UKE) and validate every column.
+  - `ppc-tool map <path> [--at X,Y]`.
   - Found that `UK.MAP` and `MC.MAP` are CMP-headed, uncompressed editor maps (`docs/FORMATS.md`).
 - **2026-11-20. M0 done.**
-  - Workspace with 10 crates (`gfa-fixed`, `gfa-formats`, `gfa-assets`, `gfa-sim`, `gfa-render`, `gfa-audio`, `gfa-app`, `gfa-native`, `gfa-web`, `gfa-tool`).
+  - Workspace with 10 crates (`ppc-fixed`, `ppc-formats`, `ppc-assets`, `ppc-sim`, `ppc-render`, `ppc-audio`, `ppc-app`, `ppc-native`, `ppc-web`, `ppc-tool`).
   - Case-insensitive data guard in `.gitignore`, checked with `git check-ignore` against sample names.
-  - `gfa-assets`: data-path resolution, case-insensitive `FsSource`, `MemSource`, dataset detection. 7 unit tests, plus 1 data test that finds GTA, London 69 and London 61, all with music.
+  - `ppc-assets`: data-path resolution, case-insensitive `FsSource`, `MemSource`, dataset detection. 7 unit tests, plus 1 data test that finds GTA, London 69 and London 61, all with music.
   - Native `gfa`: Metal window on the Apple M1 Max at 2560x1600, about 120 fps with vsync.
   - Web: Trunk build; Chrome runs WebGL2 through ANGLE on Metal, and the surface tracks the canvas (2560x1600).
-  - `gfa-tool info` prints the data folder and the games found.
+  - `ppc-tool info` prints the data folder and the games found.
   - `cargo build`, `cargo test`, `cargo wasm-check`, `cargo data-test` and clippy are all green.

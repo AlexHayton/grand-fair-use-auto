@@ -18,7 +18,7 @@ This plan covers manual checks in `GTA8.EXE` under DOSBox-X for the special ped 
    - So a line run over in one pass pays 12,700 + 12,300 = **25,000**.
 5. **When the leader dies,** the others stop following: their brain switches to what AmiGTA1 calls "flee". They still count as Krishnas for the score.
 
-Points 3 and 4 run against gfa-sim and AmiGTA1. Both pay a run-over streak of anything but passers-by as 100, 200, 300 …, and gfa-sim gives GOURANGA (+500) for any 4 people run over in a streak. The popups in K2 settle which is right.
+Points 3 and 4 run against ppc-sim and AmiGTA1. Both pay a run-over streak of anything but passers-by as 100, 200, 300 …, and ppc-sim gives GOURANGA (+500) for any 4 people run over in a streak. The popups in K2 settle which is right.
 
 ## Results so far (owner, 2026-11-27)
 
@@ -31,7 +31,7 @@ Points 3 and 4 run against gfa-sim and AmiGTA1. Both pay a run-over streak of an
   - **The timing waits for M8**, with the passer-by spawner it depends on (K5 and K7's timing).
 - **K6.** Each weapon's first popup gave its base, and every one doubled. K6c (the score) was skipped.
   - **Machine gun:** 200, 400, 800 …, and GOURANGA! appeared. A gun reports "shot" (base 2), and GOURANGA! comes from any weapon, as the code says.
-  - **Rocket:** 300, 600, 1200 …. A rocket's victims count as blown up (base 3), not burnt, as gfa-sim already has it. No GOURANGA!, because one rocket could not catch all 7.
+  - **Rocket:** 300, 600, 1200 …. A rocket's victims count as blown up (base 3), not burnt, as ppc-sim already has it. No GOURANGA!, because one rocket could not catch all 7.
   - **Flamethrower:** 1000, 2000, 4000 …: burnt (base 10). Not all 7 could be caught in one go, so GOURANGA! by fire is untested.
   - **GOURANGA! by rocket or by fire** was not tested; it is taken as an educated guess (owner, 2026-11-27). Both give it, as the machine gun did: the code counts only the Krishnas in the streak, not how they died. At ×1 that is 50,400 by rocket and 139,300 by fire (the table in K6).
 - **K7.** Starting from 0 at ×1, a whole line run over in one pass gave exactly **25,000**. That confirms the 12,300 bonus.
@@ -40,7 +40,7 @@ Points 3 and 4 run against gfa-sim and AmiGTA1. Both pay a run-over streak of an
   - they don't bump into the buildings;
   - the gaps stay the same through a corner.
 - **Seen in K9: the leader follows the player.** When the owner stood near the leader, he started to follow the player. The code bears it out (`0xbb2e6`): each tick the leader looks within half a block of himself, and if the first person he finds is the player, he follows him.
-- **Ported to gfa-sim (2026-11-27)** with all of the above (`docs/M6B_PROBES.md`, the decision log).
+- **Ported to ppc-sim (2026-11-27)** with all of the above (`docs/M6B_PROBES.md`, the decision log).
 - **From the owner's play of the game:** traffic stops when a line crosses the road, and a Krishna killed by traffic pays the player nothing.
 
 ## Setup
@@ -50,7 +50,7 @@ Points 3 and 4 run against gfa-sim and AmiGTA1. Both pay a run-over streak of an
 - The overlay is already built in `tools/dosprobe/build/overlays/arena`. If it is missing, rebuild it with:
 
 ```
-cargo run -p gfa-tool -- probe-overlay arena --out tools/dosprobe/build/overlays/arena
+cargo run -p ppc-tool -- probe-overlay arena --out tools/dosprobe/build/overlays/arena
 ```
 
 Start it with:
@@ -140,8 +140,8 @@ A new line should appear about 20 s after the last leader died.
 
 ## K6. Weapons (arena, name `suckmyrocket`)
 
-**What this checks.** K2 settled the doubling for a run-over. A kill's points are 100 × a base × the doubling, and the base comes from *how* he died: the game passes a "reason" with each death. The code maps reasons to bases (shot 2, blown up 3, burnt 10), but not which reason each weapon reports. gfa-sim guesses from AmiGTA1: the guns report "shot", a rocket "blown up" and the flamethrower "burnt". K6 checks three things:
-- **Which reason each weapon reports.** The first popup gives the base directly: 200 means shot, 300 blown up, 1000 burnt. A rocket's victims might count as burnt, since its blast sets people alight. If so, gfa-sim pays every rocket kill wrong, Krishnas or not.
+**What this checks.** K2 settled the doubling for a run-over. A kill's points are 100 × a base × the doubling, and the base comes from *how* he died: the game passes a "reason" with each death. The code maps reasons to bases (shot 2, blown up 3, burnt 10), but not which reason each weapon reports. ppc-sim guesses from AmiGTA1: the guns report "shot", a rocket "blown up" and the flamethrower "burnt". K6 checks three things:
+- **Which reason each weapon reports.** The first popup gives the base directly: 200 means shot, 300 blown up, 1000 burnt. A rocket's victims might count as burnt, since its blast sets people alight. If so, ppc-sim pays every rocket kill wrong, Krishnas or not.
 - **That several deaths at once are separate steps.** A rocket that kills 3 at once should show 300, 600 and 1200 together, not three 300s.
 - **That GOURANGA! comes from any weapon.** The bonus checks only the count of Krishnas in the streak, not how they died. Each kill has to come within about half a second of the one before; how long the whole streak takes doesn't matter. A burning man runs about before he dies, so fire can spread the deaths out and break the streak.
 
@@ -185,7 +185,7 @@ What is left is the total for a whole line run over in one pass. Expected: 100 �
 Build the overlay, if it is missing, and start it:
 
 ```
-cargo run -p gfa-tool -- probe-overlay corners --out tools/dosprobe/build/overlays/corners
+cargo run -p ppc-tool -- probe-overlay corners --out tools/dosprobe/build/overlays/corners
 python3 tools/dosprobe/run.py --interactive --cycles 150000 \
   --overlay tools/dosprobe/build/overlays/corners
 ```
@@ -231,5 +231,3 @@ Note anything odd too, with the test it happened in. For example:
 - the spawn count and the number of groups
 - the score and multiplier
 - each Krishna's place in the line and position.
-
-`gta8.py refs` and `gta8.py dis` show the code behind the rules above. `dis` needs `pip install capstone`.
