@@ -1,6 +1,6 @@
 [package]
 name = "gfa-web"
-description = "Grand Fair Use Auto in the browser (WebGL2)"
+description = "Payphone City in the browser (WebGL2)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

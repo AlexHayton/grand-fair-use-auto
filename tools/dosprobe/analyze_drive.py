@@ -21,7 +21,7 @@ world y is not measured; the heading is.
 
     analyze_drive.py OUT_DIR --prefix accel --prefix coast --csv out.csv
 
-Grand Fair Use Auto, MIT.
+Payphone City, MIT.
 """
 
 import argparse

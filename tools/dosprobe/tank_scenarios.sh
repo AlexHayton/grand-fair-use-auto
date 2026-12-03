@@ -31,7 +31,7 @@
 #
 #     tools/dosprobe/tank_scenarios.sh            # all, into build/overlays/
 #
-# Grand Fair Use Auto, MIT.
+# Payphone City, MIT.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$here/build/overlays"

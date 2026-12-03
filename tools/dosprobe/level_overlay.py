@@ -21,7 +21,7 @@ given directory.
     level_overlay.py --section 202 --player 248,132,4 --donowt 603-610 \\
         --out build/overlays/vc_tank_calm
 
-Grand Fair Use Auto, MIT.
+Payphone City, MIT.
 """
 
 import argparse

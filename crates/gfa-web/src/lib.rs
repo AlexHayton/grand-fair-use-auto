@@ -1,4 +1,4 @@
-//! Grand Fair Use Auto in the browser.
+//! Payphone City in the browser.
 //!
 //! Built with Trunk (`trunk serve` in this folder). The page provides a
 //! `<canvas id="gfa-canvas">`; the game draws into it with WebGL2. The data

@@ -1,6 +1,6 @@
 [package]
 name = "gfa-native"
-description = "Grand Fair Use Auto for desktop (macOS first)"
+description = "Payphone City for desktop (macOS first)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

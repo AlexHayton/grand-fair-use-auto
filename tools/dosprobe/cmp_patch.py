@@ -21,7 +21,7 @@ copied byte for byte. Layout as in crates/gfa-formats/src/cmp.rs:
 
     cmp_patch.py --map MIAMI.CMP --field 96-99,26-98 --out build/overlays/tank_range
 
-Grand Fair Use Auto, MIT.
+Payphone City, MIT.
 """
 
 import argparse

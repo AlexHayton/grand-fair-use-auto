@@ -1,4 +1,4 @@
-//! `gfa`: Payphone City / Grand Fair Use Auto for desktop.
+//! `gfa`: Payphone City for desktop.
 //!
 //! Launches into the responsive Super Mario All-Stars style launcher menu by
 //! default, scanning configured and standard local directories passively for
@@ -18,7 +18,7 @@ use gfa_assets::datapath::program_dirs;
 use gfa_assets::packs;
 use gfa_assets::{DataPath, DataPathError, DataPathOrigin, Dataset};
 
-/// Payphone City / Grand Fair Use Auto: original campaign + local 1997-era data packs.
+/// Payphone City: original campaign + local 1997-era data packs.
 #[derive(Parser)]
 #[command(version)]
 struct Args {

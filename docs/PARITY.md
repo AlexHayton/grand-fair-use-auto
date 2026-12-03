@@ -1,7 +1,7 @@
 # Parity ledger
 
 Tracks every feature of the original game: what AmiGTA1 (our behavioural
-source) does with it, and where Grand Fair Use Auto stands. Update a row when
+source) does with it, and where Payphone City stands. Update a row when
 its state changes, and put the evidence in the last column.
 
 **Original**

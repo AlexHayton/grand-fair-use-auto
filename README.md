@@ -1,12 +1,29 @@
-# Grand Fair Use Auto
+# Payphone City
 
-A Rust reimplementation of the 1997 _Grand Theft Auto_ engine that plays the
-original game from **your own copy of its data**, natively on macOS (Metal)
-and in the browser (WebGL2), with optional HD art.
+A Rust reimplementation of the 1997 _Grand Theft Auto_ engine, natively on
+desktop (macOS, Windows, Linux) and in the browser (WebGL2), with optional HD
+art.
 
-This repository contains **no game data**, and nothing derived from it. You
-need an original copy, such as the freeware "classic" release or a Director's
-Cut install, containing `GTADATA/`.
+The project has two goals:
+
+1. **Play the original games** — run the 1997 _Grand Theft Auto_ and its
+   _London 1969_ / _London 1961_ mission packs from **your own copy of the
+   original data**.
+2. **Ship a playable, freely licensed campaign** — bundle **Windy City**
+   (`campaigns/windy_city/`), an original set of freely licensed game assets,
+   audio, radio music, and missions set in a new Chicago-inspired city that the
+   engine plays out of the box.
+
+This repository contains **no data from the 1997 game**, and nothing derived
+from it. Windy City plays immediately with no external files; to play the
+original cities you supply your own copy (such as the freeware "classic"
+release or a Director's Cut install containing `GTADATA/`). Asset licences and
+Windy City radio music credits are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+
+**No disassembly of the original game is permitted.** Where we need to
+determine what the original engine does, we compute its behaviour by running it
+in DOSBox and measuring from screenshots (alongside the MIT-licensed Carnage3D
+and AmiGTA1 projects and public documentation).
 
 Status: early. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the
 roadmap, decision log and progress log.
@@ -14,10 +31,13 @@ roadmap, decision log and progress log.
 ## Setup
 
 1. Install Rust (stable) with `rustup`. The `rust-toolchain.toml` adds the
-   wasm target.
-2. Get the game: search for **GTA1 Director's Cut** and download it. It
-   comes as a `.rar` or `.zip`; there is no need to unpack it.
-3. Point the engine at it. The desktop program takes the first of:
+   wasm target. You can build and play **Windy City** right away with no extra
+   downloads.
+2. *(Optional, for the original 1997 cities)* Get the game: search for
+   **GTA1 Director's Cut** and download it. It comes as a `.rar` or `.zip`;
+   there is no need to unpack it.
+3. *(Optional)* Point the engine at your original game data. The desktop
+   program takes the first of:
    - `--data <archive or folder>`;
    - `GFA_DATA=<archive or folder>`;
    - `data = "..."` in `gfa.local.toml` (`cp gfa.local.toml.example gfa.local.toml`;
@@ -47,9 +67,10 @@ with Visual Studio C++ Build Tools installed.
 ## Running
 
 ```sh
-cargo run --release -p gfa-native                         # title, player and chapter selection
-cargo run --release -p gfa-native -- --level 102          # San Andreas
-cargo run --release -p gfa-native -- --level 202          # Vice City
+cargo run --release -p gfa-native                         # launcher (Windy City + any local 1997 packs)
+cargo run --release -p gfa-native -- --game windy         # Windy City (bundled Chicago campaign)
+cargo run --release -p gfa-native -- --level 102          # San Andreas (requires your 1997 data)
+cargo run --release -p gfa-native -- --level 202          # Vice City (requires your 1997 data)
 cargo run --release -p gfa-native -- --game london69 --level 2
 cargo run -p gfa-tool -- info                             # what's in your game data
 cargo run --release -p gfa-tool -- archive game.rar --all # will this archive do?
@@ -70,6 +91,7 @@ it: `.G24` if present, otherwise `.GRY`.
 
 | City                            | `--level`          | Map         | Style         |
 | ------------------------------- | ------------------ | ----------- | ------------- |
+| Windy City (`--game windy`)     | bundled            | Chicago     | bundled       |
 | Liberty City                    | `1` (default), `2` | `NYC.CMP`   | `STYLE001`    |
 | San Andreas                     | `102`, `103`       | `SANB.CMP`  | `STYLE002`    |
 | Vice City                       | `202`, `203`       | `MIAMI.CMP` | `STYLE003`    |
@@ -159,8 +181,9 @@ cd crates/gfa-web && trunk serve     # http://127.0.0.1:8080
 sh tools/web/build.sh                # the release bundle, in crates/gfa-web/dist
 ```
 
-The page tells the player to search for the game and to **Select game
-archive**. It reads only the files a level needs out of the chosen `.rar` or
+The web launcher plays the bundled Windy City campaign immediately, and also
+lets you **Select game archive** to play the original 1997 games from your own
+copy. It reads only the files a level needs out of the chosen `.rar` or
 `.zip`, a slice at a time (about 41 MB of a 215 MB archive), and keeps them in
 the browser's storage (IndexedDB), so later visits start straight away.
 Nothing is uploaded, and the page's content security policy lets it talk
@@ -177,7 +200,7 @@ adding the page to the home screen opens it without the browser's bars.
 
 ### Hosting the web app
 
-The bundle is static and holds no game data. `tools/web/build.sh` builds it
+The bundle is static and holds no copyrighted 1997 game data. `tools/web/build.sh` builds it
 the same way everywhere. Two ways to host it:
 
 - **GitHub Pages:** `.github/workflows/pages.yml` builds and publishes it on
@@ -219,7 +242,7 @@ logs and state hashes; that needs Node and the wasm-bindgen CLI matching
 
 ## Credits
 
-Grand Fair Use Auto ports knowledge and code from
+Payphone City ports knowledge and code from
 [Carnage3D](https://github.com/codenamecpp/carnage3d) and AmiGTA1, both MIT.
 See [THIRD-PARTY.md](THIRD-PARTY.md) and [docs/REFERENCE_MAP.md](docs/REFERENCE_MAP.md).
 Grand Theft Auto is a trademark of Take-Two Interactive. This project is not

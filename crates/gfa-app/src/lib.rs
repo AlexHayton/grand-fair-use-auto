@@ -302,10 +302,12 @@ impl App {
         // full-window sizing: a phone then shows only the canvas's top-left
         // corner, as if zoomed in, with the player off-screen.
         #[cfg(not(target_arch = "wasm32"))]
-        let attrs = attrs.with_inner_size(winit::dpi::LogicalSize::new(
-            f64::from(self.config.size.0),
-            f64::from(self.config.size.1),
-        ));
+        let attrs = attrs
+            .with_inner_size(winit::dpi::LogicalSize::new(
+                f64::from(self.config.size.0),
+                f64::from(self.config.size.1),
+            ))
+            .with_window_icon(load_window_icon());
         #[cfg(target_arch = "wasm32")]
         let attrs = web::attach_canvas(attrs);
 
@@ -1961,4 +1963,26 @@ pub fn run_web(canvas_id: &str) {
     });
     let app = App::new(web::config_from_url(), event_loop.create_proxy());
     event_loop.spawn_app(app);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_window_icon() -> Option<winit::window::Icon> {
+    const ICON_PNG: &[u8] = include_bytes!("../../../assets/icon/payphone-city-64.png");
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(ICON_PNG));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => buf[..info.buffer_size()].to_vec(),
+        png::ColorType::Rgb => {
+            let mut out = Vec::with_capacity((info.width * info.height * 4) as usize);
+            for chunk in buf[..info.buffer_size()].chunks_exact(3) {
+                out.extend_from_slice(&[chunk[0], chunk[1], chunk[2], 255]);
+            }
+            out
+        }
+        _ => return None,
+    };
+    winit::window::Icon::from_rgba(rgba, info.width, info.height).ok()
 }

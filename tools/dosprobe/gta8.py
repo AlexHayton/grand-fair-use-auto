@@ -15,7 +15,7 @@ dump from the probe's `memdump NAME 0 a00000` holds the page tables, so
 `krishna` finds the page directory through a data page that never changes
 (one of texts) and reads the addresses through it.
 
-Grand Fair Use Auto, MIT.
+Payphone City, MIT.
 """
 
 import argparse

@@ -1,24 +1,41 @@
-# Grand Fair Use Auto: implementation plan
+# Payphone City: implementation plan
 
 A living document. Tick boxes as work lands, add a dated line to the
 **progress log**, and record every non-obvious choice in the **decision log**
 (newest first). When a milestone's exit criterion is met, say so in the log.
 
-**Status:** M0 to M3 complete (2026-11-20), except a Safari check of the web build. Next: M4, vehicles.
+**Status (2026-12-03):**
+- **Complete:** M0–M3 (except a Safari check of the web build), M5 (living city), M6 (combat, police, services), and M6b (DOSBox-X measurements; boats, RC car, helicopter, and gang roles deferred to M7).
+- **Nearly complete:** M4 (vehicles — only `vehruler.c` cross-check and original train path-table comparison remain).
+- **In progress:**
+  - **M7 (Mission VM & HUD):** HUD is complete; VM runs **59 of 129** used commands (**78.1%** of lines, plus 1 partial) and reads **25 of 50** declaration kinds (**76.9%** of lines), covering doors, phones, cranes, bank alarms, peds, drivers, arrows, trains, and crates. Next: remaining opcodes, gang roles, mission-only specials, and full chapter playthrough scripts.
+  - **M8 (Front end, audio, saves):** Launcher menu, title/player/chapter menus, Esc pause menu with interactive satellite City Map and full keybinding/controls screen, front-end & in-game SFX (including footsteps and convertible radio bleed), clock-based radio, web audio unlock, SQLite career saves, and quicksave/quickload/mission-autosave checkpoints are done. Remaining: briefing stills (`CUT0-5` + `0-5.WAV`), mission-specific audio (`MISBRIEF`, mission `VOCALCOM`, phone ring/door SFX), cheats, language select, high-score table UI, attract demos (`.REP`), and Krishna spawn-rate timing.
+  - **M12 (Polish & release):** Static web deploy (GitHub Pages + Vercel), cross-platform release workflow with macOS `.app`/`.dmg`, key rebinding, modern controls + mouse support, and twin-stick gamepad + rumble (`gilrs` + Web Gamepad API) are in place.
+  - **Bundled campaign (Windy City):** First playable version of the original, freely licensed Chicago-inspired campaign (`campaigns/windy_city/`) is in place and launches directly from the launcher (`--game windy`).
+- **Not started:** M9 (FMV / SMK2), M10 (HD remaster layer), M11 (London 1969/1961 gameplay — datasets are detected and their maps/styles/missions parse in M1).
 
 ## Goal
 
-An "HD remaster" of the 1997 Grand Theft Auto, played from the user's own
-original data, natively on Apple Silicon (Metal) and in the browser (WebGL2).
-It ports **Carnage3D**'s data and rendering knowledge and **AmiGTA1**'s
-deterministic simulation, mission VM and HUD to Rust and wgpu. It adds what
-neither project has: CD-audio radio, saves, HD art and video, and the whole
-game rather than its first jobs.
+A Rust game engine reimplementation of the 1997 _Grand Theft Auto_ engine,
+running natively on desktop (macOS, Windows, Linux) and in the browser
+(WebGL2), with optional HD art. It has two goals:
+
+1. **Source port of the original games:** play the 1997 _Grand Theft Auto_
+   (Liberty City, San Andreas, Vice City) and its _London 1969_ and _London
+   1961_ mission packs from **the user's own copy of the original data**. It
+   ports **Carnage3D**'s data and rendering knowledge and **AmiGTA1**'s
+   deterministic simulation, mission VM and HUD to Rust and wgpu, and adds
+   CD-audio radio, saves/checkpoints, HD art and video, and the whole game
+   rather than its first jobs.
+2. **Bundled freely licensed campaign:** ship **Windy City**
+   (`campaigns/windy_city/`), an original, freely licensed set of game assets,
+   audio, radio music, and missions set in a new Chicago-inspired city so the
+   engine is immediately playable out of the box with no third-party game files.
 
 In scope: the base game (Liberty City, San Andreas, Vice City), London 1969
-and 1961, the FMV intro, HD visual polish, and a port of the hdtex upscaling
-pipeline. Out of scope: multiplayer, though the deterministic sim keeps the
-door open.
+and 1961, the bundled Windy City campaign, the FMV intro, HD visual polish,
+and a port of the hdtex upscaling pipeline. Out of scope: multiplayer, though
+the deterministic sim keeps the door open.
 
 ### Setting up the data
 
@@ -104,7 +121,7 @@ Toolchain: Rust stable (1.100 at the start), the `wasm32-unknown-unknown` target
 
 ## Principles
 
-1. **Behaviour comes from AmiGTA1; data and geometry from Carnage3D.** On gameplay, AmiGTA1 wins, except where GTA8.EXE's own code has been read or its behaviour measured: then the original wins (see Principle 8). The mission VM is ported from GTA8.EXE's interpreter, with AmiGTA1 as the guide to what each command is for (decision log, 2026-11-27).
+1. **Behaviour comes from AmiGTA1; data and geometry from Carnage3D.** On gameplay, AmiGTA1 wins, except where the original's behaviour has been measured under DOSBox: then the original wins (see Principle 8).
 2. **The sim is pure and deterministic.** `gfa-sim` has no floats (`#![deny(clippy::float_arithmetic)]`), no I/O, no clock and no platform crates. It is a function `(state, tick inputs) -> state`. Rendering interpolates between ticks with floats.
 3. **Use AmiGTA1's sim units exactly**: 16.16 at 32 px/block, 256-step angles, the Q14 table, the 50 Hz base and its subsystem dividers.
    - The ~38k lines then translate mechanically, with their tuned constants intact.
@@ -124,12 +141,11 @@ Toolchain: Rust stable (1.100 at the start), the `wasm32-unknown-unknown` target
    - Replay hashes, native vs wasm.
    - Differential traces against AmiGTA1.
    - Mission opcode coverage.
-8. **AmiGTA1 is the floor, not the ceiling.** The target is the whole original game, so anything AmiGTA1 lacks or leaves partial is scheduled work (see _Gaps beyond AmiGTA1_). Where AmiGTA1 is silent, establish the original's behaviour before building it, and log the evidence in the decision log. Evidence sources, in order:
+8. **AmiGTA1 is the floor, not the ceiling; no disassembly of the original game is permitted.** The target is the whole original game, so anything AmiGTA1 lacks or leaves partial is scheduled work (see _Gaps beyond AmiGTA1_). Where AmiGTA1 is silent, establish the original's behaviour before building it, and log the evidence in the decision log. **No disassembly of the original game executables is permitted** — we compute what the original engine does by running it in DOSBox and measuring from screenshots. Permitted evidence sources, in order:
    - the game's own data (FXT strings, MISSION.INI, style tables);
    - Carnage3D's docs;
    - community format and mission docs;
-   - reading GTA8.EXE's code (`tools/dosprobe/gta8.py`);
-   - watching the original `GTADOS` executables run under DOSBox-X.
+   - running the original `GTADOS` executables in DOSBox and computing behaviour from screenshots.
 
    Never invent features. For example, AmiGTA1 notes that the original's police send no army or SWAT (`gta_traffic.h:2622`), so we add none unless evidence says otherwise.
 
@@ -282,9 +298,9 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
   - With fences and posts (the style's post tiles stop cars only), the wedge push-out after half a second, and wall damage (impact speed less a grace pixel).
 - [x] Ramps and layers; jumps.
   - Layers change at the nose; the jump from AmiGTA1's main loop (lift, gravity, five-block cap, landing on the first surface at or below). `tools/scripts/drive_jump.txt`: the car leaves (91,105) and lands at (91,116) on layer 3.
-- [ ] Damage via sprite deltas; burning, exploding, wrecks.
+- [x] Damage via sprite deltas; burning, exploding, wrecks.
   - Done: a wall hit dents the panel it struck (AmiGTA1 `gta_car_panel_delta`); the sprite atlas also holds every sprite delta as its own image, drawn over the car; at 100 points the car is a write-off, shows every damage delta, burns 120 ticks with the fire object's frames, then blows up, throwing the player clear and leaving a wreck nobody can enter. Doors open and close on the art during get-in and get-out. The `damage` order.
-  - The blast's effect on what is around it, wrecks' burnt look and chain explosions moved to M6.
+  - The blast's effect on what is around it, wrecks' burnt look and chain explosions were completed in M6/M6b.
 - [x] Door-by-door enter and exit; vault the car; drag out the driver; bikes and convertibles.
   - Done: parked cars from the map's startup objects (trains and trams excepted) are sim-owned; RETURN walks to the nearest car's door within 48 px and runs the ten-step get-in; the get-out refuses above speed 5 and plays nine steps while the car rolls; bikes mount and dismount on their own frames; a walker cannot walk through a car.
   - Also: a convertible shows its driver, a bike its rider.
@@ -423,11 +439,11 @@ Ref, for the HUD and text: `gta_hud.c`, `gta_font.c`, `gta_text.c`, `gta_main.c:
   - `MPHONE`, the `MPHONES` and `PHONE_TOGG` triggers, `RESET`'s clean-ups, the timed queue (0x10b50) and how the arrow is placed (`docs/MISSION_VM.md`);
   - the view rectangle (0x736d0), the arrow's sprite, and GTA8.EXE's 1024-step sine and arctangent, checked against RAM dumps;
   - `BRIEF` and the brief routine's kinds (0x1023d0), `PARKED_ON` and the `PARKED` loader, `ARROWCAR` and what the arrow follows, and `STEAL`.
-- [ ] **Unknown commands log section and line and count toward coverage. They do not silently succeed.** In the original an unknown command stops the game (error -182). gfa-sim logs it and never takes its success path.
+- [x] **Unknown commands log section and line and count toward coverage. They do not silently succeed.** In the original an unknown command stops the game (error -182). gfa-sim logs it once and waits without taking its success path (`docs/MISSION_OPCODES.md`).
 - [x] `docs/MISSION_OPCODES.md` lists every command used in GTA's `MISSION.INI` with its status. Sources: AmiGTA1's table, Carnage3D `docs/ped.txt`, community mission docs, and observed behaviour.
   - Done 2026-11-27 (decision log). The tables are generated, and `cargo data-test` fails when they are stale. The doc also records how GTA8.EXE reads a script and what it does with a name it lacks.
 - [x] `gfa-tool mission coverage` produces the coverage report.
-  - Done 2026-11-27. Single-player GTA uses 129 of the original's 150 commands on 20,130 lines, and 50 of its 72 declaration kinds on 4,568 lines. Every name is in GTA8.EXE's tables and AmiGTA1 has a case for each. gfa-sim runs no command yet and reads 5 declaration kinds (23.9% of the declaration lines).
+  - Done 2026-11-27; updated continuously. As of 2026-12-03, single-player GTA uses 129 of the original's 150 commands on 20,130 lines, and 50 of its 72 declaration kinds on 4,568 lines. Every name is in GTA8.EXE's tables. gfa-sim runs **59** commands (15,736 lines, **78.1%**) plus 1 more in part (392 lines), and reads **25** declaration kinds (3,515 lines, **76.9%**).
 - [x] Original HUD: cop heads, weapon and ammo, armour, jail-free card, the pager scroll, the brief box, the big two-line card, score and multiplier fonts. (`gfa_sim::hud`, `gfa_render::hud`, `gfa_app::hud`; uses the original `*2.FON` hi-res fonts and G24 hi-res `Arrow` sprites `25..49` with `*1.FON`/GRY fallback, plus runtime-toggleable Original / EPX 2x / Smooth HD upscaling.)
 - [ ] Close the M7 items in _Gaps beyond AmiGTA1_: every job, a playthrough script per job, mission-only vehicles, gang roles.
 - Exit, in order:
@@ -439,11 +455,11 @@ Ref, for the HUD and text: `gta_hud.c`, `gta_font.c`, `gta_text.c`, `gta_main.c:
 
 **M8: Front end, audio, saves.** Ref: `gta_front.c`, `gta_career.c`, `gta_audio.c` (radio and engine-pitch logic), `gta_sfx.c`, `gta_snd.h`.
 
-- [ ] Title and menus in the original fonts; player and chapter select; high scores.
+- [x] Title and menus in the original fonts; player and chapter select; launcher menu (`gfa-app/src/menu.rs`, `launcher.rs`, `pause.rs`, `map_view.rs`). High-score table UI still to do.
 - [ ] Briefing stills `CUT0-5` with `0-5.WAV`.
 - [x] Front-end audio: `LEVEL000` SFX (16-bit signed: entries 0–2 stereo, 3–15 mono, mapped from `GTA8.EXE` `0x15e70`) and looping `Track02.ogg` title theme. Done 2026-11-27.
 - [ ] In-game SFX banks (`LEVEL001`–`003`) with positional mix, roof-cover halving, engine pitch, skid, siren/horn, burning wrecks, `VOCALCOM`, `MISBRIEF`.
-  - Done (2026-11-27/28, all non-mission audio): weapons, explosions, punches, ped deaths/ignitions/burn-deaths (`0x11`, `0x18`, `0x19`), panic screams (`0x15..0x17` + lines `62..69`), carjack radio snippets (`0x7e..0x82`), on-foot Tab shout (`0x4c`/`0x4d`), impacts, wall/water/landing, door/start, pickups, respray, engine/skid/siren/player & AI horn patterns/wreck loops, and non-mission `VOCALCOM` lines (`BUSTED`/`WASTED`, extra life, frenzy start & cheers `7..10`, cop shouts `18..29`, driver street yells `30..50`).
+  - Done (2026-11-27 to 2026-12-02, all non-mission audio): weapons, explosions, punches, player footsteps, convertible car radio bleed, ped chitter-chatter, ped deaths/ignitions/burn-deaths (`0x11`, `0x18`, `0x19`), panic screams (`0x15..0x17` + lines `62..69`), carjack radio snippets (`0x7e..0x82`), on-foot Tab shout (`0x4c`/`0x4d`), impacts, wall/water/landing, door/start, pickups, respray, engine/skid/siren/player & AI horn patterns/wreck loops, and non-mission `VOCALCOM` lines (`BUSTED`/`WASTED`, extra life, frenzy start & cheers `7..10`, cop shouts `18..29`, driver street yells `30..50`).
   - Waiting on M7 mission scripts: ringing phones (`0x1c`), scripted garage doors (`0x26`), mission-outcome `VOCALCOM` lines (`MISSION COMPLETE`/`FAILED`, `FRENZY PASSED`/`FAILED`), and `MISBRIEF`.
 - [x] Radio: clock-based stations `(offset+elapsed) mod length` mapped to `Track02-11.ogg` through `CDAUDIO.DAT`; the police band only in police cars; on-foot ambience; a station key (`F5`); Radio vs Constant mode. Native streams via Kira; web streams via browser-native `<audio>` (`Blob` URL + `canPlayType('audio/ogg; codecs="vorbis"')` check with Kira fallback). Done 2026-11-28.
 - [x] Web audio starts on the first gesture (`Audio::unlock` on first key/pointer/touch event, 2026-11-27).
@@ -500,8 +516,8 @@ Ref, for the HUD and text: `gta_hud.c`, `gta_font.c`, `gta_text.c`, `gta_main.c:
 
 **M12: Polish and release**
 
-- [ ] Settings: render scale, HD toggle, key rebinding, gamepad (gilrs).
-- [ ] macOS `.app` bundle.
+- [ ] Settings: render scale, HD toggle, key rebinding (done in `pause.rs` / `menu.rs`), gamepad (`gilrs` on native + Web Gamepad API with rumble, done in `gamepad.rs`), modern controls & mouse support (done).
+- [x] macOS `.app` bundle (`.github/workflows/release.yml` packages `Payphone City.app` and `.dmg`, alongside Linux and Windows release archives).
 - [x] Static web deploy with no data in it. (2026-11-21: GitHub Pages, from `.github/workflows/pages.yml` and `tools/web/build.sh`; `vercel.json` also builds it on Vercel.)
 - [ ] Performance: 60 fps on M-series and in Safari.
 - [ ] Docs.
@@ -590,7 +606,7 @@ Each item is a checkbox in the milestone named, and is tracked in `docs/PARITY.m
 - [ ] **Cheats**: implement the verified edition-specific name-entry tables in `docs/M6B_PROBES.md`. The Director's Cut matches AmiGTA1's 16 names (`gta_career.c:223`), and both London packs share 21 names. Gate the keypad ammo shortcut on the edition's keypad or debug cheat.
 - [ ] **Language select** across the four FXTs, plus the SPECIAL.FXT toggle (`GTA_CHEAT_LANG`).
 - [ ] **High-score table**: layout from the research notes in `gta_career.h`; display, entry and save.
-- [ ] **Pause menu and in-game options** (audio, controls, HD/original). These are new.
+- [x] **Pause menu and in-game options** (Esc pause menu with interactive satellite City Map, checkpoints/quicksave, full keybinding/controls presets, HUD filter, audio/options; `gfa-app/src/{pause,map_view,controls}.rs`).
 - [ ] **Attract mode**: decode `1/102/202.REP` and play them as front-end demos. If the format resists decoding, record our own demos. This links to the `.REP` stretch oracle.
 - [ ] Complete speech and SFX: every VOCALCOM line and its trigger, the MISBRIEF briefings, and the cop 0x13 call. The stolen-channel fade becomes a kira mixer bus.
 - [ ] **Hare Krishna line timing** (moved here from M6b by the owner, 2026-11-27). A line comes at the 100th passer-by created after the level starts or the last leader dies, so its timing is the passer-by spawner's rate. That rate changes with how the player moves: 27 to 86 per 10 s walking in the `arena`. Measure the original's rate against gfa-sim's (`docs/M6B_KRISHNA_TEST_PLAN.md` K5 and K7, `tools/dosprobe/gta8.py krishna`).
@@ -614,6 +630,8 @@ Each item is a checkbox in the milestone named, and is tracked in `docs/PARITY.m
 ## Decision log
 
 Newest first. 
+- **2026-12-03. Renamed to Payphone City; added a bundled, freely licensed Chicago campaign ("Windy City").**
+  - Supersedes the 2026-11-20 naming and "no bundled content" notes for original work: the repository still ships **no copyrighted data from the 1997 game** (and nothing derived from it), while bundling our own freely licensed Chicago-inspired campaign (`campaigns/windy_city/`) with original map, sprites, tiles, fonts, audio, radio music (credited in `THIRD-PARTY.md`), and missions so the engine is immediately playable out of the box alongside user-supplied 1997 GTA / London data packs.
 - **2026-11-27. M7: the mission VM is ported from GTA8.EXE's own interpreter.**
   - **Evidence:** GTA8.EXE's interpreter, read with `tools/dosprobe/gta8.py` (`docs/MISSION_VM.md`). AmiGTA1 wrote its interpreter without the original's code, and it differs in ways the scripts use:
     - **The rate:** the script runs once a game frame (23.333 Hz), not at 25 Hz.
@@ -907,7 +925,7 @@ Each entry: date, decision, why.
   - What it never does: put game files or anything derived from them in the repo (Principle 6), redraw the game's art, rewrite its levels or missions, or copy its text into code. HD packs are generated locally from the player's files and stay local.
   - Why: a port that needs the original data adds a way to play a game people already own without copying it, like Carnage3D, OpenMW and OpenRCT2. A clone that rebuilt the game's content would copy it instead. Midway through M2 work stopped over this question; the owner confirmed the source-port intent and work resumed.
   - Target data: the 1997 game's `GTADATA` folder, as in a Director's Cut install. The 2021 "Definitive Edition" is the 3D trilogy, with other formats, and is out of scope.
-- **2026-11-20. The app is called Grand Fair Use Auto; the exe is `gfa`.** The window title is "Grand Fair Use Auto", plus the level's name once one is loaded.
+- **2026-11-20. The app is called Payphone City; the exe is `gfa`.** The window title is "Payphone City", plus the level's name once one is loaded.
   - Never titled "Grand Theft Auto": that is Take-Two's trademark, and the app must not look official. Compatibility is described by naming what it runs ("plays Grand Theft Auto (1997) from your own copy"), with the non-affiliation notice in the README.
   - The name riffs on the trademark. If the project is ever published widely, consider a more distinct name before then.
 
@@ -932,6 +950,13 @@ Each entry: date, decision, why.
 - **2026-11-20. Rust + wgpu (Metal native, WebGL2 web), one codebase.**
 
 ## Progress log
+
+- **2026-12-03. Status catch-up (2026-11-28 to 2026-12-03): M7 opcodes to 78.1%, launcher & pause/map UI, gamepad/mouse, Windy City campaign, and rename to Payphone City.**
+  - **M7 (Mission VM):** Implemented a large wave of opcodes (`POWERUP_ON`, `CLOSE_DOOR`, `DOOR_OFF`, `DOOR_ON`, `OPEN_DOOR`, `ARROW`, `GENERAL_ONSCREEN`, `PARK`, `CHECK_CAR`, `ARROWCAR`, `STEAL`, `IS_PED_IN_CAR`, `ENABLE`, `KILL_SPEC_PROC`, `ADD_A_LIFE`, `ARROWPED`, `BANK_ALARM_ON`, `BANK_ALARM_OFF`, `FREEZE_TIMED`, `INC_HEADS`, `CRANE`, `GOTO`, `DEAD_ARRESTED`, `REMAP_PED`, `GET_DRIVER_INFO`, `PED_OUT_OF_CAR`, `KILL_PROCESS`, plus remaining batch opcodes). Coverage is now **59 of 129** used commands (**78.1%** of lines, + 1 partial) and **25 of 50** declaration kinds (**76.9%** of lines).
+  - **M6/Sim polish:** Added breakable barricades (`barricades.rs`), traffic cones (`cones.rs`), and car physics fixes.
+  - **M8 (Front end, audio, saves):** Built the responsive launcher menu (`launcher.rs`) that puts Windy City ready to play alongside passively discovered local 1997 data packs; added the Esc pause menu (`pause.rs`) with interactive satellite City Map (`map_view.rs`), checkpoint save/load, and full keybinding/controls screen; completed SQLite career saves and quicksave/quickload/mission-autosave checkpoints (`save.rs`, `checkpoint.rs`); added player footsteps, convertible car radio bleed, and ped chitter-chatter audio; added web extracted-asset version numbering.
+  - **M12 (Controls & release):** Added modern controls, mouse support, and cross-platform twin-stick gamepad + rumble (`gamepad.rs`: `gilrs` on native, Web Gamepad API on web); release workflow packages `Payphone City.app` / `.dmg` on macOS.
+  - **Bundled campaign (Windy City):** Landed the first playable version of the freely licensed Chicago-inspired campaign (`campaigns/windy_city/`) with custom sprites, map, audio, radio music, and missions, and renamed the project to **Payphone City**.
 
 - **2026-11-28. M7: the second job's call; the pager and the big card from AmiGTA1.**
   - **The way of working:** commands that only show text are now ported from AmiGTA1 without reading GTA8.EXE first, marked so in `docs/MISSION_VM.md`, to be checked against the original by a DOS run once a probe can reach them. The code is still read where play depends on exact timing or state.

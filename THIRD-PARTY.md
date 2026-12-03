@@ -1,6 +1,6 @@
 # Third-party notices
 
-Grand Fair Use Auto is an original Rust program. It ships **no data from the
+Payphone City is an original Rust program. It ships **no data from the
 1997 game**: no maps, styles, text, sound, music, video or anything upscaled
 from them. Users supply their own copy of that game. The Windy City campaign
 (`campaigns/windy_city/`) is our own and has its own assets; the music in it
