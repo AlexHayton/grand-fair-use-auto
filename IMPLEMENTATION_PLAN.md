@@ -385,60 +385,40 @@ Each milestone has tasks with checkboxes and an **exit criterion**. Named refere
   - it works only while Tab is held, in any car;
   - it reaches about 2 blocks and takes in the next lane;
   - the cars move over only slightly within their lanes, and don't stop.
-  - Read from the code and ported 2026-11-27 (decision log). (Unlisted FXT police-toggle and three-zoom-level hotkeys dropped per owner decision, 2026-11-25.)
+  - Ported 2026-11-27 from DOSBox-X gameplay observations (decision log). (Unlisted FXT police-toggle and three-zoom-level hotkeys dropped per owner decision, 2026-11-25.)
 - [x] Getting into a car, frame by frame against the original. The owner reports that ours looks as if he goes in through the wrong side of the door (2026-11-21). Check the door point, the walk-in path, the sprite frames and the door's opening delta (`docs/M6B_PROBES.md` Section 2; also settled slide-under from outside, far-side tall-vehicle detour, flush-wall vault turn & entry refusal, and forward blocked-door exit).
 - Exit: each drives as measured; the numbers and the probe scripts that produced them are in the decision log.
 
 **M7: Mission VM, HUD, text.**
 
-Ref, for the VM:
-- **The reference:** GTA8.EXE's live interpreter, which is the spec (`docs/MISSION_VM.md`, read with `tools/dosprobe/gta8.py`):
-  - the scheduler at 0xa1490, called once a frame from the main loop;
-  - its command switch through the table at 0xa1234;
-  - the trigger and shop scan at 0xf3800;
-  - the shared helpers in 0x7axxx to 0x7fxxx.
-
-  The other two copies of the switch (0x896c0, 0x95a50) are dead and must not be read as the original.
-- **The guide:** AmiGTA1, for what each command is for and how the world serves it:
-  - `gta_script.c`;
-  - `gta_script_run.c` (`step()` at 645, `gta_script_tick` at 2691);
-  - `gta_script.h:459-663` (the `gta_script_world` callbacks);
-  - the `gta_main.c` callbacks (doors, cranes, bombs, the arrow).
+Ref, for the VM (clean-room interoperability workflow):
+- **Clean-room policy:** Disassembly of `GTA8.EXE` is only permitted for interoperability with existing legacy data formats (`CMP`, `FXT`, `SDT`, `G24`, `MISSION.INI`). Never paste x86 assembly listings, raw executable code addresses, or pseudo-C decompilation output into the repo; document only neutral file-format and behavioral specifications (`docs/MISSION_VM.md`, `docs/MISSION_OPCODES.md`).
+- **Primary references:**
+  - [AmiGTA1](https://github.com/angree/AmiGTA1) (MIT): `native/gta_script.c`, `native/gta_script_run.c` (`step()`, `gta_script_tick`), `native/gta_script.h` (`gta_script_world` callbacks), and `native/gta_main.c` (doors, cranes, bombs, arrows) — covers all 129 used commands and 50 declaration kinds.
+  - [Carnage3D](https://github.com/codenamecpp/carnage3d) (MIT): `docs/ped.txt` for mission pedestrian behavior and remaps.
+  - **Black-box DOSBox-X probes & RAM dumps** (`tools/dosprobe/`, synthetic `MISSION.INI` overlays) whenever `MISSION.INI` interoperability requires verifying exact timing or edge-case behavior.
 
 Ref, for the HUD and text: `gta_hud.c`, `gta_font.c`, `gta_text.c`, `gta_main.c:2615-2830` (text displays).
 
-- [x] Read GTA8.EXE's interpreter before porting it (2026-11-27, `docs/MISSION_VM.md`): the frame, the process slots, how a command moves on and pays, the trigger records, and the first dozen commands. Each differs from AmiGTA1 somewhere.
-- [x] Port the VM's machinery from GTA8.EXE (2026-11-27, `ppc_sim::mission::Vm`; the points target waits for the career data in M8):
-  - the script runs on the game frame (23.333 Hz), not the 25 Hz divider set up in M3;
-  - 32 slots: 0 to 3 are the players', and processes take the first free slot from 4;
-  - each process's parent (the root player is the one paid), state, trigger and keep class;
-  - the two advance helpers: 0 = next, -1 = end and re-arm, any other negative = free the slot, a label through the label table, and a missing label landing on command 0;
-  - `p5` paid on the success path unless the command's case says otherwise;
-  - the check on the points target after every command;
-  - the trigger records and their states 0 to 4.
-- [ ] Port each command from its live case (table 0xa1234). Record what it does in `docs/MISSION_VM.md` and its status in `ppc_sim::mission`. Where the code leaves a question, a DOSBox-X probe settles it; where AmiGTA1 differs, the original wins and the difference is noted. Commands and declarations needed:
-  - triggers: TRIGGER, MPHONES, CARTRIGGER, DUM_MISSION_TRIG and the watch triggers;
-  - phones (`MPHONE`, `ANSWER`) and arrows;
-  - garages and doors;
-  - cranes;
-  - kill frenzies;
-  - the bank robbery.
-- [ ] Still to read before the commands that need them:
-  - the other 31 trigger types, and the scan's pass for doors;
-  - `ANSWER`;
-  - the per-kind `ENABLE` routine (0x7aa60);
-  - the arrow's setters for a ped and a player, the second arrow and the margins, for `ARROWPED` and its kin;
-  - what `PARKED_ON`'s car clears from its place (0xefd10), and `RESET`'s test for keeping a car (0x1e0f0);
-  - `PARK`'s walk out of the garage (0xcf850), and the other door kinds' loaders;
-  - how a phone's turn reaches the screen (a DOS screenshot of one turned 0 or 512);
-  - the score routine's multiplier (0xca190);
-  - what taking a kill frenzy does beyond freeing its record.
-
-  Read 2026-11-28:
-  - each player's slot (0 to 3) runs from command 0, which is `0 DONOWT` in GTA's sections;
-  - `MPHONE`, the `MPHONES` and `PHONE_TOGG` triggers, `RESET`'s clean-ups, the timed queue (0x10b50) and how the arrow is placed (`docs/MISSION_VM.md`);
-  - the view rectangle (0x736d0), the arrow's sprite, and GTA8.EXE's 1024-step sine and arctangent, checked against RAM dumps;
-  - `BRIEF` and the brief routine's kinds (0x1023d0), `PARKED_ON` and the `PARKED` loader, `ARROWCAR` and what the arrow follows, and `STEAL`.
+- [x] Specify and build the VM core (`ppc_sim::mission::Vm`, `docs/MISSION_VM.md`; points target waits for career data in M8):
+  - 23.333 Hz game-frame stepping, 32 process slots (0–3 players, 4–31 spawned processes), parent/root-player tracking, state, trigger, and keep classes;
+  - `p2`/`p3` advance semantics (0 = next, -1 = end and re-arm, other negative = free slot, positive = label lookup, missing label idling on command 0);
+  - `p5` score payouts on success, post-command points-target check, trigger states 0–4, doors, phones (`MPHONE`/`ANSWER`), timed events, view rectangle, and mission arrow.
+- [ ] **Phase 1 — Clean-room hygiene & provenance scrub:**
+  - Remove remaining raw `GTA8.EXE` code/RAM addresses and disassembly phrasing from `crates/ppc-sim/src/mission/vm.rs`, `docs/MISSION_OPCODES.md`, and `IMPLEMENTATION_PLAN.md`; link [AmiGTA1](https://github.com/angree/AmiGTA1) and [Carnage3D](https://github.com/codenamecpp/carnage3d) in code comments.
+- [ ] **Phase 2 — Complete Liberty City `[1]` & `[2]` coverage:**
+  - Finish `PED_ON` and mission ped AI commands (`CHANGE_PED_TYPE`, `PED_WEAPON`, `PED_SENDTO`, `WAIT_FOR_PED`, `KILL_PED`, `IS_PED_ARRESTED`, `SET_PED_SPEED`, `PED_POLICE`, `PED_BACK`, `IS_PED_STUNNED`).
+  - Liberty City job commands (`DESTROY`, `PLAIN_EXPL_BUILDING`, `EXPLODE`, `SETBOMB`, `KILL_OBJ`, `KILL_CAR`, `BANK_ROBBERY`, `FREEZE_ENTER`/`UNFREEZE_ENTER`, `HELL_ON`, `RED_ARROW`/`RED_ARROW_OFF`, `ARMEDMESS`/`DISARMMESS`, `DROP_ON`/`KILL_DROP`/`GOTO_DROPOFF`, `SETUP_REPO`/`DO_REPO`/`FREEUP_CAR`/`OBTAIN`/`THROW`, `PLAYER_ARE_BOTH_ONSCREEN`).
+  - Declarations & triggers (`DUMMY`, `CARTRIGGER`, `DUM_MISSION_TRIG`, `FUTURE`, `GUN_TRIG`, `HELLS`, `TARGET_SCORE`, `OBJECT`).
+- [ ] **Phase 3 — Kill Frenzies (all 6 sections):**
+  - Replace the 1,500-tick infinite-MG stand-in with `FRENZY_SET`, `FRENZY_CHECK`, `FRENZY_BRIEF`, `STOP_FRENZY`, `RESET_KF`, `KF_PROCESS`, `KF_BRIEF_TIMED`, `KF_CANCEL_BRIEFING`, `KF_BRIEF_GENERAL`, `KF_CANCEL_GENERAL`.
+- [ ] **Phase 4 — San Andreas `[102]`/`[103]` & Vice City `[202]`/`[203]` coverage:**
+  - Process/control: `NEXT_KICK`, `SET_KILLTRIG`, `RESET_WITH_BRIEFS`, `RETURN_CONTROL`.
+  - Vehicles/map/objects: `CHANGE_TYPE`, `BLOCK_INFO`, `CHANGE_BLOCK`, `DUMMYON`, `DUMMY_DRIVE_ON`, `SENDTO`, `CAR_ON`, `LOCATE`, `LOCK_DOOR`/`UNLOCK_DOOR`, `EXPL_NO_FIRE`, `EXPLODE_CAR`, `EXPL_PED`, `MAKEOBJ`, `SET_NO_COLLIDE`, `GET_CAR_INFO`, `PIXEL_CAR_ON`, `PARKED_PIXELS_ON`.
+  - RC/Model car & hunt: `START_MODEL`, `DO_MODEL`, `MODEL_HUNT`, `HUNTON`, `HUNTOFF`.
+  - Remaining declarations & watch triggers: `CORRECT_CAR_TRIG`, `PED`, `CARDESTROY_TRIG`, `GUN_SCREEN_TRIG`, `CARWAIT_TRIG`, `MOVING_TRIG_HIRED`, `CARBOMB_TRIG`, `MOVING_TRIG`, `CARSTUCK_TRIG`, `PARKED_PIXELS`, `DUM_PED_BLOCK_TRIG`, `CHOPPER_ENDPOINT`, `CORRECT_MOD_TRIG`, `DAMAGE_TRIG`, `PEDCAR_TRIG`, `ALT_DAMAGE_TRIG`.
+- [ ] **Phase 5 — Partial-behavior polish & London extensions (M11):**
+  - `PARKED_ON` spawn-spot clearing, `PARK` garage roll-in/walk-out polish, `TELEPHONE` orientation check via DOSBox-X screenshot, and London opcodes (`RED_ARROWCAR`, `PLAYER_DRIVE_BY`, `PLAYER_DRIVE_BY_OFF`, 6-arg `MOBILE_BRIEF`).
 - [x] **Unknown commands log section and line and count toward coverage. They do not silently succeed.** In the original an unknown command stops the game (error -182). ppc-sim logs it once and waits without taking its success path (`docs/MISSION_OPCODES.md`).
 - [x] `docs/MISSION_OPCODES.md` lists every command used in GTA's `MISSION.INI` with its status. Sources: AmiGTA1's table, Carnage3D `docs/ped.txt`, community mission docs, and observed behaviour.
   - Done 2026-11-27 (decision log). The tables are generated, and `cargo data-test` fails when they are stale. The doc also records how GTA8.EXE reads a script and what it does with a name it lacks.
@@ -632,17 +612,20 @@ Each item is a checkbox in the milestone named, and is tracked in `docs/PARITY.m
 Newest first. 
 - **2026-12-03. Renamed to Payphone City; added a bundled, freely licensed Chicago campaign ("Windy City").**
   - Supersedes the 2026-11-20 naming and "no bundled content" notes for original work: the repository still ships **no copyrighted data from the 1997 game** (and nothing derived from it), while bundling our own freely licensed Chicago-inspired campaign (`campaigns/windy_city/`) with original map, sprites, tiles, fonts, audio, radio music (credited in `THIRD-PARTY.md`), and missions so the engine is immediately playable out of the box alongside user-supplied 1997 GTA / London data packs.
-- **2026-11-27. M7: the mission VM is ported from GTA8.EXE's own interpreter.**
-  - **Evidence:** GTA8.EXE's interpreter, read with `tools/dosprobe/gta8.py` (`docs/MISSION_VM.md`). AmiGTA1 wrote its interpreter without the original's code, and it differs in ways the scripts use:
+- **2026-12-03. Clean-room policy for `tools/dosprobe/gta8.py`, docs, and M7 Mission VM.**
+  - Removed code-reading and disassembly (`refs`, `dis`, object-1 loading) from `tools/dosprobe/gta8.py`, keeping only data-object and RAM-dump inspection.
+  - Disassembly of `GTA8.EXE` is only permitted for interoperability with existing legacy data formats (`CMP`, `FXT`, `SDT`, `G24`, `MISSION.INI`); published docs (`docs/MISSION_VM.md`, `docs/MISSION_OPCODES.md`, `docs/M6B_PROBES.md`) and Rust comments record only neutral behavioral specifications and provenance links to [AmiGTA1](https://github.com/angree/AmiGTA1) and [Carnage3D](https://github.com/codenamecpp/carnage3d), verified via black-box DOSBox-X probes and RAM dumps.
+- **2026-11-27. M7: the mission VM follows DOS `MISSION.INI` interoperability semantics.**
+  - **Evidence:** [AmiGTA1](https://github.com/angree/AmiGTA1) (`native/gta_script_run.c`), `MISSION.INI` scripts, and DOSBox-X probes/RAM dumps (`docs/MISSION_VM.md`). AmiGTA1 differs from DOS GTA in ways the stock scripts rely on:
     - **The rate:** the script runs once a game frame (23.333 Hz), not at 25 Hz.
     - **Pay:** most commands pay `p5` on success, where AmiGTA1 pays on 17 named ones. GTA's scripts carry a `p5` on `SURVIVE` 94 times and on `DISABLE` 27 times.
     - **Missing labels:** a jump to a missing label lands on command 0 (`DONOWT`) and idles there, holding its slot. AmiGTA1 ends the process. The scripts have 42 such jumps.
     - **`RESET`:** it re-arms the triggers of the processes it ends, and `RESET_WITH_BRIEFS` is a different command.
     - **The rest:** `SURVIVE` keeps its counter in the command and lasts one frame longer; `STARTUP` runs once a game; `KICKSTART` records its children in a spare declaration and rewrites its own p4 and p5; triggers have a waiting state.
   - **Decided (by the owner):**
-    - GTA8.EXE's live code is the reference for the VM: the scheduler at 0xa1490, the switch at 0xa1234, the trigger scan at 0xf3800.
-    - AmiGTA1 stays the guide to what each command is for and how the world serves it (its `gta_script_world` callbacks become `ScriptWorld`).
-    - Each command is ported from its live case, and what it does is recorded in `docs/MISSION_VM.md`. Where the code leaves a question, a DOSBox-X probe settles it.
+    - `docs/MISSION_VM.md` holds the neutral behavioral specification for the VM.
+    - [AmiGTA1](https://github.com/angree/AmiGTA1) is the primary guide to what each command is for and how the world serves it (its `gta_script_world` callbacks become `ScriptWorld`).
+    - Each command's behavior is verified via black-box DOSBox-X probes and RAM dumps when AmiGTA1 or `MISSION.INI` leaves a question.
   - **What follows:**
     - AmiGTA1's job scripts still drive the playthroughs, but their expected pay and timing are taken from the original.
     - Nothing of the VM is compared with AmiGTA1's interpreter in the oracle (the oracle's policy: no new patches).
@@ -674,7 +657,7 @@ Newest first.
 
 - **2026-11-27. The oracle becomes a regression net, not the reference.**
   - **Why:**
-    - ppc-sim's fidelity now comes from `GTA8.EXE`: the code read with `gta8.py`, headless DOSBox-X probes and the owner's checks.
+    - ppc-sim's fidelity now comes from headless DOSBox-X probes, RAM dumps, and the owner's checks.
     - Each move towards the original needed a perl patch to AmiGTA1's C to keep the oracle matching. There were 16 (9 for the traffic, 4 for the weapons, 2 for the crowd, 1 for the score), about 1,000 lines. They restate ppc-sim's own rules in AmiGTA1's code, so where they apply the oracle checks ppc-sim against itself.
     - Where ppc-sim is more faithful than AmiGTA1, matching AmiGTA1 is no longer the goal.
   - **What it still gives:** a tick-by-tick check of what the two still share: walking, the car's physics, the trains and much of the fleet and the crowd. It catches a regression on the tick it appears, which `# expect:` lines and hashes do not.

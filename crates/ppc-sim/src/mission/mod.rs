@@ -302,7 +302,7 @@ name_table! {
 /// How much of a command or declaration kind ppc-sim does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
-    /// Every case of it the scripts use, as GTA8.EXE does it.
+    /// Every case of it the scripts use, as the original behaves.
     Done,
     /// Some of it: the uses ppc-sim cannot do yet wait on it, logged
     /// (`docs/MISSION_VM.md` says which).

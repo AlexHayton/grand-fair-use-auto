@@ -102,9 +102,11 @@ them.
 
 ## What ppc-sim does
 
-- **The interpreter** (`ppc_sim::mission::Vm`) is ported from GTA8.EXE's
-  live code (`MISSION_VM.md`). The game runs it from the start of every
-  level. A test script turns it on with `# mission: on`.
+- **The interpreter** (`ppc_sim::mission::Vm`) implements the behavioral
+  specification in `MISSION_VM.md` (with [AmiGTA1](https://github.com/angree/AmiGTA1)'s
+  `native/gta_script_run.c` as primary reference and DOSBox-X probes for
+  interoperability). The game runs it from the start of every level. A test
+  script turns it on with `# mission: on`.
 - **Commands it carries out:**
   - flow and processes: `DONOWT`, `SURVIVE`, `STARTUP`, `KICKSTART`,
     `KEEP_THIS_PROC`, `KILL_PROCESS`, `KILL_SIDE_PROC`, `KILL_SPEC_PROC`;

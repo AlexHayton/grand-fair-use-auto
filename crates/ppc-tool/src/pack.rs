@@ -81,10 +81,29 @@ fn ensure_audio_generated(campaign_dir: &Path) -> Result<()> {
         .find(|p| p.is_file())
         .context("build/audio missing and could not locate tools/windy_gen/gen_audio.py")?;
     println!("running {} to synthesize audio...", script.display());
-    let status = Command::new("python3")
-        .arg(&script)
-        .status()
-        .with_context(|| format!("spawning python3 {}", script.display()))?;
+    let candidates: &[&str] = if cfg!(windows) {
+        &["python", "py", "python3"]
+    } else {
+        &["python3", "python"]
+    };
+    let mut last_err = None;
+    let mut status = None;
+    for exe in candidates {
+        match Command::new(exe).arg(&script).status() {
+            Ok(s) => {
+                status = Some(s);
+                break;
+            }
+            Err(e) => last_err = Some((exe, e)),
+        }
+    }
+    let status = match status {
+        Some(s) => s,
+        None => {
+            let (exe, e) = last_err.expect("candidates is non-empty");
+            return Err(e).with_context(|| format!("spawning {exe} {}", script.display()));
+        }
+    };
     anyhow::ensure!(status.success(), "gen_audio.py exited with {status}");
     Ok(())
 }

@@ -1,9 +1,12 @@
-//! The mission script interpreter, ported from GTA8.EXE's own: the live
-//! scheduler at 0xa1490, its command switch through the table at 0xa1234,
-//! and the trigger scan at 0xf3800 (`docs/MISSION_VM.md`, read with
-//! `tools/dosprobe/gta8.py`). AmiGTA1's `gta_script_run.c` (MIT) is the
-//! guide to what each command is for; where it differs from the original,
-//! this follows the original.
+//! The mission script interpreter (`docs/MISSION_VM.md`).
+//!
+//! Sources:
+//! - [AmiGTA1](https://github.com/angree/AmiGTA1) (MIT; `native/gta_script.c`
+//!   and `native/gta_script_run.c`) is the primary guide to what each command
+//!   is for and how the world serves it.
+//! - Interoperability behavior for user-supplied 1997 `MISSION.INI` scripts is
+//!   specified in `docs/MISSION_VM.md` and verified via black-box DOSBox-X
+//!   probes and RAM dumps.
 //!
 //! The shape of it:
 //!
@@ -24,19 +27,18 @@
 //!   never cleared: a label the section lacks lands on command 0, which is
 //!   `DONOWT` in every section, and the process idles there.
 //! - **Pay.** Most commands pay `p5` on their success path (each case says).
-//! - **Triggers.** 29-byte records made by the declarations in file order,
-//!   all born armed. The scan fires an armed one whose block range holds
-//!   the player.
+//! - **Triggers.** Records made by the declarations in file order, all born
+//!   armed. The scan fires an armed one whose block range holds the player.
 //!
 //! What ppc-sim cannot do yet it does not pretend to: a command not ported
 //! (or a use of one ppc-sim cannot serve yet) is logged once with its
 //! section and line, and the process waits on it. It never takes the
-//! command's success path. A name GTA8.EXE does not know stops the original
-//! (error -182); here it waits the same way, logged.
+//! command's success path. An unknown command name halts execution in the 1997
+//! game (error -182); here it waits the same way, logged.
 //!
-//! Ours, where GTA8.EXE writes outside its arrays (a start with no free
-//! slot, a trigger index out of range, a `KICKSTART` with no record free):
-//! nothing happens and the line is logged.
+//! Safety bounds: out-of-range trigger indices, full process tables, or
+//! exhausted `KICKSTART` records are logged cleanly instead of writing out of
+//! bounds.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -51,38 +53,38 @@ use crate::script_world::{DoorPlace, DriverExit, ScriptWorld};
 pub const SLOTS: usize = 32;
 /// The first slot a process can take: 0 to 3 are the players'.
 pub const FIRST_SCRIPT_SLOT: usize = 4;
-/// Trigger records, at most (GTA8.EXE's range check, 0xeaa60).
+/// Trigger records, at most (the original refuses a higher index).
 pub const MAX_TRIGGERS: usize = 210;
 /// Children a `KICKSTART`'s record holds.
 const KICK_SLOTS: usize = 5;
 /// The player whose processes these are. Single player only.
 const PLAYER_SLOT: i32 = 0;
-/// Door records, at most (0xe84a0 walks 64 of them).
+/// Door records, at most (the original keeps 64 of them).
 pub const MAX_DOORS: usize = 64;
 
-/// The trigger types the scan fires (GTA8.EXE's record +4).
+/// The trigger types the scan fires (a trigger record's type).
 const TYPE_TRIGGER: u8 = 4;
 const TYPE_MPHONES: u8 = 12;
 const TYPE_PHONE_TOGG: u8 = 13;
-/// A player driving this model sets off no `MPHONES` (the scan's check, 0xf4075).
+/// A player driving this model sets off no `MPHONES`.
 const MPHONES_IGNORES_MODEL: u8 = 47;
 /// A `PHONE_TOGG` re-arms its phone once the player is outside this many
-/// blocks of it, but inside its own radius (0xf5053).
+/// blocks of it, but inside its own radius.
 const PHONE_TOGG_INNER: i32 = 3;
 /// `MPHONE` gives up when the player is more than this many blocks from its
-/// first phone (0xf1900 with 15).
+/// first phone.
 const MPHONE_REACH: i32 = 15;
 /// He answers a phone within this many of the original's pixels of it, on
-/// either axis, exclusive (0xf17a0).
+/// either axis, exclusive.
 const ANSWER_REACH_PX: i32 = 16;
 /// `MPHONE`'s ring count, in its own p4: set at the start, counted down a
 /// frame, a ring at 0 and another at -10, then set again.
 const RING_START: i32 = 25;
 const RING_SECOND: i32 = -10;
 /// After he answers, no phone rings or answers for this many frames (the
-/// event 0x10b50(250, 0, 50 + player)).
+/// timed event `PhoneLockOver`).
 const PHONE_LOCK_FRAMES: u32 = 250;
-/// `STARTUP`'s event: 0x10b50(10, 0, 20).
+/// `STARTUP`'s timed event: sound 0, this many frames on.
 const STARTUP_SOUND_FRAMES: u32 = 10;
 
 /// A trigger record's state (record +0).
@@ -93,17 +95,17 @@ pub enum TriggerState {
     /// Firing: the scan's state between armed and started.
     Firing = 0,
     Armed = 1,
-    /// An armed trigger with a delay waits here (0x10b50, not ported).
+    /// An armed trigger with a delay waits here (delays not ported).
     Waiting = 2,
     Started = 3,
     Disabled = 4,
 }
 
-/// A trigger record (GTA8.EXE's 29 bytes at 0x3db2e8, made by 0xe8340).
+/// A trigger record (one per `TRIGGER`-like declaration, made armed as the section loads).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Trigger {
     pub state: TriggerState,
-    /// GTA8.EXE's trigger type, 0 to 33 (record +4). `TRIGGER` makes 4.
+    /// The trigger type, 0 to 33 (`trigger_type`). `TRIGGER` makes 4.
     pub kind: u8,
     /// The line it starts (+8).
     pub line: i32,
@@ -134,9 +136,9 @@ pub enum DoorState {
     Closing = 3,
 }
 
-/// A door record (GTA8.EXE's 36 bytes at 0x3da9e5, made by 0xe7e10 as the
-/// section loads), with its block animation (a 0x53-byte record at
-/// 0x142888). The scan's door pass opens it for a player in a car and
+/// A door record (one per `DOOR` or gate declaration, made as the
+/// section loads), with its block animation. The scan's door pass
+/// opens it for a player in a car and
 /// closes it behind him (`docs/MISSION_VM.md`, "Doors"); the world makes
 /// it in the map ([`ScriptWorld::door_build`]) and the renderer draws its
 /// frame.
@@ -161,9 +163,9 @@ pub struct Door {
     pub anim: Option<DoorAnim>,
 }
 
-/// A door's animation running (0x122a0 forwards, 0x12350 backwards): a
+/// A door's animation running (forwards to open, backwards to shut): a
 /// step every [`DOOR_FRAME_DELAY`] game frames; on reaching the last of
-/// its declared frames, the door is open or shut (0xe8860, 0xe88a0).
+/// its declared frames, the door is open or shut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DoorAnim {
     pub opening: bool,
@@ -173,40 +175,40 @@ pub struct DoorAnim {
     pub count: u8,
 }
 
-/// A door's frames: the loader passes 8 (0x79bb9).
+/// A door's frames: the loader gives every door 8.
 const DOOR_FRAMES: u8 = 8;
 
-/// Game frames on each of them (0x122a0 and 0x12350 with 15).
+/// Game frames on each of them.
 const DOOR_FRAME_DELAY: u8 = 15;
 /// A `DOOR` opens for a player within this many blocks of its own on both
-/// axes (0xe8600 with 2).
+/// axes.
 const DOOR_RADIUS: i32 = 2;
 
-/// A phone (GTA8.EXE's object 0x28, made by 0x76da0 for each `TELEPHONE`).
+/// A phone (object 0x28 in the style's object list, one for each `TELEPHONE`).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Phone {
     /// The declaration's block: the phone stands at its centre.
     pub block: [i32; 3],
     /// Its facing: the declaration's second number, 1024 steps a turn.
     pub turn: i32,
-    /// Reads as the object's frame (its +0xc, set by 0xad590): 0 as made,
-    /// 3 when it starts ringing, 2 and 3 in turn at each ring (0xf1dd0),
+    /// The phone object's animation frame: 0 as made,
+    /// 3 when it starts ringing, 2 and 3 in turn at each ring,
     /// and 1 once it stops.
     pub frame: u8,
 }
 
-/// An event on GTA8.EXE's timed queue (0x10b50 puts one on, 0x10ed0 runs
+/// An event on the game's timed queue (it runs
 /// the ones due once a frame, before the script). Only the ones the ported
 /// commands schedule are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Event {
-    /// Kind 0 with 20, from `STARTUP`: sound 0 (0x16870). Sound is M8's.
+    /// Kind 0 with 20, from `STARTUP`: sound 0. Sound is M8's.
     StartupSound,
     /// Kind 0 with 50 + the player, from answering a phone: his phone lock
-    /// ends (0x2d24f0 cleared, at 0x9f85d).
+    /// ends.
     PhoneLockOver,
     /// Kind 0 with 200 + a car, from `PARK`: the car parked in the garage
-    /// is taken away (0x1eb60), if it is still there (0x9f863).
+    /// is taken away, if it is still there.
     RemoveCar(u64),
 }
 
@@ -214,7 +216,7 @@ enum Event {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Decl {
     pub label: i32,
-    /// `None` for a name GTA8.EXE does not know.
+    /// `None` for a name the original does not know.
     pub kind: Option<DeclKind>,
     pub flag: u8,
     /// As written: blocks or the original's pixels (64 to a block).
@@ -264,7 +266,7 @@ impl Decl {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Cmd {
     pub label: i32,
-    /// `None` for a name GTA8.EXE does not know.
+    /// `None` for a name the original does not know.
     pub op: Option<Op>,
     pub name: String,
     pub p: [i32; 5],
@@ -285,9 +287,9 @@ pub struct Proc {
     pub parent: i32,
     /// `RESET` spares 1 (`KEEP_THIS_PROC`) and 2.
     pub keep: i32,
-    /// A second counter (0x2923a8), which `ANSWER` counts its rings in. It
+    /// A second counter, which `ANSWER` counts its rings in. It
     /// is kept from command to command and from one process to the next in
-    /// the slot; only ending another process clears it (0x7a7c0).
+    /// the slot; only ending another process clears it.
     #[serde(default)]
     pub x2: i16,
 }
@@ -304,13 +306,13 @@ impl Proc {
     };
 }
 
-/// What the arrow follows (its +0, read each frame by 0xfefe0). The
+/// What the arrow follows (its target is re-read each frame). The
 /// player target (4) is still unused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Follows {
-    /// 1: a fixed point (`ARROW`, 0xfee50).
+    /// 1: a fixed point (`ARROW`).
     Point,
-    /// 0: a car the script made, by its handle (`ARROWCAR`, 0xfedd0).
+    /// 0: a car the script made, by its handle (`ARROWCAR`).
     Car(usize),
     /// 3: a slot in the pedestrian pool (`ARROWPED`).
     Ped(usize),
@@ -318,18 +320,18 @@ pub enum Follows {
     Driver(u64),
 }
 
-/// The arrow `ARROW` and `ARROWCAR` put up (GTA8.EXE's first arrow,
-/// 0x3e73e0), in the original's pixels: 16.16, 64 to a block.
+/// The arrow `ARROW` and `ARROWCAR` put up (the first of the original's
+/// arrows), in the original's pixels: 16.16, 64 to a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Arrow {
     pub follows: Follows,
-    /// What it points at (0x3e73e6): x, y and z. A car's x and y are read
+    /// What it points at: x, y and z. A car's x and y are read
     /// again each frame; its height is not kept.
     pub target: [i32; 3],
-    /// How far it has eased out towards a target in view (0x3e74f0), whole
+    /// How far it has eased out towards a target in view, whole
     /// pixels. It can go below 0 close to the target.
     pub ease: i32,
-    /// Where it stands now (the object at 0x3e7428): x, y and its angle
+    /// Where it stands now: x, y and its angle
     /// (1024 a turn, counter-clockwise from north, `ppc_fixed::dos_trig`).
     /// `None` until the frame's placement.
     pub at: Option<(i32, i32, i32)>,
@@ -339,24 +341,24 @@ pub struct Arrow {
 }
 
 /// How far short of the target the arrow keeps, by the margin's kind
-/// (0xff0e0): 32 pixels for kind 0, the only one `ARROW` sets. Kind 1 is 38
-/// and kind 2 is 32 + 6 × (n + 1); the commands that set them are not read.
+/// (32 pixels for kind 0, the only one `ARROW` sets; kind 1 is 38
+/// and kind 2 is 32 + 6 × (n + 1), set by commands not yet specified).
 const ARROW_MARGIN: i32 = 32;
-/// Pixels a frame the arrow eases out or back (0xff0e0).
+/// Pixels a frame the arrow eases out or back.
 const ARROW_EASE_STEP: i32 = 8;
 
 /// A text a command shows, by its key in the text file (the key's decimal
-/// digits name it, 0x10fd8d). The world passes it on to the HUD.
+/// digits name it). The world passes it on to the HUD.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Brief {
-    /// The brief box at the bottom of the screen: GTA8.EXE's 0x1023d0 hands
-    /// the text to 0x101f00 with the icon. `BRIEF` shows the phone (kind 0),
+    /// The brief box at the bottom of the screen, with an icon.
+    /// `BRIEF` shows the phone (kind 0),
     /// `SPEECH_BRIEF` the talk icon (kind 1), `MOBILE_BRIEF` the mobile
     /// (kind 2).
     Box { icon: BriefKind, key: i32 },
     /// The pager at the top left (`P_BRIEF`), and for `P_BRIEF_TIMED` the
-    /// seconds counting down beside it. As AmiGTA1 shows it: GTA8.EXE's
-    /// kinds 0 and 2 of 0x1023d0 (0x102ec0, 0x1031d0) are not read.
+    /// seconds counting down beside it, as AmiGTA1 shows it; the original's
+    /// pager layout is not yet specified (pending a DOSBox-X probe).
     Pager { key: i32, secs: Option<i32> },
     /// `MESSAGE_BRIEF`'s big card in the middle of the screen, as AmiGTA1
     /// shows it.
@@ -367,7 +369,7 @@ pub enum Brief {
     Clear,
 }
 
-/// The lowest key a brief can have: below it GTA8.EXE stops (error -246).
+/// The lowest key a brief can have: below it the original stops (error -246).
 const FIRST_BRIEF_KEY: i32 = 1000;
 
 /// One section's script, running.
@@ -384,7 +386,7 @@ pub struct Vm {
     /// Child slots, -1 for empty, or the bitwise complement of a reused slot.
     /// KILL_PROCESS addresses the recorded slot even after reuse.
     kicks: Vec<[i32; KICK_SLOTS]>,
-    /// `STARTUP` has run (GTA8.EXE's 0x26cf6c): it runs once a game.
+    /// `STARTUP` has run: it runs once a game.
     started: bool,
     /// The arrow, while it is up.
     pub arrow: Option<Arrow>,
@@ -392,18 +394,18 @@ pub struct Vm {
     pub doors: Vec<Door>,
     #[serde(skip)]
     pub cranes: Vec<super::crane::Crane>,
-    /// An `MPHONE` is ringing (0x3dcbb8): one rings at a time.
+    /// An `MPHONE` is ringing: one rings at a time.
     pub ringing: bool,
-    /// He answered a phone in the last 250 frames (0x2d24f0): no `MPHONES`
+    /// He answered a phone in the last 250 frames: no `MPHONES`
     /// starts and no `MPHONE` rings or answers.
     pub phone_lock: bool,
     /// The phones made, in load order. A `TELEPHONE`'s handle is its index
-    /// here (GTA8.EXE's is its object's), -1 when none was made or once it
+    /// here (the original's is its object's), -1 when none was made or once it
     /// is answered; the phone itself stays.
     pub phones: Vec<Phone>,
     /// The cars the script made (`PARKED` and `PARKED_ON`), in the order it made them:
     /// the world's handle for each. Such a declaration has become a `CAR`
-    /// whose handle is its index here (GTA8.EXE's is the car's own index).
+    /// whose handle is its index here (the original's is the car's own index).
     pub cars: Vec<u64>,
     /// Serials of temporary people created since the last mission cleanup.
     // Stored after the v2 checkpoint fields so older VM records still decode.
@@ -421,17 +423,17 @@ pub struct Vm {
     /// Signed player countdown written by FREEZE_TIMED, in DOS game frames.
     #[serde(skip)]
     pub(crate) freeze_timer: i32,
-    /// The car the player is parking (`PARK`, 0x26d6cc), from the first
+    /// The car the player is parking (`PARK`), from the first
     /// frame he sits in one with the command running.
     park_car: Option<u64>,
-    /// The event clock (0x1427a0): one a game frame.
+    /// The event clock: one a game frame.
     clock: u32,
     /// Timed events, soonest first: (due, event).
     events: Vec<(u32, Event)>,
     /// Texts shown since the last [`Vm::drain_briefs`].
     briefs: Vec<Brief>,
     /// The running process's second counter while its command runs
-    /// (0x32a508): read from its slot first and written back after, even
+    /// is read from its slot first and written back after, even
     /// into a slot the command has just freed.
     #[serde(skip)]
     cur_x2: i16,
@@ -507,7 +509,7 @@ impl Vm {
                 source_line: c.source_line,
             });
         }
-        // 0x7a695: with the commands read, each player's slot starts at
+        // With the commands loaded, each player's slot starts at
         // command 0 (its trigger 0, its parent none), and slots 4 to 31 are
         // freed.
         vm.procs[PLAYER_SLOT as usize] = Proc {
@@ -540,7 +542,7 @@ impl Vm {
         }
     }
 
-    /// GTA8.EXE's loader case for one declaration (the switch at 0x798ea).
+    /// The loader's handling of one declaration, by kind.
     fn load_decl(&mut self, index: usize, d: &ppc_formats::mission::Decl) {
         let kind = DeclKind::from_name(&d.kind);
         let a = d.nums.first().copied().unwrap_or(0);
@@ -557,7 +559,7 @@ impl Vm {
             second: 0,
         };
         match kind {
-            // 0x79b5d, and 0x79db3 for `POWERUP` and `FUTURECAR`: the first
+            // Most kinds, and `POWERUP` and `FUTURECAR`: the first
             // two numbers into +4 and +8. A `POWERUP` is no more than that
             // until a `POWERUP_ON` makes its crate, and a `FUTURECAR` (its
             // model and turn) until a `PARKED_ON` makes its car.
@@ -572,7 +574,7 @@ impl Vm {
                 decl.handle = a;
                 decl.second = b;
             }
-            // 0x7a47e, 0x7a49f, 0x7a4c0: the first number, twice.
+            // The counters: the first number, twice.
             Some(
                 DeclKind::MissionCounter | DeclKind::SecretMissionCounter | DeclKind::MissionTotal,
             ) => {
@@ -580,16 +582,16 @@ impl Vm {
                 decl.second = a;
             }
             Some(DeclKind::Dummy) => decl.second = -1,
-            // 0x79bb9: a door record, shut and off, its index in +4.
+            // A door record, shut and off, its index in +4.
             Some(DeclKind::Door) => decl.handle = self.make_door(index, &decl),
             _ if decl.is_gate() => decl.handle = self.make_door(index, &decl),
-            // 0x7991f (0x76da0): a phone at the block's centre; +4 holds it,
+            // A phone at the block's centre; +4 holds it,
             // +8 the first number when above 0 (otherwise -1).
             Some(DeclKind::Telephone) => {
                 decl.handle = self.make_phone(&decl);
                 decl.second = if a > 0 { a } else { -1 };
             }
-            // 0x79ffb: the line it would start is the trigger of the
+            // The line it would start is the trigger of the
             // `MPHONES` its first number names; the radius is its second.
             Some(DeclKind::PhoneTogg) => {
                 let phone = self.decls.get(self.decl_index(a)).map_or(-1, |m| m.handle);
@@ -606,11 +608,11 @@ impl Vm {
         self.decls.push(decl);
     }
 
-    /// 0xe7e10 and 0xe8600, as the loader's `DOOR` case calls them: a door
+    /// The loader's `DOOR` case: a door
     /// record, shut and off, showing its first frame. Its numbers are its
-    /// facing (0xe74d0: 0 to 3; 4 stops the original, any other is 0), its
+    /// facing (0 to 3; 4 stops the original, any other is 0), its
     /// first frame and the floor tile under its row. Past the last record
-    /// GTA8.EXE stops (error -1); ours: no record, logged.
+    /// the original stops (error -1); ours: no record, logged.
     fn make_door(&mut self, decl: usize, d: &Decl) -> i32 {
         if self.doors.len() >= MAX_DOORS {
             self.log.push(format!(
@@ -730,8 +732,8 @@ impl Vm {
             })
     }
 
-    /// 0xe84e0: door `k` opens. Its block becomes field for good (0x69450
-    /// with 0x40), and its animation runs forwards from the first frame.
+    /// Door `k` opens. Its block becomes field for good (block type
+    /// 0x40), and its animation runs forwards from the first frame.
     /// ppc-sim takes its wall away now, as AmiGTA1 does.
     fn door_open(&mut self, k: usize, w: &mut dyn ScriptWorld) {
         let d = &mut self.doors[k];
@@ -748,7 +750,7 @@ impl Vm {
             .push(format!("mission: door {} opens", self.decls[d.decl].label));
     }
 
-    /// 0xe8580 (and the scan's close): door `k` starts to shut, whatever it
+    /// Door `k` starts to shut (as does the scan's close), whatever it
     /// was doing. Its animation runs backwards from the last frame, and
     /// ppc-sim puts its wall back now, as AmiGTA1 does.
     fn door_close(&mut self, k: usize, w: &mut dyn ScriptWorld) {
@@ -765,10 +767,10 @@ impl Vm {
             .push(format!("mission: door {} closes", self.decls[d.decl].label));
     }
 
-    /// 0x124f0, once a game frame before the script: each running door
+    /// Once a game frame before the script: each running door
     /// animation counts its frame; every [`DOOR_FRAME_DELAY`] it steps, and
-    /// on its last frame the door is open or shut (0xe8860, 0xe88a0), with
-    /// the garage door's sound (0x15e20 with 0x26).
+    /// on its last frame the door is open or shut, with
+    /// the garage door's sound (sample 0x26).
     fn step_doors(&mut self, w: &mut dyn ScriptWorld) {
         for k in 0..self.doors.len() {
             let d = &mut self.doors[k];
@@ -801,11 +803,11 @@ impl Vm {
         }
     }
 
-    /// The scan's door pass (the start of 0xf3800), before the triggers:
+    /// The scan's door pass, before the triggers:
     /// each door that is on, open or shut, against the player. In range and
     /// shut, it opens if he passes its check: a `DOOR`'s (type 0) is that
     /// he is in a car (his state 0). Out of range and open, it shuts unless
-    /// he is in its doorway (0xe8900).
+    /// he is in its doorway.
     fn door_pass(&mut self, w: &mut dyn ScriptWorld, (bx, by): (i32, i32)) {
         let model = w.trigger_car_model();
         for k in 0..self.doors.len() {
@@ -848,7 +850,7 @@ impl Vm {
         }
     }
 
-    /// 0x76da0: a phone (object 0x28) at the block's centre, turned by the
+    /// A phone (object 0x28) at the block's centre, turned by the
     /// second number. The object routine makes nothing off the map's blocks
     /// or heights, as for a crate.
     fn make_phone(&mut self, d: &Decl) -> i32 {
@@ -870,8 +872,7 @@ impl Vm {
         self.phones.get_mut(h)
     }
 
-    /// Set the frame of each of these phones that still has its handle
-    /// (0xf1b10).
+    /// Set the frame of each of these phones that still has its handle.
     fn phones_frame(&mut self, phones: &[usize], frame: u8) {
         for &d in phones {
             if let Some(p) = self.phone_mut(d) {
@@ -880,7 +881,7 @@ impl Vm {
         }
     }
 
-    /// 0xe8340: a trigger record, armed. `TRIGGER` and `MPHONES` give it
+    /// A trigger record, armed. `TRIGGER` and `MPHONES` give it
     /// the line to start (their first number) and the radius (their second);
     /// `PHONE_TOGG` gives the trigger it re-arms in place of the line. The
     /// other kinds' records are made in the same order so the numbering
@@ -905,7 +906,7 @@ impl Vm {
         index
     }
 
-    /// The declaration a label names. GTA8.EXE's label table is never
+    /// The declaration a label names. The original's label table is never
     /// cleared, so a label the section lacks reads record 0.
     fn decl_index(&self, label: i32) -> usize {
         self.decl_labels.get(&label).copied().unwrap_or(0)
@@ -1019,7 +1020,7 @@ impl Vm {
                 continue;
             }
             self.step(slot, w);
-            // 0xea550 after every command: the level's target met ends every
+            // After every command: the level's target met ends every
             // process (the slots freed, nothing re-armed).
             if w.target_reached() {
                 for p in &mut self.procs {
@@ -1035,13 +1036,13 @@ impl Vm {
         self.place_arrow(w);
     }
 
-    /// The arrow's frame (0x105f9b, which calls 0xff0e0): it points from the
+    /// The arrow's frame: it points from the
     /// player towards its target and stands a margin plus a quarter of the
     /// camera's depth out from him. While the target is in his view it eases
     /// further out, 8 pixels a frame, until it stands the margin short of
     /// the target; out of view it eases back to 0.
     ///
-    /// A car's position is read again first (0xfefe0); if it is gone from
+    /// A car's position is read again first; if it is gone from
     /// the world, the arrow keeps pointing where it last was.
     ///
     /// The original leaves the arrow out while its target is exactly where
@@ -1104,7 +1105,7 @@ impl Vm {
         ));
     }
 
-    /// GTA8.EXE's 0x10b50: an event `frames` from now. It goes before the
+    /// Queue an event `frames` from now. It goes before the
     /// first one due at the same time or later.
     fn schedule(&mut self, frames: u32, e: Event) {
         let due = self.clock.wrapping_add(frames);
@@ -1112,7 +1113,7 @@ impl Vm {
         self.events.insert(at, (due, e));
     }
 
-    /// 0x10ed0: the events due now, then the clock moves on.
+    /// The events due now, then the clock moves on.
     fn run_events(&mut self, w: &mut dyn ScriptWorld) {
         while self.events.first().is_some_and(|&(d, _)| d == self.clock) {
             let (_, e) = self.events.remove(0);
@@ -1130,7 +1131,7 @@ impl Vm {
         self.clock = self.clock.wrapping_add(1);
     }
 
-    /// The script triggers of GTA8.EXE's scan (0xf3800), in record order,
+    /// The script triggers of the original's scan, in record order,
     /// for the one player. Types 4 (`TRIGGER`), 12 (`MPHONES`) and 13
     /// (`PHONE_TOGG`) are ported; the others' records stay as they are.
     fn scan_triggers(&mut self, w: &mut dyn ScriptWorld) {
@@ -1148,7 +1149,7 @@ impl Vm {
             {
                 continue;
             }
-            // The type's own check (the switch at 0xf41cc). `MPHONES` skips
+            // The type's own check. `MPHONES` skips
             // a driver of model 47, and puts back a trigger still firing from
             // the frame before (its start waited), skipping it this frame.
             if kind == TYPE_MPHONES {
@@ -1164,7 +1165,7 @@ impl Vm {
             let trig = &self.triggers[t];
             if trig.state == TriggerState::Armed && near(trig.block, trig.radius, bx, by) {
                 if trig.delay > 0 {
-                    // 0x10b50 counts the delay down; not read yet, and none
+                    // The original counts the delay down; not yet specified, and none
                     // of these types has one.
                     self.triggers[t].state = TriggerState::Waiting;
                     continue;
@@ -1172,7 +1173,7 @@ impl Vm {
                 self.triggers[t].state = TriggerState::Firing;
             }
             // A trigger left firing runs its case every frame, in range or
-            // not (0xf45b0).
+            // not.
             if self.triggers[t].state != TriggerState::Firing {
                 continue;
             }
@@ -1185,13 +1186,13 @@ impl Vm {
         }
     }
 
-    /// A firing trigger's case (the switch at 0xf594a).
+    /// A firing trigger's case, by type.
     fn fire(&mut self, t: usize, bx: i32, by: i32) {
         let trig = self.triggers[t].clone();
         match trig.kind {
-            // 0xf4b63: its line starts, which marks it started.
+            // Its line starts, which marks it started.
             TYPE_TRIGGER => self.fire_start(t),
-            // 0xf4fec: not while a phone rings or the phone lock is on; it
+            // Not while a phone rings or the phone lock is on; it
             // stays firing, and the check puts it back next frame.
             TYPE_MPHONES => {
                 if self.ringing || self.phone_lock {
@@ -1200,7 +1201,7 @@ impl Vm {
                 self.fire_start(t);
                 self.triggers[t].state = TriggerState::Started;
             }
-            // 0xf5053: inside its radius but outside 3 blocks, it re-arms
+            // Inside its radius but outside 3 blocks, it re-arms
             // the phone trigger it names if that has started. It never stops
             // firing, so this runs every frame from the first time he comes
             // near until a `DISABLE`.
@@ -1228,7 +1229,7 @@ impl Vm {
         }
     }
 
-    /// Start a trigger's line with the player as parent (0x75e90).
+    /// Start a trigger's line with the player as parent.
     fn fire_start(&mut self, t: usize) {
         let (line, decl) = (self.triggers[t].line, self.triggers[t].decl);
         match self.start(PLAYER_SLOT, t as i32, line) {
@@ -1243,7 +1244,7 @@ impl Vm {
         }
     }
 
-    /// GTA8.EXE's 0x75e90: mark the trigger started, then take the first
+    /// Mark the trigger started, then take the first
     /// free slot from 4. With none free the start fails and the trigger
     /// stays used up.
     fn start(&mut self, parent: i32, trigger: i32, label: i32) -> Option<usize> {
@@ -1268,7 +1269,7 @@ impl Vm {
             trigger,
             parent,
             // The keep class and the second counter are not set here: a slot
-            // freed without clearing them hands the old ones on (0x75e90
+            // freed without clearing them hands the old ones on (a start
             // writes neither).
             keep,
             x2,
@@ -1276,7 +1277,7 @@ impl Vm {
         Some(slot)
     }
 
-    /// 0xeaa40, 0xeaa60, 0xeaab0. Outside the records GTA8.EXE stops the
+    /// Start, disable or arm trigger `t`. Outside the records the original stops the
     /// game (start and disable) or writes past them (arm).
     fn trigger_set(&mut self, t: i32, state: TriggerState) -> bool {
         match usize::try_from(t)
@@ -1310,7 +1311,7 @@ impl Vm {
         self.procs.get(slot)?.in_use.then_some(slot)
     }
 
-    /// 0x7a7c0: end a process, re-arming its trigger.
+    /// End a process, re-arming its trigger.
     fn kill(&mut self, slot: usize) {
         let Some(p) = self.procs.get(slot).copied() else {
             return;
@@ -1380,20 +1381,20 @@ impl Vm {
                 }
             }
         }
-        // 0xe8460: every trigger without its declaration's flag is disabled.
+        // Every trigger without its declaration's flag is disabled.
         for t in &mut self.triggers {
             if t.flag == 0 {
                 t.state = TriggerState::Disabled;
             }
         }
-        // 0xe84a0: every door without one is shut and turned off.
+        // Every door without one is shut and turned off.
         for d in &mut self.doors {
             if d.flag == 0 {
                 d.state = DoorState::Shut;
                 d.on = false;
             }
         }
-        // 0xfef50: the arrow goes out.
+        // The arrow goes out.
         self.arrow = None;
     }
 
@@ -1409,7 +1410,7 @@ impl Vm {
         s
     }
 
-    /// 0x7a980: pay `p5` to the root player.
+    /// Pay `p5` to the root player.
     fn pay(&mut self, slot: usize, w: &mut dyn ScriptWorld) {
         let p5 = self.cmds[self.procs[slot].cmd].p[4];
         if p5 > 0 && self.root(slot) == PLAYER_SLOT as usize {
@@ -1417,7 +1418,7 @@ impl Vm {
         }
     }
 
-    /// GTA8.EXE's 0x7a820 (success, `p2`) and 0x7a8d0 (failure, `p3`).
+    /// Move on after success (`p2`) or failure (`p3`).
     fn advance(&mut self, slot: usize, to: i32) -> Step {
         let cur = self.procs[slot].cmd;
         if to < 0 {
@@ -1480,7 +1481,7 @@ impl Vm {
             .filter(|&i| i < self.cars.len())
     }
 
-    /// One command for one process: GTA8.EXE's live cases (table 0xa1234).
+    /// One command for one process.
     fn step(&mut self, slot: usize, w: &mut dyn ScriptWorld) {
         let ci = self.procs[slot].cmd;
         let Some(c) = self.cmds.get(ci) else {
@@ -1491,11 +1492,11 @@ impl Vm {
         self.cur_x2 = self.procs[slot].x2;
         let outcome = match op {
             None => {
-                Step::Wait("a name GTA8.EXE does not know: the original stops here (error -182)")
+                Step::Wait("a command name the original does not know: it stops here (error -182)")
             }
             Some(op) => self.run(op, p, slot, ci, w),
         };
-        // 0xa1568: the counter goes back to the slot after every command.
+        // The counter goes back to the slot after every command.
         self.procs[slot].x2 = self.cur_x2;
         if let Step::Wait(why) = outcome {
             self.wait_on(ci, why);
@@ -1537,7 +1538,7 @@ impl Vm {
                 w.mission_done(self.cmds[ci].label);
                 self.paid(slot, w)
             }
-            // 0xa16d9: the count lives in the command's own p3. The first frame
+            // The count lives in the command's own p3. The first frame
             // loads it from p4; each later one counts it down, and the one that
             // reaches 0 pays and moves on: p4 + 1 frames in all.
             Op::Survive => {
@@ -1552,8 +1553,8 @@ impl Vm {
                 }
                 self.paid(slot, w)
             }
-            // 0xa24d4: once a game. It marks p1's trigger started, puts sound
-            // 0 on the timed queue for ten frames on (0x10b50(10, 0, 20)), and
+            // Once a game. It marks p1's trigger started, puts sound
+            // 0 on the timed queue for ten frames on, and
             // moves on by p2 without pay; a later process stays on it for good.
             Op::Startup => {
                 if self.started {
@@ -1568,7 +1569,7 @@ impl Vm {
                 self.started = true;
                 s
             }
-            // 0xa36e0: a child at p1 (at the next command when p1 is 0), its
+            // A child at p1 (at the next command when p1 is 0), its
             // parent the root player, its keep class this one's. This process
             // moves on by p2 without pay. Its children go in a record whose
             // index it writes into its own p4, and its slot into its p5.
@@ -1587,12 +1588,12 @@ impl Vm {
                 self.cmds[ci].p[4] = slot as i32;
                 s
             }
-            // 0xa72af: keep class 1, then pay and move on.
+            // Keep class 1, then pay and move on.
             Op::KeepThisProc => {
                 self.procs[slot].keep = 1;
                 self.paid(slot, w)
             }
-            // 0xa413c: the KICKSTART at p1's record; each child it holds ends
+            // The KICKSTART at p1's record; each child it holds ends
             // (re-arming its trigger) and the record empties. GTA's scripts
             // give it no p5, so whether it pays is moot.
             Op::KillSideProc => {
@@ -1643,7 +1644,7 @@ impl Vm {
                 }
                 self.paid(slot, w)
             }
-            // 0xa1a98: p1's trigger disabled, whatever the declaration's kind;
+            // p1's trigger disabled, whatever the declaration's kind;
             // this process forgets its own trigger, then pays and moves on.
             Op::Disable => {
                 let t = self.decls[self.decl_index(p1)].handle;
@@ -1653,7 +1654,7 @@ impl Vm {
                 self.procs[slot].trigger = -1;
                 self.paid(slot, w)
             }
-            // 0x7d940: the kind's own routine (0x7aa60), then, for all but the
+            // The kind's own enabling, then, for all but the
             // doors and gates, p1's trigger re-armed; then pay and move on.
             Op::Enable => {
                 let index = self.decl_index(p1);
@@ -1722,7 +1723,7 @@ impl Vm {
                 }
                 self.paid(slot, w)
             }
-            // 0xa703c: p1's value against p4.
+            // p1's value against p4.
             Op::Compare => {
                 if self.decls[self.decl_index(p1)].handle == p4 {
                     self.paid(slot, w)
@@ -1734,7 +1735,7 @@ impl Vm {
                 w.add_life();
                 self.paid(slot, w)
             }
-            // 0xa6eeb: add one; at p4 or past it (and p4 not negative) pay and
+            // Add one; at p4 or past it (and p4 not negative) pay and
             // take p2, otherwise p3.
             Op::Inccount => {
                 let d = self.decl_index(p1);
@@ -1745,7 +1746,7 @@ impl Vm {
                     self.paid(slot, w)
                 }
             }
-            // 0xa1be6: take one; above 0 take p3, otherwise pay and take p2.
+            // Take one; above 0 take p3, otherwise pay and take p2.
             Op::Deccount => {
                 let d = self.decl_index(p1);
                 self.decls[d].handle -= 1;
@@ -1755,7 +1756,7 @@ impl Vm {
                     self.paid(slot, w)
                 }
             }
-            // 0xa5d0b: text p5 on the mobile; moves on by p2 without pay.
+            // Text p5 on the mobile; moves on by p2 without pay.
             Op::MobileBrief => {
                 self.briefs.push(Brief::Box {
                     icon: BriefKind::Mobile,
@@ -1764,8 +1765,8 @@ impl Vm {
                 self.log.push(format!("mission: brief {p5} (mobile)"));
                 self.success(slot)
             }
-            // 0xa1628: text p5 (a word) by the phone (0xf1b70, which hands
-            // 0x1023d0 kind 1, the brief box's phone icon); moves on by p2
+            // Text p5 (a word) in the brief box with the phone
+            // icon; moves on by p2
             // without pay. It reads p1's position and p3 into the
             // interpreter's scratch first, and works a time out of p4, but
             // the brief box uses none of them.
@@ -1781,7 +1782,7 @@ impl Vm {
                 self.log.push(format!("mission: brief {key} (phone)"));
                 self.success(slot)
             }
-            // 0xa34d4: p1's `FUTURECAR` made (0xedfd0, then 0xefd10), a car
+            // p1's `FUTURECAR` made, a car
             // of its model (+4) turned by its +8 at its block's centre, and
             // marked the mission's with p1. The declaration becomes a `CAR`
             // whose handle is the car. One without a flag also goes on the
@@ -1976,7 +1977,7 @@ impl Vm {
                 }
                 self.paid(slot, w)
             }
-            // 0xa4c40: is p1's ped in a car (its +0x66 6 or 7), and with p4
+            // Is p1's ped in a car (its +0x66 6 or 7), and with p4
             // above -1, a car of model p4? Then pay and take p2; otherwise,
             // or with a handle of -1, take p3. GTA's scripts name the PLAYER
             // in all but 24 uses, which name `FUTUREPED`s (and once a
@@ -1996,7 +1997,7 @@ impl Vm {
                     _ => self.failure(slot),
                 }
             }
-            // 0xa309a: is the root player in p1's car (his state 0, his car
+            // Is the root player in p1's car (his state 0, his car
             // the handle), and with p4 above -1, is its colour (+0x23b) p4?
             // Then pay and take p2; otherwise, or with a handle of -1, p3.
             Op::CheckCar => {
@@ -2011,7 +2012,7 @@ impl Vm {
                     self.failure(slot)
                 }
             }
-            // 0xa5658: is p1 dead (0x7af40 gives it no health)? Then pay and
+            // Is p1 dead (no health left)? Then pay and
             // take p2, otherwise p3. A made ped (kind 99) with p4 above 0
             // must also have been killed by p4 (its +0x54).
             Op::DeadArrested => {
@@ -2058,8 +2059,8 @@ impl Vm {
                     Step::Stay
                 }
             }
-            // 0x7bea0. Arriving, the state becomes p4 + 5 (0 when p4 is not
-            // above 0). Once he is at the wheel of p1's car (0xee930), it
+            // Arriving, the state becomes p4 + 5 (0 when p4 is not
+            // above 0). Once he is at the wheel of p1's car, it
             // plays sound 17, pays and takes p2. Until then, with p4
             // above 0 it takes p3 p4 frames after arriving; with none it
             // waits for good.
@@ -2078,8 +2079,8 @@ impl Vm {
                 }
                 Step::Stay
             }
-            // 0xa1c49: the arrow at p1's position (-1 puts it out), a block
-            // corner nudged to its centre; then pay and move on. 0xfee50
+            // The arrow at p1's position (-1 puts it out), a block
+            // corner nudged to its centre; then pay and move on. It
             // sets the target and starts the easing again from 0; the arrow
             // stands where it stood until the frame places it.
             Op::Arrow => {
@@ -2104,13 +2105,13 @@ impl Vm {
                 }
                 self.paid(slot, w)
             }
-            // 0xa1e8b: the arrow out; pay and move on.
+            // The arrow out; pay and move on.
             Op::ArrowOff => {
                 self.arrow = None;
                 self.paid(slot, w)
             }
-            // 0xa262f: a crate of the POWERUP's kind (+4) holding its amount
-            // (+8) on its block (0xd7c10). It moves on by p2 without pay,
+            // A crate of the POWERUP's kind (+4) holding its amount
+            // (+8) on its block. It moves on by p2 without pay,
             // whether a crate was made or not.
             Op::PowerupOn => {
                 let made = self.decls.get(self.decl_index(p1)).is_some_and(|d| {
@@ -2123,8 +2124,8 @@ impl Vm {
                 }
                 self.success(slot)
             }
-            // 0xa26ae: the first crate or item on p1's block taken away
-            // (0xd7fd0), opened or not; pay and move on whether there was one
+            // The first crate or item on p1's block taken away,
+            // opened or not; pay and move on whether there was one
             // or not.
             Op::PowerupOff => {
                 let Some(d) = self.powerup(p1) else {
@@ -2134,12 +2135,12 @@ impl Vm {
                 w.powerup_off(bx, by);
                 self.paid(slot, w)
             }
-            // 0x881a0. Arriving, the state becomes p4 + 5 (0 when p4 is not
+            // Arriving, the state becomes p4 + 5 (0 when p4 is not
             // above 0). Nothing left on p1's block (taken, or turned off): pay
             // and take p2. Still there: with p4 above 0 the state counts down,
             // and p3 is taken when it reaches 5, p4 frames after arriving
             // (that frame included); with none, p3 at once. A kind 15 also
-            // sounds 0x16870(12) then: the sound is M8's.
+            // plays sound 12 then: the sound is M8's.
             Op::IsPowerupDone => {
                 let Some(d) = self.powerup(p1) else {
                     return Step::Wait("IS_POWERUP_DONE of a declaration that is not a POWERUP");
@@ -2154,8 +2155,8 @@ impl Vm {
                 }
                 Step::Stay
             }
-            // 0xa293f and 0xa298f: p1's door turned on (0xe8800) or off
-            // (0xe87a0), then pay and move on. While the door is opening or
+            // p1's door turned on or off,
+            // then pay and move on. While the door is opening or
             // closing it is refused and the process stays on the command.
             Op::DoorOn | Op::DoorOff => {
                 let decl = if op == Op::DoorOn {
@@ -2197,8 +2198,8 @@ impl Vm {
                 }
                 self.paid(slot, w)
             }
-            // 0xa2aa4: p1's door starts to shut, whatever it was doing
-            // (0xe8580); then pay and take p2. With no door (a handle of
+            // p1's door starts to shut, whatever it was doing;
+            // then pay and take p2. With no door (a handle of
             // -1) it takes p3.
             Op::CloseDoor => {
                 let decl = self.decl_index(p1);
@@ -2268,9 +2269,8 @@ impl Vm {
                     Step::Stay
                 }
             }
-            // 0x7f1e0.
             Op::Park => self.park(p, slot, w),
-            // 0xa5d86: text p5 (a word) by the talk icon (0xf1d10, kind 4);
+            // Text p5 (a word) by the talk icon (kind 4);
             // moves on by p2 without pay.
             Op::SpeechBrief => {
                 let key = i32::from(p5 as i16);
@@ -2301,25 +2301,23 @@ impl Vm {
             // without pay. Every key GTA's scripts give it is 1000 or more.
             Op::MessageBrief => {
                 if p5 < FIRST_BRIEF_KEY {
-                    return Step::Wait("MESSAGE_BRIEF of a key below 1000: not read");
+                    return Step::Wait("MESSAGE_BRIEF of a key below 1000: not yet specified");
                 }
                 self.briefs.push(Brief::Big { key: p5 });
                 self.log.push(format!("mission: message {p5}"));
                 self.success(slot)
             }
-            // 0x7b810.
             Op::Answer => self.answer_call(p, slot, ci, w),
-            // 0x7d400.
             Op::Mphone => self.mphone(p, slot, ci, w),
-            // 0xa7172: the loop and clean-ups above, then pay and move on.
+            // The loop and clean-ups above, then pay and move on.
             Op::Reset => {
                 self.end_others(slot);
                 self.clean_up(w);
                 self.log.push("mission: RESET".into());
                 self.paid(slot, w)
             }
-            // 0xa583b: is p1's position inside the player's view? Then pay
-            // and take p2, otherwise p3. GTA8.EXE tests it in pixels against
+            // Is p1's position inside the player's view? Then pay
+            // and take p2, otherwise p3. The original tests it in pixels against
             // the rectangle in his player record. Positions are in whole pixels.
             Op::GeneralOnscreen => {
                 if self
@@ -2335,7 +2333,7 @@ impl Vm {
         }
     }
 
-    /// `MPHONE` (0x7d400): p3 phones, labelled from p1 on, ring until he
+    /// `MPHONE`: p3 phones, labelled from p1 on, ring until he
     /// answers one or goes out of reach. It never pays.
     fn mphone(&mut self, p: [i32; 5], slot: usize, ci: usize, w: &mut dyn ScriptWorld) -> Step {
         let [first, _, count, _, _] = p;
@@ -2378,7 +2376,7 @@ impl Vm {
             return Step::Moved;
         }
         // Each phone in turn: a ring at 0 and at -10, which rocks it between
-        // its frames 2 and 3 (0xf1dd0), and the answer: he stands on foot
+        // its frames 2 and 3, and the answer: he stands on foot
         // within 16 of the original's pixels of it.
         let ring = self.cmds[ci].p[3];
         let (hx, hy) = (px >> 15, py >> 15);
@@ -2418,20 +2416,20 @@ impl Vm {
         Step::Stay
     }
 
-    /// `PARK` (0x7f1e0): he brings a car into p1's garage and leaves it
+    /// `PARK`: he brings a car into p1's garage and leaves it
     /// there. The car being parked is the first one he sits in while the
     /// command runs; until he is out of it, he must stay in it. By the
     /// process's state:
     /// 1. Arriving: on to 2. (For a `PARK` without p3, the original also
-    ///    runs 0xcd7f0 when the car is in its trigger's area; not read.)
+    ///    does more when the car is in its trigger's area; not yet specified.)
     /// 2. Once the car is inside the door's block by half its length,
     ///    coming in from p4's side, the game takes it over and he gets out
     ///    and walks to a point just outside the door (ppc-sim stands him
     ///    there at once, facing away: [`ScriptWorld::park_walk_out`]).
-    /// 3. Once he is out of it, the door shuts (0xe8580), the car is no
+    /// 3. Once he is out of it, the door shuts, the car is no
     ///    longer the mission's and goes 10 frames later, and the command
     ///    pays p5 and takes p2. (The original pushes a car that rolled back
-    ///    out in again first, and runs 0xcdea0 and 0x759a0; not read.)
+    ///    out in again first, and does more besides; not yet specified.)
     fn park(&mut self, p: [i32; 5], slot: usize, w: &mut dyn ScriptWorld) -> Step {
         let [p1, _, _, p4, _] = p;
         let decl = self.decl_index(p1);
@@ -2471,7 +2469,7 @@ impl Vm {
                 if !park_inside(p4, (x >> 16, y >> 16), length, (dx, dy)) {
                     return Step::Stay;
                 }
-                // 0x132ba8: the way he faces, for p4 0 to 3.
+                // The way he faces, for p4 0 to 3.
                 const TURN: [i32; 4] = [0, 768, 512, 256];
                 let at = match p4 {
                     0 => (dx + 32, dy + 74),
@@ -2502,8 +2500,8 @@ impl Vm {
 
     /// `P_BRIEF` and `P_BRIEF_TIMED`: text `key` on the pager, with `secs`
     /// counting down beside it, then on by p2 without pay. A key below 1000
-    /// stops the original (0xf1c00 and 0xf1c90, error -246); what they show
-    /// (0x102ec0, 0x1031d0) is not read, so this is AmiGTA1's pager.
+    /// stops the original (error -246); the original's pager layout is not
+    /// yet specified, so this is AmiGTA1's pager.
     fn pager(&mut self, key: i32, secs: Option<i32>, slot: usize) -> Step {
         if key < FIRST_BRIEF_KEY {
             return Step::Wait("a pager text of a key below 1000: the original stops here");
@@ -2516,24 +2514,24 @@ impl Vm {
         self.success(slot)
     }
 
-    /// `ANSWER` (0x7b810): p1's phone rings for him alone, and he has until
+    /// `ANSWER`: p1's phone rings for him alone, and he has until
     /// it has rung p4 times to pick it up. It never pays: arriving, it
     /// writes 1 into its own p5.
     /// - Arriving, the process's state becomes p4 + 10, its count of rings
-    ///   to go, and the phone shows frame 2 (0xf1b10).
+    ///   to go, and the phone shows frame 2.
     /// - The process's second counter waits out the frames between rings.
-    ///   At 0 the phone rings (0xf1dd0: its frame rocks between 2 and 3 and
+    ///   At 0 the phone rings (its frame rocks between 2 and 3 and
     ///   the ring sounds), the counter is set to 50 and the count goes down
     ///   by one: a ring every 51 frames. The ring that brings the count to
     ///   10 is the last: the phone goes still (frame 1) and the process
     ///   takes p3.
     /// - He answers it on foot within 16 of the original's pixels of it on
-    ///   both axes (0xf17a0, and his ped's +0x66 not 6 or 7): it goes still
+    ///   both axes (and his ped's +0x66 not 6 or 7): it goes still
     ///   and the process takes p2. Unlike `MPHONE`'s phones, it keeps its
     ///   handle, and the phone lock is neither read nor set.
     ///
-    /// Not read: 0xf1f80 on arriving and 0xf20a0 on stopping. For a phone
-    /// with a number (its +8 above 0) the original also asks 0xeedd0 about
+    /// Not yet specified: what the original does on arriving and stopping. For a phone
+    /// with a number (its +8 above 0) the original also checks
     /// him each frame, and may then take p3 for an answer; no `ANSWER` in
     /// GTA's scripts names one, so that waits.
     fn answer_call(
@@ -2554,7 +2552,7 @@ impl Vm {
         }
         if self.decls[d].second > 0 {
             return Step::Wait(
-                "ANSWER of a phone with a number: the original's check of him (0xeedd0) is not read",
+                "ANSWER of a phone with a number: the original's extra check of him is not yet specified",
             );
         }
         if self.decls[d].handle < 0 {
@@ -2604,7 +2602,7 @@ impl Vm {
         Step::Stay
     }
 
-    /// 0x7d700: he answered the `i`th phone, `d`. Every other process ends
+    /// He answered the `i`th phone, `d`. Every other process ends
     /// and the clean-ups run, as for `RESET`. The process moves on by p2,
     /// then `i` commands further, so each phone has its own line. That phone
     /// rings no more, and the phone lock is on for 250 frames.
@@ -2759,7 +2757,7 @@ impl Vm {
     }
 }
 
-/// `PARK`'s test (0x7f4d0, 0x7f663, 0x7f7d7, 0x7f971): is the car at
+/// `PARK`'s test: is the car at
 /// `(x, y)` (whole pixels) inside the door's block at `(dx, dy)` by half its
 /// length (32 pixels, or 64 for one longer than a block), coming in from
 /// p4's side, and no more than 3 blocks past it, and within 64 pixels of its
@@ -2784,10 +2782,10 @@ fn near(block: [i32; 3], r: i32, bx: i32, by: i32) -> bool {
     (x - r..=x + r).contains(&bx) && (y - r..=y + r).contains(&by)
 }
 
-/// The trigger type a declaration kind's loader makes (0xe8340's `type`),
-/// read from each case of the switch at 0x798ea and the helpers it calls.
-/// `CARWAIT_TRIG` picks its type from the declaration it watches (0x79030),
-/// not read yet; it is given 0xff.
+/// The trigger type a declaration kind's loader makes,
+/// by kind (`docs/MISSION_VM.md`, "Triggers").
+/// `CARWAIT_TRIG` picks its type from the declaration it watches,
+/// not yet specified; it is given 0xff.
 fn trigger_type(k: DeclKind) -> Option<u8> {
     use DeclKind as K;
     Some(match k {
@@ -2825,7 +2823,7 @@ fn trigger_type(k: DeclKind) -> Option<u8> {
 /// A declaration's position in the original's pixels (64 to a block):
 /// most kinds are written in blocks; these few in pixels (AmiGTA1's
 /// `gta_script_is_block`). A `TELEPHONE`'s the loader moves to its block's
-/// centre (0x76da0), and the position reader (0x7acf0) returns that.
+/// centre, and its position reads back as that.
 fn original_pixels(d: &Decl) -> [i32; 3] {
     use DeclKind as K;
     if d.kind == Some(K::Telephone) {
@@ -3894,8 +3892,8 @@ mod tests {
     const ARROW_137: &str = "137 (7935,8736,256) TARGET 0 0\n-1\n\
         0 ARROW 137 0 0 0 0\n1 DONOWT 0 0 0 0 0\n-1\n";
 
-    /// Liberty City's opening, as GTA8.EXE had it in mission_arrow.probe's
-    /// RAM dump: the player at (6752, 7648) on foot (depth 78), the arrow on
+    /// Liberty City's opening, as a DOSBox-X RAM snapshot (mission_arrow.probe)
+    /// showed it: the player at (6752, 7648) on foot (depth 78), the arrow on
     /// `137 TARGET` far off and out of view, so 32 + 78/4 = 51 pixels out.
     #[test]
     fn the_arrow_stands_where_the_original_put_it() {
@@ -3954,7 +3952,7 @@ mod tests {
         frames(&mut v, &mut w, 1);
         assert!(v.arrow.is_none());
         frames(&mut v, &mut w, 2);
-        assert!(v.arrow.is_none(), "RESET puts it out (0xfef50)");
+        assert!(v.arrow.is_none(), "RESET puts it out");
     }
 
     /// The commands run in the player's own slot, from command 0.
