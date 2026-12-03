@@ -6,10 +6,10 @@
 
 use std::sync::Arc;
 
-use ppc_assets::AssetSource;
-use ppc_formats::sdt::{SampleFormat, SoundBank};
 use kira::Frame;
 use kira::sound::static_sound::{StaticSoundData, StaticSoundSettings};
+use ppc_assets::AssetSource;
+use ppc_formats::sdt::{SampleFormat, SoundBank};
 
 /// A decoded `.SDT`/`.RAW` sound bank, indexed by the original sample number.
 pub struct SfxBank {

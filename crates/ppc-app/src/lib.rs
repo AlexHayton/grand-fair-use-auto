@@ -39,13 +39,13 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 use winit::window::{Window, WindowId};
 
-pub use ppc_assets::DataPath;
 pub use launcher::preview::{PackPreview, generate_pack_preview};
+pub use ppc_assets::DataPath;
 
 use controls::Controls;
 use game::Game;
-use ppc_sim::input::Buttons;
 use overlay::{Overlay, OverlayInfo, SimInfo};
+use ppc_sim::input::Buttons;
 use scene::Scene;
 
 pub const TITLE: &str = "Payphone City";
@@ -1977,8 +1977,8 @@ fn load_window_icon() -> Option<winit::window::Icon> {
         png::ColorType::Rgba => buf[..info.buffer_size()].to_vec(),
         png::ColorType::Rgb => {
             let mut out = Vec::with_capacity((info.width * info.height * 4) as usize);
-            for chunk in buf[..info.buffer_size()].chunks_exact(3) {
-                out.extend_from_slice(&[chunk[0], chunk[1], chunk[2], 255]);
+            for &[r, g, b] in buf[..info.buffer_size()].as_chunks::<3>().0 {
+                out.extend_from_slice(&[r, g, b, 255]);
             }
             out
         }

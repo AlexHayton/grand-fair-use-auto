@@ -286,11 +286,8 @@ impl Launcher {
         if !self.backdrop_attempted {
             self.backdrop_attempted = true;
             if let Some(img) = preview::embedded_launcher_backdrop() {
-                self.backdrop_tex = Some(ctx.load_texture(
-                    "launcher_stage_backdrop",
-                    img,
-                    TextureOptions::LINEAR,
-                ));
+                self.backdrop_tex =
+                    Some(ctx.load_texture("launcher_stage_backdrop", img, TextureOptions::LINEAR));
             }
         }
         for card in &mut self.cards {

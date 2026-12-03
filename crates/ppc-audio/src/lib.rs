@@ -16,7 +16,6 @@ use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ppc_assets::{AssetSource, Dataset};
 #[cfg(not(target_arch = "wasm32"))]
 use kira::sound::FromFileError;
 use kira::sound::PlaybackState;
@@ -25,6 +24,7 @@ use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle, StaticSoundS
 use kira::sound::streaming::{StreamingSoundData, StreamingSoundHandle};
 use kira::track::{TrackBuilder, TrackHandle};
 use kira::{AudioManager, AudioManagerSettings, Decibels, DefaultBackend, Tween};
+use ppc_assets::{AssetSource, Dataset};
 
 pub use bank::SfxBank;
 pub use frontend::MenuSfx;

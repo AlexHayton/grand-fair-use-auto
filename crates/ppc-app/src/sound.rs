@@ -6,8 +6,8 @@ use ppc_audio::sfx::{engine_rate, positional};
 use ppc_formats::cmp::Face;
 use ppc_sim::audio::{AudioEvent, snd};
 use ppc_sim::cars::Siren;
-use ppc_sim::ppc_fixed::trig::{cos, sin};
 use ppc_sim::map::SimMap;
+use ppc_sim::ppc_fixed::trig::{cos, sin};
 use ppc_sim::world::{Doing, World};
 
 /// Ten 50-frame AI horn patterns from `GTA8.EXE` (`0x1302b1`, AmiGTA1
