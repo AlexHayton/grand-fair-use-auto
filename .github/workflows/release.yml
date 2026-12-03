@@ -150,7 +150,10 @@ jobs:
         run: |
           choco install nsis --no-progress -y
           $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
-          & $makensis /DAPP_OUT="dist/stage" /DOUT_FILE="$PWD\dist\ppc-${{ matrix.target }}-setup.exe" .github\installer\payphone-city.nsi
+          $appOut = (Resolve-Path "dist\stage").Path
+          $outFile = Join-Path $PWD "dist\ppc-${{ matrix.target }}-setup.exe"
+          & $makensis "/DAPP_OUT=$appOut" "/DOUT_FILE=$outFile" ".github\installer\payphone-city.nsi"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4
         with:
