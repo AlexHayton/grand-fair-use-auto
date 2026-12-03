@@ -45,6 +45,7 @@ use gfa_formats::mission::Section;
 use super::{DeclKind, Op};
 use crate::hash::StateHasher;
 use crate::hud::BriefKind;
+use crate::peds::Killer;
 use crate::script_world::{DoorPlace, DriverExit, ScriptWorld};
 
 /// Process slots.
@@ -1448,8 +1449,9 @@ impl Vm {
         self.success(slot)
     }
 
-    /// The timeout shared by `GOTO`, `IS_POWERUP_DONE` and `STEAL`. Arriving, the
-    /// state becomes p4 + 5, or 0 when p4 is not above 0.
+    /// The timeout shared by `GOTO`, `IS_POWERUP_DONE`, `STEAL` and
+    /// `DESTROY`. Arriving, the state becomes p4 + 5, or 0 when p4 is not
+    /// above 0.
     fn arm_timeout(&mut self, slot: usize, p4: i32) {
         if self.procs[slot].state == 1 {
             self.procs[slot].state = if p4 > 0 { (p4 + 5) as u16 } else { 0 };
@@ -1478,6 +1480,68 @@ impl Vm {
         usize::try_from(d.handle)
             .ok()
             .filter(|&i| i < self.cars.len())
+    }
+
+    /// The test `IS_GOAL_DEAD` and `DESTROY` share (AmiGTA1's `ped_dead`
+    /// and `car_dead`): is `label`'s goal dead or gone? The player with no health left; a
+    /// spawned pedestrian dead or gone; a driver bound by `GET_DRIVER_INFO`,
+    /// who has no pool slot while seated, once his car is written off or
+    /// gone; a bound car written off or gone. Anything nothing has bound (an
+    /// unspawned `FUTURECAR` or `FUTUREPED`, a `TARGET`, `TRIGGER` or
+    /// `DUMMY`) still stands, as `IS_GOAL_DEAD` gives every other kind 100.
+    fn destroyed(&self, label: i32, w: &dyn ScriptWorld) -> bool {
+        let index = self.decl_index(label);
+        let Some(d) = self.decls.get(index) else {
+            return false;
+        };
+        match d.kind {
+            Some(DeclKind::Player) => w.player_health() == 0,
+            Some(DeclKind::Ped) => {
+                if let Some(&car) = self.seated_drivers.get(&d.label) {
+                    w.car_health(car) == 0
+                } else {
+                    self.ped_serials
+                        .get(&d.label)
+                        .is_some_and(|&serial| w.ped_dead(serial))
+                }
+            }
+            _ => self
+                .bound_car(index)
+                .is_some_and(|i| w.car_health(self.cars[i]) == 0),
+        }
+    }
+
+    /// `IS_GOAL_DEAD`'s `p4`: did declaration `killer` deal `label`'s
+    /// death? Only a made pedestrian is asked, so the player and cars pass.
+    /// The killer is the player or a made pedestrian on foot. Nothing keeps
+    /// who wrecked a seated driver's car, so his death never matches, and
+    /// neither does a killer nothing has bound.
+    fn killed_by(&self, label: i32, killer: i32, w: &dyn ScriptWorld) -> bool {
+        let Some(d) = self.decls.get(self.decl_index(label)) else {
+            return true;
+        };
+        if d.kind != Some(DeclKind::Ped) {
+            return true;
+        }
+        if self.seated_drivers.contains_key(&d.label) {
+            return false;
+        }
+        let Some(&serial) = self.ped_serials.get(&d.label) else {
+            return false;
+        };
+        let by = match self.decls.get(self.decl_index(killer)) {
+            Some(k) if k.kind == Some(DeclKind::Player) => Killer::Player,
+            Some(k)
+                if k.kind == Some(DeclKind::Ped) && !self.seated_drivers.contains_key(&k.label) =>
+            {
+                match self.ped_serials.get(&k.label) {
+                    Some(&s) => Killer::Ped(s),
+                    None => return false,
+                }
+            }
+            _ => return false,
+        };
+        w.ped_killer(serial) == Some(by)
     }
 
     /// One command for one process: GTA8.EXE's live cases (table 0xa1234).
@@ -2011,9 +2075,6 @@ impl Vm {
                     self.failure(slot)
                 }
             }
-            // 0xa5658: is p1 dead (0x7af40 gives it no health)? Then pay and
-            // take p2, otherwise p3. A made ped (kind 99) with p4 above 0
-            // must also have been killed by p4 (its +0x54).
             Op::DeadArrested => {
                 let target = self.decls.get(self.decl_index(p1));
                 if target.is_some_and(|d| d.kind == Some(DeclKind::Player))
@@ -2024,19 +2085,11 @@ impl Vm {
                     self.failure(slot)
                 }
             }
+            // 0xa5658: is p1 dead (0x7af40 gives it no health)? Then pay and
+            // take p2, otherwise p3. A made ped (kind 99) with p4 above 0
+            // must also have been killed by p4 (its +0x54).
             Op::IsGoalDead => {
-                let index = self.decl_index(p1);
-                let dead = if self
-                    .decls
-                    .get(index)
-                    .is_some_and(|d| d.kind == Some(DeclKind::Player))
-                {
-                    w.player_health() == 0
-                } else {
-                    self.bound_car(index)
-                        .is_some_and(|i| w.car_health(self.cars[i]) == 0)
-                };
-                if dead {
+                if self.destroyed(p1, w) && (p4 <= 0 || self.killed_by(p1, p4, w)) {
                     self.paid(slot, w)
                 } else {
                     self.failure(slot)
@@ -2071,6 +2124,22 @@ impl Vm {
                 {
                     w.steal_sound();
                     self.log.push(format!("mission: he has car {p1}"));
+                    return self.paid(slot, w);
+                }
+                if self.timeout_over(slot) {
+                    return self.failure(slot);
+                }
+                Step::Stay
+            }
+            // Arriving, the state becomes p4 + 5 (0 when p4 is not above
+            // 0). Once p1 is dead or destroyed it pays and takes p2, even
+            // on the expiry frame. Until then, with p4 above 0 it takes p3
+            // p4 frames after arriving; with none it waits for good, so the
+            // stock scripts' p3 of 0 or -1 is never taken.
+            Op::Destroy => {
+                self.arm_timeout(slot, p4);
+                if self.destroyed(p1, w) {
+                    self.log.push(format!("mission: {p1} destroyed"));
                     return self.paid(slot, w);
                 }
                 if self.timeout_over(slot) {
@@ -2892,6 +2961,13 @@ mod tests {
         phone_rings: Vec<[i32; 3]>,
         /// What `PARK` did with the car and him.
         parked: Vec<String>,
+        /// `ped_on` makes a pedestrian in slot 0, serials from 9000.
+        spawns_peds: bool,
+        peds_made: u64,
+        /// Serials of the pedestrians who are dead or gone.
+        dead_peds: Vec<u64>,
+        /// Who killed whom, by serial.
+        killers: Vec<(u64, Killer)>,
     }
 
     /// A car `car_on` made: its handle, what it was asked for, and where it
@@ -2974,10 +3050,20 @@ mod tests {
             self.crates.iter().any(|c| c.0[..2] == [bx, by])
         }
         fn ped_on(&mut self, _: [i32; 3], _: i32, _: i32) -> Option<(usize, u64)> {
-            None
+            if !self.spawns_peds {
+                return None;
+            }
+            self.peds_made += 1;
+            Some((0, 9000 + self.peds_made))
         }
         fn ped_pos(&self, slot: usize) -> Option<[i32; 3]> {
             if slot == 0 { self.ped } else { None }
+        }
+        fn ped_dead(&self, serial: u64) -> bool {
+            self.dead_peds.contains(&serial)
+        }
+        fn ped_killer(&self, serial: u64) -> Option<Killer> {
+            self.killers.iter().find(|k| k.0 == serial).map(|k| k.1)
         }
         fn ped_remove(&mut self, _: u64) {}
         fn ped_remap(&mut self, _: u64, _: i32) {}
@@ -4630,6 +4716,194 @@ mod tests {
                 assert!(w.paid.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn is_goal_dead_takes_p2_once_a_spawned_ped_dies() {
+        // Liberty City's `1720 IS_GOAL_DEAD 267 0 1720 0 0`, after PED_ON.
+        let script = "267 1 (2915,2395,256) FUTUREPED 0 0\n-1\n\
+             0 PED_ON 267 0 0 146 0\n1720 IS_GOAL_DEAD 267 0 1720 0 40\n\
+             2 DONOWT 0 0 0 0 0\n-1\n";
+        // PED_ON made nothing: an unspawned FUTUREPED is alive.
+        let mut v = vm(script);
+        let mut w = Fake {
+            dead_peds: vec![9001],
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 4);
+        assert_eq!(on(&v), (1720, "IS_GOAL_DEAD"));
+        let mut v = vm(script);
+        let mut w = Fake {
+            spawns_peds: true,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 4);
+        assert_eq!(on(&v), (1720, "IS_GOAL_DEAD"), "he lives");
+        assert!(w.paid.is_empty());
+        w.dead_peds.push(9001);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert_eq!(w.paid, vec![40]);
+    }
+
+    #[test]
+    fn is_goal_dead_with_p4_asks_who_killed_the_made_ped() {
+        // Vice City's [102] 23560, 23620 and 23672: 85 is the PLAYER,
+        // 11800 and 11810 made peds (serials 9001 and 9002).
+        let decls = "85 1 (6,9,1) PLAYER 84 256\n\
+             11800 1 (11456,10560,256) FUTUREPED 0 512\n\
+             11810 1 (11456,10600,256) FUTUREPED 0 0\n\
+             11820 1 (11456,10640,256) FUTUREPED 0 0\n-1\n\
+             0 PED_ON 11800 0 0 0 0\n1 PED_ON 11810 0 0 0 0\n";
+        let cases = [
+            ("85", Killer::Ped(9001), Killer::Player),
+            ("11800", Killer::Player, Killer::Ped(9001)),
+        ];
+        for (killer, wrong, right) in cases {
+            let mut v = vm(&format!(
+                "{decls}23560 IS_GOAL_DEAD 11810 0 23560 {killer} 50\n3 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake {
+                spawns_peds: true,
+                dead_peds: vec![9002],
+                ..Fake::default()
+            };
+            frames(&mut v, &mut w, 4);
+            assert_eq!(on(&v), (23560, "IS_GOAL_DEAD"), "dead by nobody's doing");
+            w.killers.push((9002, wrong));
+            frames(&mut v, &mut w, 2);
+            assert_eq!(on(&v), (23560, "IS_GOAL_DEAD"), "{killer}: {wrong:?}");
+            assert!(w.paid.is_empty());
+            w.killers[0].1 = right;
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (3, "DONOWT"), "{killer}: {right:?}");
+            assert_eq!(w.paid, vec![50]);
+        }
+        // A killer nothing has made never matches; p4 of -1 asks nobody.
+        for (killer, takes) in [("11820", 23560), ("-1", 3)] {
+            let mut v = vm(&format!(
+                "{decls}23560 IS_GOAL_DEAD 11810 0 23560 {killer} 0\n3 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake {
+                spawns_peds: true,
+                dead_peds: vec![9002],
+                killers: vec![(9002, Killer::Player)],
+                ..Fake::default()
+            };
+            frames(&mut v, &mut w, 4);
+            assert_eq!(on(&v).0, takes, "{killer}");
+        }
+    }
+
+    #[test]
+    fn destroy_waits_for_the_car_to_be_written_off_or_gone_then_pays() {
+        // Unspawned, the FUTURECAR still stands: no timeout, so the stock
+        // scripts' p3 of -1 is never taken and the process lives on.
+        let mut v = vm(&format!(
+            "{CAR_189}0 DESTROY 189 0 -1 0 10000\n1 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 5);
+        assert_eq!(on(&v), (0, "DESTROY"));
+        assert!(w.paid.is_empty());
+        for gone in [false, true] {
+            let mut v = vm(&format!(
+                "{CAR_189}0 PARKED_ON 189 0 0 0 0\n1 DESTROY 189 0 -1 0 10000\n\
+                 2 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 5);
+            assert_eq!(on(&v), (1, "DESTROY"), "the car is whole");
+            if gone {
+                w.made.clear();
+            } else {
+                w.made[0].health = 0;
+            }
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (2, "DONOWT"), "gone: {gone}");
+            assert_eq!(w.paid, vec![10000]);
+        }
+    }
+
+    #[test]
+    fn destroy_waits_for_a_spawned_ped_to_die() {
+        let script = "252 (8224,9056,256) FUTUREPED 0 512\n-1\n\
+             0 PED_ON 252 0 0 140 0\n1 DESTROY 252 0 0 0 2500\n2 DONOWT 0 0 0 0 0\n-1\n";
+        // PED_ON made nothing: the FUTUREPED is unbound and still stands.
+        let mut v = vm(script);
+        let mut w = Fake {
+            dead_peds: vec![9001],
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 4);
+        assert_eq!(on(&v), (1, "DESTROY"));
+        assert!(w.paid.is_empty());
+        let mut v = vm(script);
+        let mut w = Fake {
+            spawns_peds: true,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 4);
+        assert_eq!(on(&v), (1, "DESTROY"), "he lives");
+        assert!(w.paid.is_empty());
+        w.dead_peds.push(9001);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert_eq!(w.paid, vec![2500]);
+    }
+
+    #[test]
+    fn destroy_takes_p3_p4_frames_after_arriving_unless_the_kill_lands_first() {
+        let script = format!(
+            "{CAR_189}0 PARKED_ON 189 0 0 0 0\n1 DESTROY 189 2 3 3 700\n\
+             2 DONOWT 0 0 0 0 0\n3 DONOWT 0 0 0 0 0\n-1\n"
+        );
+        // Frame 1 makes the car; DESTROY runs on frames 2, 3 and 4.
+        let mut v = vm(&script);
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert_eq!(on(&v), (1, "DESTROY"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (3, "DONOWT"), "p3, unpaid");
+        assert!(w.paid.is_empty());
+        // Written off on the expiry frame: the kill is checked first.
+        let mut v = vm(&script);
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        w.made[0].health = 0;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert_eq!(w.paid, vec![700]);
+        // The stock `2200 DESTROY 741 0 2200 750 0`: p3 is its own label,
+        // so each expiry arms the wait afresh.
+        let mut v = vm(&format!(
+            "{CAR_189}0 PARKED_ON 189 0 0 0 0\n1 DESTROY 189 0 1 3 700\n\
+             2 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 4);
+        assert_eq!(on(&v), (1, "DESTROY"));
+        assert_eq!(v.procs[0].state, 1, "expired and re-armed");
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.procs[0].state, 7, "p4 + 5, less this frame");
+        w.made[0].health = 0;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert_eq!(w.paid, vec![700]);
+    }
+
+    #[test]
+    fn destroy_of_the_player_pays_once_he_has_no_health() {
+        let mut v = vm(&format!(
+            "{PLAYER_294}-1\n0 DESTROY 294 0 -1 0 40\n1 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert_eq!(on(&v), (0, "DESTROY"));
+        w.health = Some(0);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "DONOWT"));
+        assert_eq!(w.paid, vec![40]);
     }
 
     /// Liberty City's first garage: door 191, on the east edge of

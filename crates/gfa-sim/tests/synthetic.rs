@@ -436,6 +436,128 @@ fn remap_ped_targets_the_spawned_pedestrian_after_a_checkpoint() {
 }
 
 #[test]
+fn destroy_pays_once_the_spawned_pedestrian_is_killed() {
+    use gfa_sim::mission::Vm;
+
+    // Liberty City's `2540 DESTROY 227 0 -1 0 10000`, on a fresh ped.
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+        227 1 (8224,9056,256) FUTUREPED 0 0\n-1\n\
+        2530 PED_ON 227 0 -1 140 0\n2540 DESTROY 227 0 -1 0 10000\n\
+        2550 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let b = CmpBuilder::new(1);
+    let mut w = world(&b, south(128, 141));
+    let mut vm = Vm::new(section);
+    for _ in 0..5 {
+        vm.run_frame(&mut w);
+    }
+    assert_eq!(vm.running()[0].1, 2540, "he lives");
+    assert_eq!(w.score.score, 0);
+    let slot = vm.decls[0].handle as usize;
+    assert!(w.peds.p[slot].alive);
+    w.peds.kill(slot, None);
+    vm.run_frame(&mut w);
+    assert_eq!(vm.running()[0].1, 2550);
+    assert_eq!(w.score.score, 10000);
+}
+
+#[test]
+fn is_goal_dead_pays_when_his_bullet_kills_the_made_ped_across_a_checkpoint() {
+    use gfa_sim::mission::Vm;
+    use gfa_sim::peds::Killer;
+
+    // Vice City's [102] 23672: made ped 11800 must die by the PLAYER, 85.
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+        85 1 (6,9,1) PLAYER 84 256\n11800 1 (8224,9056,256) FUTUREPED 0 512\n-1\n\
+        0 PED_ON 11800 0 0 0 0\n23672 IS_GOAL_DEAD 11800 0 23672 85 100\n\
+        2 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    for by_bullet in [true, false] {
+        let mut w = world(&b, south(15, 15));
+        w.peds.clear();
+        let mut vm = Vm::new(section);
+        vm.run_frame(&mut w);
+        // He stands where the blood test's ped does: 24 px south of him.
+        let slot = vm.decls[1].handle as usize;
+        let serial = w.peds.p[slot].serial;
+        let p = &mut w.peds.p[slot];
+        p.x = i64::from(w.player.x);
+        p.y = i64::from(w.player.y) + (24 << 16);
+        p.layer = w.player.layer;
+        if by_bullet {
+            w.arms.give(gfa_sim::weapons::weapon::PISTOL, 10);
+            for _ in 0..20 {
+                w.step(press(Buttons::FIRE));
+                if w.peds.p[slot].shot != 0 {
+                    break;
+                }
+            }
+            assert_ne!(w.peds.p[slot].shot, 0, "the bullet should hit him");
+            assert_eq!(w.peds.killers.get(&serial), Some(&Killer::Player));
+        } else {
+            // A train's doing: nobody's.
+            w.peds.kill(slot, None);
+            assert!(w.peds.killers.is_empty());
+        }
+        let score = w.score.score;
+        w.mission = Some(Box::new(vm));
+        let mut restored = world(&b, south(15, 15));
+        restored
+            .restore_checkpoint(&w.checkpoint().unwrap())
+            .unwrap();
+        assert_eq!(w.hash(), restored.hash());
+        assert_eq!(restored.peds.killers, w.peds.killers);
+        for w in [&mut w, &mut restored] {
+            let mut vm = w.mission.take().unwrap();
+            vm.run_frame(w);
+            vm.run_frame(w);
+            if by_bullet {
+                assert_eq!(vm.running()[0].1, 2);
+                assert_eq!(w.score.score, score + 100);
+            } else {
+                assert_eq!(vm.running()[0].1, 23672, "dead, but not by him");
+                assert_eq!(w.score.score, score);
+            }
+        }
+    }
+}
+
+#[test]
+fn destroy_of_a_seated_driver_waits_for_his_car_to_go() {
+    // A driver bound by GET_DRIVER_INFO has no pedestrian slot while he
+    // sits: he dies with his car, written off or gone.
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+        277 1 (12,10,3) PARKED 1 0\n395 (0,0,0) DUMMY 0 0\n-1\n\
+        9584 GET_DRIVER_INFO 277 0 0 395 0\n\
+        9585 DESTROY 395 0 0 0 5000\n9590 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &gfa_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let b = CmpBuilder::new(1);
+    for removed in [false, true] {
+        let mut w = world(&b, south(12, 10));
+        w.load_section(section);
+        assert!(w.start_mission());
+        let mut vm = w.mission.take().unwrap();
+        let car = vm.cars[0];
+        assert!(w.traffic.set_driver(car, true));
+        for _ in 0..4 {
+            vm.run_frame(&mut w);
+        }
+        assert_eq!(vm.running()[0].1, 9585, "his car is whole");
+        assert_eq!(w.score.score, 0);
+        if removed {
+            assert!(w.traffic.remove_car(car));
+        } else {
+            w.traffic.car_mut(car).unwrap().wrecked = true;
+        }
+        vm.run_frame(&mut w);
+        assert_eq!(vm.running()[0].1, 9590, "removed: {removed}");
+        assert_eq!(w.score.score, 5000);
+    }
+}
+
+#[test]
 fn get_driver_info_keeps_the_seated_driver_across_a_checkpoint() {
     use gfa_sim::mission::{DeclKind, vm::Follows};
 
@@ -2436,7 +2558,7 @@ fn the_hundredth_passer_by_starts_a_hare_krishna_line() {
     assert_eq!(line_now, 7);
     // With the leader dead the rest scatter, still Krishnas, and the count
     // starts again.
-    w.peds.kill(l);
+    w.peds.kill(l, None);
     w.step(TickInput::default());
     assert_eq!(w.peds.leader, None);
     assert!(w.peds.made < 5);

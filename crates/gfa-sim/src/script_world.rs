@@ -179,6 +179,12 @@ pub trait ScriptWorld {
     fn ped_remap(&mut self, serial: u64, remap: i32);
     /// Current position of a pedestrian slot in original 16.16 pixels.
     fn ped_pos(&self, slot: usize) -> Option<[i32; 3]>;
+    /// `DESTROY`'s test: is the mission pedestrian with this serial dead
+    /// (shot, run down, burnt) or gone (drowned, cleaned up)?
+    fn ped_dead(&self, serial: u64) -> bool;
+    /// `IS_GOAL_DEAD`'s `p4`: who dealt the mission pedestrian with this
+    /// serial his death, when it was somebody's doing.
+    fn ped_killer(&self, serial: u64) -> Option<crate::peds::Killer>;
 
     /// `PARKED_ON`'s car (GTA8.EXE's 0xedfd0, then 0xefd10): the original's
     /// model `model` standing at block `[bx, by, bz]`'s centre, turned
@@ -462,6 +468,17 @@ impl ScriptWorld for World {
         let ground = self.map.ground_z(p.x as i32, p.y as i32, p.layer);
         let z = ((crate::map::LAYERS - 1) * 64 - 2) << 16;
         Some([(p.x << 1) as i32, (p.y << 1) as i32, z - 2 * ground])
+    }
+
+    /// Mission peds never retire off screen, so a serial the pool no longer
+    /// holds was killed or cleaned up. A shot ped counts from the bullet, as
+    /// the ambulance's check does.
+    fn ped_dead(&self, serial: u64) -> bool {
+        self.peds.find(serial).is_none_or(|(.., dead)| dead)
+    }
+
+    fn ped_killer(&self, serial: u64) -> Option<crate::peds::Killer> {
+        self.peds.killers.get(&serial).copied()
     }
 
     /// The car stands on the block's lowest ground, as a crate does. The

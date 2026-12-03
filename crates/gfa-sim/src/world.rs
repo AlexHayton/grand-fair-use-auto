@@ -378,6 +378,11 @@ macro_rules! checkpoint_fields {
                         bincode::options().serialize_into(&mut bytes, &vm.seated_drivers)?;
                     }
                 }
+                // Who killed the named dead, after the mission's tails.
+                if !self.peds.killers.is_empty() {
+                    bytes.extend_from_slice(b"KIL1");
+                    bincode::options().serialize_into(&mut bytes, &self.peds.killers)?;
+                }
                 Ok(bytes)
             }
             pub fn restore_checkpoint(&mut self, mut input: &[u8]) -> bincode::Result<()> {
@@ -424,6 +429,10 @@ macro_rules! checkpoint_fields {
                     if legacy_alarms {
                         vm.restore_legacy_alarm_slots();
                     }
+                }
+                if let Some(mut killers) = input.strip_prefix(b"KIL1") {
+                    self.peds.killers = codec.deserialize_from(&mut killers)?;
+                    input = killers;
                 }
                 if !input.is_empty() || self.traffic.n > self.traffic.cars.len()
                     || self.arms.weapon >= self.arms.ammo.len() {
@@ -1642,7 +1651,7 @@ impl World {
                     if !self.peds.p[i].corpse {
                         let (px, py, pl) =
                             (self.peds.p[i].x, self.peds.p[i].y, self.peds.p[i].layer);
-                        self.peds.kill(i);
+                        self.peds.kill(i, None);
                         self.marks.splat(px, py, pl, 0);
                         self.say(format!("train: ran over ped {i}"));
                     }
@@ -3420,7 +3429,8 @@ impl World {
             }
         }
         if let Some(i) = best.0 {
-            self.peds.shoot(i, self.player.angle);
+            self.peds
+                .shoot(i, self.player.angle, Some(crate::peds::Killer::Player));
         }
         self.say(format!(
             "script: shootped - ped {}, {} px away",
@@ -3896,7 +3906,7 @@ impl World {
             && let Some(i) = self.peds.p.iter().position(|p| p.alive && p.serial == ser)
         {
             self.peds.p[i].mission = false;
-            self.peds.kill(i);
+            self.peds.kill(i, None);
             self.say(format!(
                 "script: killped decl {line} -> ped {i} dead at ({bx},{by})"
             ));

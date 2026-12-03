@@ -104,7 +104,7 @@ another section first, a stale index from that section is used.
 (0x7a980, then 0xca190 with `100, 100, 0`). Read so far:
 - **Pays:** `SURVIVE`, `DISABLE`, `ENABLE`, `COMPARE`, `INCCOUNT`,
   `DECCOUNT`, `ADD_A_LIFE`, `POWERUP_OFF`, `IS_POWERUP_DONE`, `PARKED_ON`, `ARROWCAR`, `ARROWPED`,
-  `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`, `IS_GOAL_DEAD`, `PARK`, `FREEZE_TIMED`, `INC_HEADS`.
+  `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`, `IS_GOAL_DEAD`, `DESTROY`, `PARK`, `FREEZE_TIMED`, `INC_HEADS`.
 - **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`,
   `POWERUP_ON`, `PED_ON`, `ANSWER`. In the brief commands, p5 is the text key.
 - **From AmiGTA1, not read:** `CANCEL_BRIEFING` pays; `P_BRIEF`,
@@ -363,8 +363,63 @@ data. Which commands pay is to be read case by case as each is ported.
     is alive.
 
   The VM takes p3 for a declaration without a bound entity, as in AmiGTA1.
-  A bound car whose fleet record has disappeared takes p2 and pays.
-  With p4 above 0, a kind 99 must also have been killed by p4 (its +0x54).
+  A bound car whose fleet record has disappeared takes p2 and pays. It shares the following death rules
+  with `DESTROY`:
+  - a pedestrian spawned by `PED_ON` (or rebound by `PED_OUT_OF_CAR`) is dead
+    once shot, run down, burnt or gone;
+  - a seated driver bound by `GET_DRIVER_INFO` is dead once his car is.
+
+  In GTA's 925 calls, `p1` names a `FUTUREPED` that `PED_ON` spawns 569
+  times, so most of the scripts' "is he dead yet" checks are on people. The
+  144 `PED` declarations are never spawned by gfa-sim, so they still take
+  `p3`.
+
+  **The killer.** With `p4` above 0, a spawned mission ped must also have
+  been killed by `p4`'s declaration: the `PLAYER`, or another spawned ped.
+  Player, car and seated-driver targets ignore `p4`.
+  - gfa-sim records the killer of each named ped (`Peds::killers`, by
+    serial; the original keeps it on the ped). The latest fatal cause wins:
+    - the player: his bullets, flames and blasts, and running a ped down;
+    - a ped: that ped's bullets and flames.
+  - Trains, burning wreckage and drowning record nobody. Neither does a blast
+    set off by a ped's rocket, because the blast does not know its shooter.
+  - A killer nobody has bound, and a seated driver as the target, never
+    match.
+  - Only four stock calls use a killer, all in Vice City [102]:
+    - `23560`, `23672` and `23680` wait for the `PLAYER`, 85, to kill made
+      peds 11810 and 11800;
+    - `23620` waits for 11800 to kill 11810.
+
+    All four name their own label in `p3`, so they keep waiting. Twelve
+    calls have `p4` = -1, which asks nobody.
+  - `World::checkpoint` saves the killers in their own `KIL1` tail. Older
+    checkpoints load with no killers recorded. State hashes include the
+    killers only once a named ped has died, so earlier runs hash as before.
+- **`DESTROY`** (from AmiGTA1: `IS_GOAL_DEAD` without the killer test, with
+  `p4` as a timeout):
+  - On arrival the state becomes `p4 + 5` if `p4 > 0`, otherwise 0 (as for
+    `STEAL`).
+  - Once `p1` is destroyed, it pays `p5` and takes `p2`, even on the expiry
+    frame. A target is destroyed when:
+    - it is the player and he has no health left;
+    - it is a bound car that is written off or gone;
+    - it is a pedestrian spawned by `PED_ON` (or rebound by
+      `PED_OUT_OF_CAR`) who is dead or gone.
+  - The VM has no pool slot for a driver bound by `GET_DRIVER_INFO`, so he
+    counts as dead once his car is written off or gone. A probe has not yet
+    checked this.
+  - Until then, with `p4 > 0` it takes `p3` after `p4` frames (arrival frame
+    included). With `p4 ≤ 0` it waits indefinitely. An unbound target (an
+    unspawned `FUTURECAR` or `FUTUREPED`, or a `TARGET`, `TRIGGER` or `DUMMY`
+    nothing has bound) keeps it waiting.
+  - GTA's 452 calls name 266 `FUTUREPED`s, 159 `FUTURECAR`s, 19 `DUMMY`s
+    (drivers and `GET_CAR_INFO` cars), 5 `TARGET`s (`PIXEL_CAR_ON` cars), 2
+    `PARKED_PIXELS` and 1 `TRIGGER`.
+  - `p4` is 0 in every call but `[203] 2200 DESTROY 741 0 2200 750 0`, which
+    restarts its own 750-frame wait.
+  - 386 calls set both `p2` and `p3` to 0, so the command must wait rather
+    than fall through. The 60 calls with `p3 = -1` therefore never end their
+    process while the target lives.
 - **`ARROWCAR`** (0xa2306): if p1's handle is not -1, the arrow follows
   that car (0xfedd0, see _The arrow_). It does not check the kind, so a
   `FUTURECAR` not yet made would have its model read as a car. Then it

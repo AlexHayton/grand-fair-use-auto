@@ -44,7 +44,7 @@ use gfa_formats::style::CarInfo;
 use crate::cars;
 use crate::hash::StateHasher;
 use crate::map::{SimMap, ground};
-use crate::peds::Peds;
+use crate::peds::{Killer, Peds};
 use crate::pickups::Pickups;
 use crate::score::{self, Score, crime};
 use crate::traffic::{self, Traffic};
@@ -605,6 +605,15 @@ impl Default for Weapons {
 }
 
 /// Q14 forward and right unit vectors for an angle.
+/// Who a shot's owner is, as the dead ped's killer: the player, or the
+/// ped in slot `owner` by his serial.
+fn shooter(peds: &Peds, owner: Option<usize>) -> Killer {
+    match owner {
+        None => Killer::Player,
+        Some(slot) => Killer::Ped(peds.p.get(slot).map_or(0, |p| p.serial)),
+    }
+}
+
 fn axes(a: i32) -> (i64, i64, i64, i64) {
     (
         i64::from(sin(a)),
@@ -809,7 +818,7 @@ impl Weapons {
             }
             if dx <= BLAST_KILL_PX && dy <= BLAST_KILL_PX {
                 let kind = st.peds.p[i].score_kind();
-                st.peds.kill(i);
+                st.peds.kill(i, by_player.then_some(Killer::Player));
                 if by_player {
                     st.score.event(kind, score::reason::BLOWN);
                     st.crime(crime::MURDER);
@@ -817,7 +826,8 @@ impl Weapons {
             } else {
                 // Set alight: the player's blast is paid when he has burnt
                 // to death, as burnt (`GTA8.EXE`, the owner's play, M6b).
-                st.peds.burn(i, x, y, by_player);
+                st.peds
+                    .burn(i, x, y, by_player, by_player.then_some(Killer::Player));
             }
         }
         if self.target_within(x, y, layer, BLAST_KILL_PX) {
@@ -988,7 +998,7 @@ impl Weapons {
                 if ((p.x - f.x) >> FP).abs() <= FIRE_REACH_PX
                     && ((p.y - f.y) >> FP).abs() <= FIRE_REACH_PX
                 {
-                    st.peds.burn(i, f.x, f.y, false);
+                    st.peds.burn(i, f.x, f.y, false, None);
                 }
             }
             if self.target_within(f.x, f.y, f.layer, FIRE_REACH_PX) {
@@ -1217,7 +1227,8 @@ impl Weapons {
                 break;
             }
             // The flame pays as it catches him.
-            st.peds.burn(pi, ox, oy, false);
+            let by = shooter(st.peds, s.owner);
+            st.peds.burn(pi, ox, oy, false, Some(by));
             if by_player {
                 let kind = st.peds.p[pi].score_kind();
                 st.score.event(kind, score::reason::BURNED);
@@ -1270,7 +1281,8 @@ impl Weapons {
                     s.y >> FP
                 ));
             } else {
-                st.peds.shoot(pi, s.heading);
+                let by = shooter(st.peds, s.owner);
+                st.peds.shoot(pi, s.heading, Some(by));
                 let p = &st.peds.p[pi];
                 let (px, py, back, kind) = (p.x, p.y, p.shot == 2, p.score_kind());
                 self.splat(px, py, s.layer);

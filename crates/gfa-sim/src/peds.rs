@@ -415,6 +415,15 @@ pub struct PedStats {
     pub punched: u64,
 }
 
+/// Who dealt a ped his death, as `IS_GOAL_DEAD`'s `p4` asks (the
+/// original's ped +0x54). Trains, fires and drowning kill nobody's way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Killer {
+    Player,
+    /// A ped's bullet or flame, by the shooter's serial (0 for the crowd).
+    Ped(u64),
+}
+
 /// The pool, and what every ped shares.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Peds {
@@ -465,6 +474,11 @@ pub struct Peds {
     /// [`Peds::take_owed`] scores as: those his blast set alight, burnt
     /// to death.
     owed: Vec<u8>,
+    /// Who killed each ped the script or a service named (serial non-zero).
+    /// Outside the pool's wire format: `World::checkpoint` carries it as
+    /// its own tail, so older checkpoints still load.
+    #[serde(skip)]
+    pub killers: std::collections::BTreeMap<u64, Killer>,
 }
 
 /// What a tick needs from the world.
@@ -576,7 +590,20 @@ impl Peds {
             leader: None,
             krishnas: true,
             owed: Vec::new(),
+            killers: std::collections::BTreeMap::new(),
         }
+    }
+
+    /// Ped `i` has just been dealt his death by `by` (`None`: nobody's
+    /// doing). Only the named are kept, the latest cause winning.
+    fn blame(&mut self, i: usize, by: Option<Killer>) {
+        let Some(serial) = self.p.get(i).map(|p| p.serial).filter(|&s| s != 0) else {
+            return;
+        };
+        match by {
+            Some(k) => self.killers.insert(serial, k),
+            None => self.killers.remove(&serial),
+        };
     }
 
     /// The deaths the player is owed for since the last call, as score
@@ -953,8 +980,8 @@ impl Peds {
         }
     }
 
-    /// Killed where he stands.
-    pub fn kill(&mut self, i: usize) {
+    /// Killed where he stands, by `by`.
+    pub fn kill(&mut self, i: usize, by: Option<Killer>) {
         let Some(p) = self.p.get_mut(i) else {
             return;
         };
@@ -975,6 +1002,7 @@ impl Peds {
         p.tx = 0;
         p.ty = 0;
         self.stats.killed += 1;
+        self.blame(i, by);
     }
 
     /// The first ped a shot's box meets: the box runs `len_px` along
@@ -1028,7 +1056,7 @@ impl Peds {
     /// turn of it he was shot in the back: he keeps the bullet's heading
     /// and falls forward. Otherwise he turns to face the shooter and falls
     /// back. Either way the body is carried along the bullet's line.
-    pub fn shoot(&mut self, i: usize, heading: i32) {
+    pub fn shoot(&mut self, i: usize, heading: i32, by: Option<Killer>) {
         let Some(p) = self.p.get_mut(i) else {
             return;
         };
@@ -1054,6 +1082,7 @@ impl Peds {
         p.tx = 0;
         p.ty = 0;
         self.stats.shot += 1;
+        self.blame(i, by);
     }
 
     /// A punch from `(x, y)` along `angle`: the original's 6×6-unit box
@@ -1148,7 +1177,8 @@ impl Peds {
     /// Ped `i` is set alight by a fire at `(fx, fy)`: he runs from it and
     /// burns to death in [`BURN_TICKS`]. `owed`: the player's blast did
     /// it, and his death is paid then, as burnt ([`Peds::take_owed`]).
-    pub fn burn(&mut self, i: usize, fx: i64, fy: i64, owed: bool) {
+    /// `by` set him alight, and so killed him.
+    pub fn burn(&mut self, i: usize, fx: i64, fy: i64, owed: bool, by: Option<Killer>) {
         let Some(p) = self.p.get_mut(i) else {
             return;
         };
@@ -1172,6 +1202,7 @@ impl Peds {
         if (p.x >> FP) != (fx >> FP) || (p.y >> FP) != (fy >> FP) {
             p.angle = angle_to(fx, fy, p.x, p.y);
         }
+        self.blame(i, by);
     }
 
     /// The player's car against the crowd, centred at `(px, py)` facing
@@ -1220,6 +1251,9 @@ impl Peds {
             if fast {
                 p.corpse = true;
                 p.burn_owed = false;
+                if p.serial != 0 {
+                    self.killers.insert(p.serial, Killer::Player);
+                }
                 if p.cop {
                     self.stats.cops_killed += 1;
                 }
@@ -2582,6 +2616,7 @@ impl Peds {
             return false;
         };
         self.p[i] = Ped::default();
+        self.killers.remove(&serial);
         true
     }
 
@@ -2840,6 +2875,18 @@ impl SimHash for Peds {
         h.u32(self.owed.len() as u32);
         for &k in &self.owed {
             h.u8(k);
+        }
+        // Only once somebody named has died, so earlier runs hash as before.
+        if !self.killers.is_empty() {
+            h.u32(self.killers.len() as u32);
+            for (&serial, &k) in &self.killers {
+                h.bytes(&serial.to_le_bytes());
+                let by = match k {
+                    Killer::Player => u64::MAX,
+                    Killer::Ped(s) => s,
+                };
+                h.bytes(&by.to_le_bytes());
+            }
         }
     }
 }

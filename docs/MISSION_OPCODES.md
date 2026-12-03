@@ -162,8 +162,14 @@ them.
     without a bound person takes p3.
     `CHECK_CAR` checks which car the player is driving and, when
     requested, its current paint. An unspawned target takes p3.
-    `IS_GOAL_DEAD` pays when the player dies or a bound mission car is wrecked
-    or removed. An unspawned target takes p3.
+    `IS_GOAL_DEAD` pays when the player dies, a bound mission car is wrecked
+    or removed, or a spawned or seated pedestrian dies. A positive p4 also
+    requires a spawned pedestrian to have been killed by p4, the player or
+    another spawned pedestrian. An unspawned target takes p3.
+    `DESTROY` waits until the named car is wrecked or removed, the spawned
+    or seated pedestrian dies, or the player dies. Then it pays p5 and takes
+    p2. A positive p4 sets the timeout in frames, and expiry takes p3 without
+    pay. With no timeout, an unspawned target keeps it waiting.
   - `RESET` and an answered `MPHONE` release temporary mission cars to traffic.
     They also remove temporary telephone objects. Flagged cars and phones survive
     cleanup. Answering clears the previous job’s messages.
@@ -199,7 +205,7 @@ a declaration kind the world reads.
 <!-- BEGIN gfa-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 59 of them, 15736 of the 20130 lines (78.1%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 60 of them, 16188 of the 20130 lines (80.4%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 25 of them, 3515 of the 4568 lines (76.9%).
 
@@ -216,7 +222,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 |  19 | `ENABLE`                   |   793 |  95 | 115 |   121 |   143 |   156 |   163 | yes     |
 | 116 | `MESSAGE_BRIEF`            |   669 |  75 |  94 |   138 |   104 |   117 |   141 | yes     |
 | 129 | `RESET`                    |   497 |  43 |  61 |    85 |    50 |   164 |    94 | yes     |
-|   1 | `DESTROY`                  |   452 |   4 |   6 |    67 |    58 |   130 |   187 |         |
+|   1 | `DESTROY`                  |   452 |   4 |   6 |    67 |    58 |   130 |   187 | yes     |
 |  20 | `DECCOUNT`                 |   435 |  39 |  35 |    59 |    62 |    87 |   153 | yes     |
 | 101 | `KILL_SPEC_PROC`           |   418 |  16 |  20 |    85 |    47 |   160 |    90 | yes     |
 |  26 | `ARROW`                    |   393 |  72 |  93 |    91 |    62 |    39 |    36 | yes     |
