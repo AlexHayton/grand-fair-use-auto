@@ -4,18 +4,27 @@
 /target/
 /dist/
 **/dist/
+campaigns/windy_city/dist/
+campaigns/windy_city/build/
+
+# Windy City original campaign source assets (copyrighted extensions stay ignored below)
+!campaigns/
+!campaigns/windy_city/
+!campaigns/windy_city/src/
+!campaigns/windy_city/src/**/
+!campaigns/windy_city/src/**
 .DS_Store
 
 # ---------------------------------------------------------------------------
 # NEVER COMMIT GAME DATA, OR ANYTHING DERIVED FROM IT.
 #
-# Grand Fair Use Auto ships no game data. You supply your own copy and point
-# the engine at it through gfa.local.toml or GFA_DATA. Upscaled "HD" packs,
+# Payphone City ships no game data. You supply your own copy and point
+# the engine at it through ppc.local.toml or PPC_DATA. Upscaled "HD" packs,
 # exported art and baked tiles are derived works of that data and stay local
 # too. The patterns below are written case-insensitively ([cC][mM][pP]) so
 # they hold on case-sensitive filesystems as well as on macOS.
 # ---------------------------------------------------------------------------
-gfa.local.toml
+ppc.local.toml
 *.local.toml
 /hd/
 /export/
@@ -49,6 +58,11 @@ gfa.local.toml
 !tools/dosprobe/overlays/**/
 !tools/dosprobe/overlays/**/GTADATA/
 !tools/dosprobe/overlays/**/GTADATA/MISSION.INI
+
+# Windy City original music (synthesized Ogg + CUE sheet)
+!campaigns/windy_city/src/music/
+!campaigns/windy_city/src/music/*.ogg
+!campaigns/windy_city/src/music/CDAUDIO.DAT
 *.[iI][sS][oO]
 # The archives the game comes in (the desktop program looks for one beside
 # itself, so one may well be dropped into a checkout).
@@ -68,7 +82,7 @@ tools/hdtex/work/
 tools/oracle/build/
 
 # DOSBox-X probe build, captures, memory dumps and savestates
-tools/dosprobe/__pycache__
+__pycache__/
 tools/dosprobe/build/
 tools/dosprobe/out/
 tools/dosprobe/states/

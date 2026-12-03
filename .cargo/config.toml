@@ -1,10 +1,10 @@
 [alias]
 # Every crate except the native binaries must build for the browser.
-wasm-check = "check --target wasm32-unknown-unknown --workspace --exclude gfa-native --exclude gfa-tool"
+wasm-check = "check --target wasm32-unknown-unknown --workspace --exclude ppc-native --exclude ppc-tool"
 # Plain `cargo test` needs nothing: unit tests and the simulation on small
 # maps built in memory. The rest are #[ignore]d and run with these:
 #
-# Tests against your own game data (GFA_DATA or gfa.local.toml, see README):
+# Tests against your own game data (PPC_DATA or ppc.local.toml, see README):
 # formats, every level walkable, every script in tools/scripts/, the
 # holecheck, the player and cars drawn.
 data-test = "test --workspace -- --ignored --nocapture --skip wasm_"

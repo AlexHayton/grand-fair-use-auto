@@ -2,37 +2,39 @@
 
 This lists every command and declaration kind that the single-player
 sections of GTA's `MISSION.INI` use: how often each is used, in which
-sections, and what gfa-sim does of it. It is the work list for M7's mission
+sections, and what ppc-sim does of it. It is the work list for M7's mission
 script interpreter (the VM). The names and numbers live in
-`gfa_sim::mission`.
+`ppc_sim::mission`.
 
 How the original runs a script (its processes, triggers and the commands read so far) is in `MISSION_VM.md`.
 
-The tables at the end come from `gfa-tool mission coverage --markdown`.
+The tables at the end come from `ppc-tool mission coverage --markdown`.
 `cargo data-test` fails when they no longer match the user's data or
-gfa-sim: see the test `mission_coverage_doc_is_current`. Without
+ppc-sim: see the test `mission_coverage_doc_is_current`. Without
 `--markdown`, the command prints the same report for a terminal, with each
 name's first use. Give it another mission file to report on London's
 scripts, and add `--multiplayer` to count the multiplayer sections too.
 
-## How GTA8.EXE reads a script
+## How `MISSION.INI` scripts are parsed
 
-These addresses are GTA8.EXE's load addresses, read with
-`tools/dosprobe/gta8.py`.
+This summarizes the `MISSION.INI` format and lookup rules used for
+interoperability, derived from `MISSION.INI` files,
+[AmiGTA1](https://github.com/angree/AmiGTA1) (`native/gta_script.c`, MIT),
+the data-segment string tables, and DOSBox-X probes:
 
-- **Names.** Two tables of string pointers, each ending in 0:
-  - 72 declaration kinds, from 0x132828;
-  - 150 commands, from 0x13294c.
+- **Names.** Two null-terminated string tables define the vocabulary:
+  - 72 declaration kinds;
+  - 150 commands.
 
-  A name's position in its table is its number. `gfa_sim::mission::DeclKind`
-  and `Op` keep those numbers. The lookup (inlined at 0x7988a and 0x7a5fa)
-  compares whole words and takes the first match.
+  A name's position in its table is its numeric ID (`ppc_sim::mission::DeclKind`
+  and `Op` keep those IDs so RAM-dump probes line up). Lookups compare whole
+  words and take the first match.
 - **The reader.** The script is read as a stream of characters.
   - Spaces, tabs and line breaks all separate words, and text in `{…}` is
     skipped.
-  - The number reader (0xa82f0) takes an optional `-` and then digits. At
-    anything else it returns 0 without moving on.
-  - Line breaks mean nothing to it, so the reader counts numbers, not
+  - Numbers take an optional `-` followed by digits; at anything else the
+    reader yields 0 without consuming the token.
+  - Line breaks mean nothing to it, so the reader counts tokens/numbers, not
     lines.
 - **A declaration** is read as:
   1. its label;
@@ -41,27 +43,18 @@ These addresses are GTA8.EXE's load addresses, read with
   4. the kind's name;
   5. two numbers.
 
-  The game then switches on the kind (0x798e1). An unknown kind stops the
-  game while it loads: error -171 at 0x7a588. The error routine at 0x436e0
-  ends in `exit(-1)`.
-- **A command** is read by 0x7a5c3 as:
+  An unknown declaration kind is a fatal load error (error `-171`).
+- **A command** is read as:
   1. its label;
   2. its name;
   3. exactly five numbers.
 
-  These go into a 22-byte record at 0x26d6e0: the opcode as a u16, then
-  five i32. The label goes into a table at 0x2924ee, two bytes per label
-  (0 to 65535), that holds the record's index. A name not in the table
-  loads as opcode 0xFFFF.
-- **Running.** The dispatcher at 0x95347 compares the opcode with 0x95 and
-  jumps through the table at 0x89464.
-  - Anything above 0x95, which includes an unknown name, goes to 0x95313.
-    That path finds the record's label and calls the error routine with
-    -182 and the label, so the game stops.
-  - An unknown command is therefore not an error at load. It stops the game
-    when a process reaches it, and it never succeeds.
-  - `DONOWT`, `DRIVEON` and the two `XXXX` entries share one empty case
-    (0x89731).
+  Each command is stored as a 22-byte record (u16 opcode + five i32 arguments),
+  indexed by label (0–65535). An unknown command name loads as opcode `0xFFFF`.
+- **Running.** Any opcode above `149` (including `0xFFFF` for an unknown name)
+  is not a load-time error, but halts execution with error `-182` (reporting
+  the line's label) if a process reaches it — so an unknown command never
+  succeeds. `DONOWT`, `DRIVEON` and the two `XXXX` entries are no-ops.
 
 All 20,130 command lines in GTA's single-player sections carry exactly five
 numbers, and every name they use is in GTA8.EXE's tables. The data test
@@ -107,11 +100,13 @@ declaration kinds appear in no single-player section: `MIDPOINT_MULTI`,
 `MID_MULTI_SETUP`, `FINAL_MULTI` and `CANNON_START`. AmiGTA1 has none of
 them.
 
-## What gfa-sim does
+## What ppc-sim does
 
-- **The interpreter** (`gfa_sim::mission::Vm`) is ported from GTA8.EXE's
-  live code (`MISSION_VM.md`). The game runs it from the start of every
-  level. A test script turns it on with `# mission: on`.
+- **The interpreter** (`ppc_sim::mission::Vm`) implements the behavioral
+  specification in `MISSION_VM.md` (with [AmiGTA1](https://github.com/angree/AmiGTA1)'s
+  `native/gta_script_run.c` as primary reference and DOSBox-X probes for
+  interoperability). The game runs it from the start of every level. A test
+  script turns it on with `# mission: on`.
 - **Commands it carries out:**
   - flow and processes: `DONOWT`, `SURVIVE`, `STARTUP`, `KICKSTART`,
     `KEEP_THIS_PROC`, `KILL_PROCESS`, `KILL_SIDE_PROC`, `KILL_SPEC_PROC`;
@@ -199,17 +194,17 @@ them.
 ## The tables
 
 GTA's `MISSION.INI`, single-player sections. `No.` is the original's
-number. In the gfa-sim column, `yes` marks a command the VM carries out or
+number. In the ppc-sim column, `yes` marks a command the VM carries out or
 a declaration kind the world reads.
 
-<!-- BEGIN gfa-tool mission coverage --markdown -->
+<!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. gfa-sim runs 60 of them, 16188 of the 20130 lines (80.4%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 60 of them, 16188 of the 20130 lines (80.4%), and 1 more in part (392 lines).
 
-Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads 25 of them, 3515 of the 4568 lines (76.9%).
+Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 25 of them, 3515 of the 4568 lines (76.9%).
 
-| No. | Command                    | Lines | [1] | [2] | [102] | [103] | [202] | [203] | gfa-sim |
+| No. | Command                    | Lines | [1] | [2] | [102] | [103] | [202] | [203] | ppc-sim |
 | --: | -------------------------- | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
 |   4 | `SURVIVE`                  |  1924 | 287 | 410 |   341 |   269 |   257 |   360 | yes     |
 |  18 | `DISABLE`                  |  1425 | 141 | 226 |   214 |   244 |   267 |   333 | yes     |
@@ -343,7 +338,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. gfa-sim reads
 
 In the original's table but used by none of these sections: `LOCATE_STOPPED`, `DRIVEON`, `ESCORT`, `EXPL_LAST`, `REMAP_CAR`, `ARE_BOTH_ONSCREEN`, `THROW_TO_POINT`, `MODEL_FUTURE`, `CHECK_PEDBACK`, `START_HIRED_ESC`, `DUMMY_OFF`, `WRECK_CURR_TRAIN`, `DELAY_CRIME`, `GARAGE_SEND`, `WAIT_FOR_PLAYER`, `START_CHOPPER`, `XXXX`, `SET_COLLIDE`, `WAIT_FOR_PLAYERS`, `IS_A_TRAIN_WRECKED`.
 
-| No. | Declaration              | Lines | [1] | [2] | [102] | [103] | [202] | [203] | gfa-sim |
+| No. | Declaration              | Lines | [1] | [2] | [102] | [103] | [202] | [203] | ppc-sim |
 | --: | ------------------------ | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
 |  50 | `POWERUP`                |  1009 | 151 | 151 |   201 |   198 |   150 |   158 | yes     |
 |   7 | `TELEPHONE`              |   691 | 128 | 128 |    90 |    89 |   128 |   128 | yes     |
@@ -397,4 +392,4 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |   2 | `OBJECT`                 |     1 |   1 |   0 |     0 |     0 |     0 |     0 |         |
 
 In the original's table but used by none of these sections: `CAR`, `DRIVER`, `MODEL`, `CLOCK`, `ESCORT`, `CARBOMB`, `ESCORTED`, `STOPPED`, `INIT`, `FUTUREDROP`, `DRIVER_PARK`, `ONETRIGGER`, `MODEL_DOOR`, `MY_MODEL`, `CLOCK_START`, `CLOCK_STOP`, `MIDPOINT_MULTI`, `MID_MULTI_SETUP`, `FINAL_MULTI`, `SPECIFIC_DOOR_BOMB`, `SETUP_SPEED`, `CANNON_START`.
-<!-- END gfa-tool mission coverage --markdown -->
+<!-- END ppc-tool mission coverage --markdown -->

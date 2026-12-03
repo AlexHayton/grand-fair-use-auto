@@ -1,0 +1,282 @@
+{
+  "tile_dim": 64,
+  "side": [
+    {
+      "index": 0,
+      "file": "side_loop_limestone.png",
+      "has_alpha": false
+    },
+    {
+      "index": 1,
+      "file": "side_loop_granite.png",
+      "has_alpha": false
+    },
+    {
+      "index": 2,
+      "file": "side_brick_threeflat.png",
+      "has_alpha": false
+    },
+    {
+      "index": 3,
+      "file": "side_wabash_diner.png",
+      "has_alpha": false
+    },
+    {
+      "index": 4,
+      "file": "side_mart_artdeco.png",
+      "has_alpha": false
+    },
+    {
+      "index": 5,
+      "file": "side_el_viaduct.png",
+      "has_alpha": false
+    },
+    {
+      "index": 6,
+      "file": "side_el_column.png",
+      "has_alpha": true
+    },
+    {
+      "index": 7,
+      "file": "side_chainlink_fence.png",
+      "has_alpha": true
+    },
+    {
+      "index": 8,
+      "file": "side_alley_brick.png",
+      "has_alpha": false
+    },
+    {
+      "index": 9,
+      "file": "side_lower_wacker_wall.png",
+      "has_alpha": false
+    },
+    {
+      "index": 10,
+      "file": "side_precinct_brick.png",
+      "has_alpha": false
+    },
+    {
+      "index": 11,
+      "file": "side_blues_club.png",
+      "has_alpha": false
+    },
+    {
+      "index": 12,
+      "file": "side_pilsen_viaduct.png",
+      "has_alpha": false
+    },
+    {
+      "index": 13,
+      "file": "side_scrapyard_fence.png",
+      "has_alpha": false
+    },
+    {
+      "index": 14,
+      "file": "side_bridgehouse.png",
+      "has_alpha": false
+    }
+  ],
+  "lid": [
+    {
+      "index": 0,
+      "file": "lid_road_ns.png",
+      "has_alpha": false
+    },
+    {
+      "index": 1,
+      "file": "lid_road_ew.png",
+      "has_alpha": false
+    },
+    {
+      "index": 2,
+      "file": "lid_wabash_oneway.png",
+      "has_alpha": false
+    },
+    {
+      "index": 3,
+      "file": "lid_crosswalk.png",
+      "has_alpha": false
+    },
+    {
+      "index": 4,
+      "file": "lid_sidewalk.png",
+      "has_alpha": false
+    },
+    {
+      "index": 5,
+      "file": "lid_alley_cobble.png",
+      "has_alpha": false
+    },
+    {
+      "index": 6,
+      "file": "lid_el_track.png",
+      "has_alpha": true
+    },
+    {
+      "index": 7,
+      "file": "lid_el_platform.png",
+      "has_alpha": false
+    },
+    {
+      "index": 8,
+      "file": "lid_roof_limestone.png",
+      "has_alpha": false
+    },
+    {
+      "index": 9,
+      "file": "lid_roof_tar_gravel.png",
+      "has_alpha": false
+    },
+    {
+      "index": 10,
+      "file": "lid_roof_mart_skylight.png",
+      "has_alpha": false
+    },
+    {
+      "index": 11,
+      "file": "lid_water.png",
+      "has_alpha": false
+    },
+    {
+      "index": 12,
+      "file": "lid_lower_wacker_road.png",
+      "has_alpha": false
+    },
+    {
+      "index": 13,
+      "file": "lid_bridge_grate.png",
+      "has_alpha": false
+    },
+    {
+      "index": 14,
+      "file": "lid_lsd_asphalt.png",
+      "has_alpha": false
+    },
+    {
+      "index": 15,
+      "file": "lid_lsd_scurve.png",
+      "has_alpha": false
+    },
+    {
+      "index": 16,
+      "file": "lid_scrapyard_dirt.png",
+      "has_alpha": false
+    },
+    {
+      "index": 17,
+      "file": "lid_plaza_brick.png",
+      "has_alpha": false
+    }
+  ],
+  "aux": [
+    {
+      "index": 0,
+      "file": "aux_water_1.png",
+      "has_alpha": false
+    },
+    {
+      "index": 1,
+      "file": "aux_water_2.png",
+      "has_alpha": false
+    },
+    {
+      "index": 2,
+      "file": "aux_water_3.png",
+      "has_alpha": false
+    },
+    {
+      "index": 3,
+      "file": "aux_diner_neon_1.png",
+      "has_alpha": false
+    },
+    {
+      "index": 4,
+      "file": "aux_diner_neon_2.png",
+      "has_alpha": false
+    },
+    {
+      "index": 5,
+      "file": "aux_el_signal_1.png",
+      "has_alpha": true
+    },
+    {
+      "index": 6,
+      "file": "aux_el_signal_2.png",
+      "has_alpha": true
+    },
+    {
+      "index": 7,
+      "file": "aux_blues_neon_1.png",
+      "has_alpha": false
+    },
+    {
+      "index": 8,
+      "file": "aux_blues_neon_2.png",
+      "has_alpha": false
+    },
+    {
+      "index": 9,
+      "file": "aux_precinct_lantern_1.png",
+      "has_alpha": false
+    },
+    {
+      "index": 10,
+      "file": "aux_precinct_lantern_2.png",
+      "has_alpha": false
+    }
+  ],
+  "animations": [
+    {
+      "name": "water_ripples",
+      "which": "lid",
+      "tile": 11,
+      "speed": 6,
+      "frames": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "name": "diner_neon",
+      "which": "side",
+      "tile": 3,
+      "speed": 5,
+      "frames": [
+        3,
+        4
+      ]
+    },
+    {
+      "name": "el_signal",
+      "which": "lid",
+      "tile": 6,
+      "speed": 8,
+      "frames": [
+        5,
+        6
+      ]
+    },
+    {
+      "name": "blues_neon",
+      "which": "side",
+      "tile": 11,
+      "speed": 6,
+      "frames": [
+        7,
+        8
+      ]
+    },
+    {
+      "name": "precinct_lantern",
+      "which": "side",
+      "tile": 10,
+      "speed": 8,
+      "frames": [
+        9,
+        10
+      ]
+    }
+  ]
+}

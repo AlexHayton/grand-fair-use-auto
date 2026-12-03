@@ -13,7 +13,7 @@
 # x=217-222) and on the bridge south of it, except A's. A declaration's z counts layers
 # down from the top of the six-layer map: z = 5 - the map layer of the lid the
 # thing stands on (Vice City's own telephone at (159,36,3) stands on a lid at
-# map layer 2; `gfa-tool map GTADATA/MIAMI.CMP --at X,Y` shows the layers,
+# map layer 2; `ppc-tool map GTADATA/MIAMI.CMP --at X,Y` shows the layers,
 # with the ground type in the air block above the lid). Along the road:
 #
 #   y  60-65   cross street
@@ -31,7 +31,7 @@
 #
 #     tools/dosprobe/tank_scenarios.sh            # all, into build/overlays/
 #
-# Grand Fair Use Auto, MIT.
+# Payphone City, MIT.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$here/build/overlays"
@@ -124,7 +124,7 @@ python3 "$here/cmp_patch.py" --map MIAMI.CMP --field 96-99,26-98 --out "$out/tan
 # tank and row height, with three cars: the shell's target straight ahead
 # (x=97), a control 1 block west of it, which a 1-block reach writes off (as in
 # A7), and a lone car east of it with nothing in between, 2 blocks off in
-# tank_blast_reach and 1.5 in tank_blast_reach_15. gfa-sim's blast writes off
+# tank_blast_reach and 1.5 in tank_blast_reach_15. ppc-sim's blast writes off
 # a car within 1 block (BLAST_CAR_PX); GTA8.EXE's code suggested 2.
 blast_reach() { # overlay lone_car_x_px
   lo --out "$out/$1" --player 96,96,4 --decl "$(tank_at 97 96 4)" \
@@ -162,7 +162,7 @@ lo --out "$out/tank_fence" --player 221,122,3 --decl "$(tank_at 222 122 3)" \
 # D: damage. Tank at (219,107) facing north. Straight ahead: the Coach at
 # (219,100). 22 degrees left: a car at (217,102), with neighbours on the verge
 # 1 block (216,102) and 2 blocks (215,102) west of it, to tell a 1-block blast
-# reach (gfa-sim's) from a 2-block one (GTA8.EXE's code). 30 degrees right,
+# reach (ppc-sim's) from a 2-block one (GTA8.EXE's code). 30 degrees right,
 # on the east verge: the Tanker at (223,100). All parked facing north.
 lo --out "$out/tank_damage" --player 218,107,4 --decl "$(tank_at 219 107 4)" \
   "${LONG[@]}" "${CALM[@]}" \

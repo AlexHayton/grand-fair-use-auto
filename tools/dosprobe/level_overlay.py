@@ -21,7 +21,7 @@ given directory.
     level_overlay.py --section 202 --player 248,132,4 --donowt 603-610 \\
         --out build/overlays/vc_tank_calm
 
-Grand Fair Use Auto, MIT.
+Payphone City, MIT.
 """
 
 import argparse
@@ -71,7 +71,7 @@ def keyed(specs: list[str], what: str) -> dict[int, str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--data", help="Game folder (default: GFA_DATA or gfa.local.toml)")
+    ap.add_argument("--data", help="Game folder (default: PPC_DATA or ppc.local.toml)")
     ap.add_argument("--section", required=True, help="Section to stage, e.g. 202")
     ap.add_argument("--player", help="New player start block x,y,z")
     ap.add_argument("--decl", action="append", default=[], help="'ID=LINE': replace a declaration")

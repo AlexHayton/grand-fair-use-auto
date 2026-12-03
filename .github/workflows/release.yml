@@ -47,7 +47,7 @@ jobs:
 
       - name: Install Linux dependencies
         if: matrix.os == 'ubuntu-latest'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config lld
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev pkg-config lld
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -61,32 +61,42 @@ jobs:
       - name: Build release binaries
         shell: bash
         run: |
-          export GFA_COMMIT_HASH=$(printf '%s' "${{ github.sha }}" | cut -c1-7)
+          export PPC_COMMIT_HASH=$(printf '%s' "${{ github.sha }}" | cut -c1-7)
           if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then
             export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
           fi
-          cargo build --release --target "${{ matrix.target }}" -p gfa-native -p gfa-tool
+          cargo build --release --target "${{ matrix.target }}" -p ppc-native -p ppc-tool
+
+      - name: Pack bundled Windy City assets
+        shell: bash
+        run: |
+          cargo run --release -p ppc-tool -- pack campaigns/windy_city
+          test -f campaigns/windy_city/dist/GTADATA/WINDY.CMP
 
       - name: Package archive (Unix)
         if: matrix.archive_ext == 'tar.gz'
         shell: bash
         run: |
           mkdir -p dist/stage
-          cp "target/${{ matrix.target }}/release/gfa" dist/stage/
-          cp "target/${{ matrix.target }}/release/gfa-tool" dist/stage/
+          cp "target/${{ matrix.target }}/release/payphone-city" dist/stage/
+          cp "target/${{ matrix.target }}/release/ppc-tool" dist/stage/
           cp LICENSE THIRD-PARTY.md dist/stage/
-          tar -C dist/stage -czf "dist/gfa-${{ matrix.target }}.tar.gz" gfa gfa-tool LICENSE THIRD-PARTY.md
+          cp -R campaigns/windy_city/dist dist/stage/windy_city
+          tar -C dist/stage -czf "dist/ppc-${{ matrix.target }}.tar.gz" \
+            payphone-city ppc-tool LICENSE THIRD-PARTY.md windy_city
 
       - name: Package DMG (macOS)
         if: matrix.os == 'macos-latest'
         shell: bash
         run: |
           SHORT_SHA=$(printf '%s' "${{ github.sha }}" | cut -c1-7)
-          APP="dist/dmg-stage/Grand Fair Use Auto.app"
+          APP="dist/dmg-stage/Payphone City.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cp "target/${{ matrix.target }}/release/gfa" "$APP/Contents/MacOS/gfa"
-          chmod +x "$APP/Contents/MacOS/gfa"
+          cp "target/${{ matrix.target }}/release/payphone-city" "$APP/Contents/MacOS/payphone-city"
+          chmod +x "$APP/Contents/MacOS/payphone-city"
           cp LICENSE THIRD-PARTY.md "$APP/Contents/Resources/"
+          cp assets/icon/payphone-city.icns "$APP/Contents/Resources/payphone-city.icns"
+          cp -R campaigns/windy_city/dist "$APP/Contents/MacOS/windy_city"
           cat > "$APP/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -95,15 +105,17 @@ jobs:
             <key>CFBundleDevelopmentRegion</key>
             <string>en</string>
             <key>CFBundleDisplayName</key>
-            <string>Grand Fair Use Auto</string>
+            <string>Payphone City</string>
             <key>CFBundleExecutable</key>
-            <string>gfa</string>
+            <string>payphone-city</string>
+            <key>CFBundleIconFile</key>
+            <string>payphone-city</string>
             <key>CFBundleIdentifier</key>
-            <string>com.grandfairuseauto.gfa</string>
+            <string>com.grandfairuseauto.ppc</string>
             <key>CFBundleInfoDictionaryVersion</key>
             <string>6.0</string>
             <key>CFBundleName</key>
-            <string>Grand Fair Use Auto</string>
+            <string>Payphone City</string>
             <key>CFBundlePackageType</key>
             <string>APPL</string>
             <key>CFBundleShortVersionString</key>
@@ -118,23 +130,35 @@ jobs:
           </plist>
           EOF
           ln -s /Applications dist/dmg-stage/Applications
-          hdiutil create -volname "Grand Fair Use Auto" -srcfolder dist/dmg-stage -ov -format UDZO "dist/gfa-${{ matrix.target }}.dmg"
+          hdiutil create -volname "Payphone City" -srcfolder dist/dmg-stage -ov -format UDZO "dist/ppc-${{ matrix.target }}.dmg"
 
       - name: Package archive and EXE (Windows)
         if: matrix.archive_ext == 'zip'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist/stage | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/gfa.exe" dist/stage/
-          Copy-Item "target/${{ matrix.target }}/release/gfa-tool.exe" dist/stage/
+          Copy-Item "target/${{ matrix.target }}/release/payphone-city.exe" dist/stage/
+          Copy-Item "target/${{ matrix.target }}/release/ppc-tool.exe" dist/stage/
           Copy-Item LICENSE, THIRD-PARTY.md dist/stage/
-          Compress-Archive -Path dist/stage/* -DestinationPath "dist/gfa-${{ matrix.target }}.zip" -Force
-          Copy-Item "target/${{ matrix.target }}/release/gfa.exe" "dist/gfa-${{ matrix.target }}.exe"
+          Copy-Item campaigns/windy_city/dist dist/stage/windy_city -Recurse
+          Compress-Archive -Path dist/stage/* -DestinationPath "dist/ppc-${{ matrix.target }}.zip" -Force
+          Copy-Item "target/${{ matrix.target }}/release/payphone-city.exe" "dist/ppc-${{ matrix.target }}.exe"
+
+      - name: Build Windows installer
+        if: matrix.archive_ext == 'zip'
+        shell: pwsh
+        run: |
+          choco install nsis --no-progress -y
+          $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          $appOut = (Resolve-Path "dist\stage").Path
+          $outFile = Join-Path $PWD "dist\ppc-${{ matrix.target }}-setup.exe"
+          & $makensis "/DAPP_OUT=$appOut" "/DOUT_FILE=$outFile" ".github\installer\payphone-city.nsi"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.target }}
-          path: dist/gfa-${{ matrix.target }}.*
+          path: dist/ppc-${{ matrix.target }}.*
           if-no-files-found: error
 
   release:

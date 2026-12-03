@@ -1,0 +1,216 @@
+# Mission 5: Lakefront Convoy Heist (Bronzeville Blues Club -> Lake Shore Drive -> Pilsen Warehouse)
+# Compiled by `ppc-tool pack` into GTADATA/MISSION.INI ([5]) and GTADATA/ENGLISH.FXT.
+
+[section]
+id = 5
+name = "Lakefront Convoy Heist"
+map = "windy.cmp"
+settings = [100, 1, 1, 1, 1, 0]
+
+# Declarations (id, flag, pos, kind, nums)
+[[decl]]
+id = 1
+flag = 1
+pos = [129, 198, 3]
+kind = "PLAYER"
+nums = [0, 0]
+
+[[decl]]
+id = 2
+flag = 1
+pos = [127, 198, 3]
+kind = "TELEPHONE"
+nums = [0, 512]
+
+[[decl]]
+id = 3
+flag = 1
+pos = [127, 198, 3]
+kind = "MPHONES"
+nums = [1010, 5]
+
+# Lakefront Muscle coupe outside Bronzeville Blues Club on Cermak Rd facing East
+[[decl]]
+id = 4
+flag = 1
+pos = [131, 197, 3]
+kind = "FUTURECAR"
+nums = [31, 256]
+
+# Lead Outfit boxtruck staged along Lake Shore Drive (x=170, y=185, z=3) facing North
+[[decl]]
+id = 5
+flag = 1
+pos = [170, 185, 3]
+kind = "FUTURECAR"
+nums = [3, 0]
+
+# Trailing convoy boxtrucks on the LSD S-Curve northbound lane
+[[decl]]
+id = 6
+flag = 1
+pos = [176, 188, 3]
+kind = "FUTURECAR"
+nums = [3, 0]
+
+[[decl]]
+id = 7
+flag = 1
+pos = [176, 192, 3]
+kind = "FUTURECAR"
+nums = [3, 0]
+
+# Pilsen Outfit Warehouse yard TARGET: (61, 211, 3) -> (3936, 13536, 192)
+[[decl]]
+id = 8
+flag = 1
+pos = [3936, 13536, 192]
+kind = "TARGET"
+nums = [0, 0]
+
+# Pilsen Outfit Warehouse yard TRIGGER at (61, 211, 3), radius 4
+[[decl]]
+id = 9
+flag = 1
+pos = [61, 211, 3]
+kind = "TRIGGER"
+nums = [1040, 4]
+
+# Startup trigger at Bronzeville Blues Club to disable Pilsen yard trigger until rig is boosted
+[[decl]]
+id = 10
+flag = 1
+pos = [129, 198, 3]
+kind = "TRIGGER"
+nums = [1005, 3]
+
+[[decl]]
+id = 11
+flag = 1
+pos = [0, 0, 0]
+kind = "MISSION_COUNTER"
+nums = [1, 0]
+
+[[decl]]
+id = 12
+flag = 1
+pos = [0, 0, 0]
+kind = "SECRET_MISSION_COUNTER"
+nums = [0, 0]
+
+[[decl]]
+id = 13
+flag = 1
+pos = [0, 0, 0]
+kind = "MISSION_TOTAL"
+nums = [1, 0]
+
+[[decl]]
+id = 14
+flag = 1
+pos = [0, 0, 0]
+kind = "TARGET_SCORE"
+nums = [50000, 0]
+
+# Commands (id, op, [p1, p2, p3, p4, p5])
+[[cmd]]
+id = 1000
+op = "DONOWT"
+nums = [0, 0, 0, 0, 0]
+
+[[cmd]]
+id = 1005
+op = "DISABLE"
+nums = [9, -2, 0, 0, 0]
+
+[[cmd]]
+id = 1010
+op = "MPHONE"
+nums = [2, 1020, 1, 0, 0]
+
+[[cmd]]
+id = 1020
+op = "BRIEF"
+nums = [0, 1021, 0, 0, 1401]
+
+[[cmd]]
+id = 1021
+op = "P_BRIEF"
+nums = [0, 1022, 0, 0, 1402]
+
+[[cmd]]
+id = 1022
+op = "PARKED_ON"
+nums = [4, 1023, 1023, 0, 0]
+
+[[cmd]]
+id = 1023
+op = "PARKED_ON"
+nums = [5, 1024, 1024, 0, 0]
+
+[[cmd]]
+id = 1024
+op = "PARKED_ON"
+nums = [6, 1025, 1025, 0, 0]
+
+[[cmd]]
+id = 1025
+op = "PARKED_ON"
+nums = [7, 1026, 1026, 0, 0]
+
+[[cmd]]
+id = 1026
+op = "ARROWCAR"
+nums = [5, 1027, 0, 0, 0]
+
+[[cmd]]
+id = 1027
+op = "STEAL"
+nums = [5, 1028, -2, 0, 1000]
+
+[[cmd]]
+id = 1028
+op = "P_BRIEF"
+nums = [0, 1029, 0, 0, 1403]
+
+[[cmd]]
+id = 1029
+op = "ARROW"
+nums = [8, 1030, 0, 0, 0]
+
+[[cmd]]
+id = 1030
+op = "ENABLE"
+nums = [9, -2, 0, 0, 0]
+
+[[cmd]]
+id = 1040
+op = "CHECK_CAR"
+nums = [5, 1041, -1, -1, 0]
+
+[[cmd]]
+id = 1041
+op = "ARROW_OFF"
+nums = [0, 1042, 0, 0, 0]
+
+[[cmd]]
+id = 1042
+op = "BRIEF"
+nums = [0, 1043, 0, 0, 1404]
+
+[[cmd]]
+id = 1043
+op = "MESSAGE_BRIEF"
+nums = [0, 1044, 0, 0, 2500]
+
+[[cmd]]
+id = 1044
+op = "MISSION_END"
+nums = [0, -2, 0, 0, 50000]
+
+[fxt]
+"1401" = "The Outfit's running three box trucks north up the Drive with riverboat tokens from Joliet. Cut off the lead rig before the S-curve, boost it, and stash it under the viaduct in Pilsen before their muscle catches up."
+"1402" = "JOB 5: LAKEFRONT CONVOY HEIST - GRAB THE MUSCLE OUTSIDE THE BLUES CLUB AND INTERCEPT THE LEAD BOXTRUCK ON THE DRIVE"
+"1403" = "YOU GOT THE RIG! HAUL THE RIVERBOAT TOKENS WEST TO THE PILSEN WAREHOUSE YARD OFF 35TH ST!"
+"1404" = "Fifty grand in Joliet riverboat tokens stashed under the Pilsen viaduct! The Outfit won't know who hit 'em till sunrise."
+"mission5" = "Lakefront Convoy Heist"

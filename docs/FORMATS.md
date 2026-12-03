@@ -1,9 +1,9 @@
 # File formats
 
 Notes on the original game's files as our parsers read them. All
-little-endian. Code lives in `crates/gfa-formats`.
+little-endian. Code lives in `crates/ppc-formats`.
 
-## CMP: city maps (v331) (`gfa_formats::cmp`)
+## CMP: city maps (v331) (`ppc_formats::cmp`)
 
 Sources: DMA's "CityScape Data Structure" (cds.doc v3.10) as read by
 Carnage3D `GameMapManager.cpp` and AmiGTA1 `gta_map.c`.
@@ -68,13 +68,13 @@ The `UK.MAP` object section is 38,906 bytes (= 2,779 × 14, the same count as
 navigation section come exactly 2,883,584 bytes (256 × 256 × 44). This looks
 like an uncompressed editor-format map. Not needed to play; investigate in M11.
 
-## Style files: GRY (v325) and G24 (v336) (`gfa_formats::style`)
+## Style files: GRY (v325) and G24 (v336) (`ppc_formats::style`)
 
 Sources: Carnage3D `StyleData.cpp` (G24) and AmiGTA1 `gta_style.c` (GRY).
 
 A map's header names its style by number; the file beside the map is
 `STYLE00n.G24` for GTA and London 1969, but `STY00n.G24` for London 1961,
-whose folder holds both (Carnage3D `GetStyleFileName`). `gfa_assets::level`
+whose folder holds both (Carnage3D `GetStyleFileName`). `ppc_assets::level`
 picks by game, and works out a map's game from which mission file names it.
 The two formats share every section except the header, the colour data and
 the sprite record. Sections follow the header in this order:
@@ -154,11 +154,11 @@ Differences between formats and files:
 - Every map names only tiles its style has (NYC: lids up to 153 and sides up to
   194, against 154 and 195).
 
-Review the art with `gfa-tool export GTADATA/STYLE001.G24`, which writes
+Review the art with `ppc-tool export GTADATA/STYLE001.G24`, which writes
 `tiles.png`, `sprites.png`, `remaps.png` and `deltas.png` to the gitignored
 `export/` folder.
 
-## FXT: text tables (`gfa_formats::fxt`)
+## FXT: text tables (`ppc_formats::fxt`)
 
 Sources: gta.mendelsohn.de's description as read by Carnage3D
 `GameTextsManager.cpp` and AmiGTA1 `gta_text.c`.
@@ -193,9 +193,9 @@ Sources: gta.mendelsohn.de's description as read by Carnage3D
 | UK/SPEUK | 1792 |
 | GTADOS/DATA/*.FXT (launcher) | 279–284 |
 
-`gfa-tool text GTADATA/ENGLISH.FXT [--key K] [--grep S]` looks texts up.
+`ppc-tool text GTADATA/ENGLISH.FXT [--key K] [--grep S]` looks texts up.
 
-## FON: bitmap fonts (`gfa_formats::fon`)
+## FON: bitmap fonts (`ppc_formats::fon`)
 
 Sources: Carnage3D `Font.cpp`, AmiGTA1 `gta_font.c`.
 
@@ -215,9 +215,9 @@ Sources: Carnage3D `Font.cpp`, AmiGTA1 `gta_font.c`.
   `MISSMUL*` the multiplier (11 glyphs), `F_CITY*`/`F_KEY` the front-end
   pictures, and `CUT*.FON` the briefing-screen artwork in 1–10 tall glyphs.
 
-`gfa-tool export GTADATA/PAGER1.FON` writes a glyph sheet to `export/fonts/`.
+`ppc-tool export GTADATA/PAGER1.FON` writes a glyph sheet to `export/fonts/`.
 
-## SDT/RAW: sound banks (`gfa_formats::sdt`)
+## SDT/RAW: sound banks (`ppc_formats::sdt`)
 
 Sources: Carnage3D `AudioSampleArchive.cpp`, AmiGTA1 `gta_sfx.h`.
 
@@ -241,7 +241,7 @@ Sources: Carnage3D `AudioSampleArchive.cpp`, AmiGTA1 `gta_sfx.h`.
 | VOCALCOM | 71 | 11025, 22050 |
 | MISBRIEF | 10 | 11025, 16000, 22050 |
 
-## Front-end and briefing pictures (`gfa_formats::screen`)
+## Front-end and briefing pictures (`ppc_formats::screen`)
 
 Source: AmiGTA1 `gta_front.h` for the screen split. The other sizes were found
 from the data: the width whose rows line up best, then confirmed by looking.
@@ -271,9 +271,9 @@ London lacks `CUT4.RAT` and `CUT5.RAT` (it has their `.RAW` and `.ACT`).
 `UK/MAINPAL.ACT` matches none of the pictures; it is probably the in-game
 palette for the 8-bit mode.
 
-`gfa-tool export GTADATA/CUT0.RAT` writes `export/screens/cut0_rat.png`.
+`ppc-tool export GTADATA/CUT0.RAT` writes `export/screens/cut0_rat.png`.
 
-## PLAYER_A.DAT: saves (`gfa_formats::career`)
+## PLAYER_A.DAT: saves (`ppc_formats::career`)
 
 Source: AmiGTA1 `gta_career.c`, from the original's read and write routines.
 0x3f1 bytes, a raw memory dump, no header. The parser keeps the bytes and
@@ -282,7 +282,7 @@ is in the module header. The Director's Cut ships the original's defaults:
 slot 1 "Travis", only Liberty City 1 unlocked, high scores BILLY/PAUL/STEVE.
 London's `PLAYER_A.DAT` (767 bytes) and `PLAYER_E.DAT` (404) differ (M11).
 
-## CDAUDIO.DAT: CD track map (`gfa_formats::cue`)
+## CDAUDIO.DAT: CD track map (`ppc_formats::cue`)
 
 A CUE sheet from the re-release: `FILE "TrackNN.ogg"`, `TRACK nn AUDIO`,
 `INDEX 01 00:00:00`. CD track 1 (the data track) is mapped to `Track02.ogg`.
@@ -305,7 +305,7 @@ needs and possibly a fidelity oracle. The input bits are not decoded yet.
 `REPLAY.REP` is a single 8-byte record. London's `4.REP` starts with what may
 be a header record (`tick 0, 0x4e000040`).
 
-## MISSION.INI: level scripts (`gfa_formats::mission`)
+## MISSION.INI: level scripts (`ppc_formats::mission`)
 
 Source: AmiGTA1 `gta_script.c` and `gta_script_run.c`. Also read:
 `UK/MISSUK.INI` (1969), `UK/missuke.ini` (1961) and `UK/misse8.ini` (a copy of
@@ -349,7 +349,7 @@ up to the next one.
 | 1961 [1] | 349 | 2257 |
 
 The base game uses 130 distinct commands, London 1969 79 and 1961 75. MC.CMP
-turns out to be the 1961 deathmatch map. `gfa-tool mission <path> [--section N] [--dump]`
+turns out to be the 1961 deathmatch map. `ppc-tool mission <path> [--section N] [--dump]`
 lists sections and tallies kinds and commands. Without multiplayer, the base
-game uses 129 commands. `gfa-tool mission coverage` reports each name against
-GTA8.EXE's tables and gfa-sim (`MISSION_OPCODES.md`).
+game uses 129 commands. `ppc-tool mission coverage` reports each name against
+GTA8.EXE's tables and ppc-sim (`MISSION_OPCODES.md`).

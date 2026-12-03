@@ -41,7 +41,7 @@ jobs:
           PUBLIC_URL: /${{ github.event.repository.name }}/
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: crates/gfa-web/dist
+          path: crates/ppc-web/dist
 
   deploy:
     needs: build

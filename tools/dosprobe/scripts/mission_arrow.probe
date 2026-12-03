@@ -6,7 +6,7 @@
 # - the run-time values the arrow needs: 0x1cc1dc (78), the sine table at
 #   0x1934a4, the tangent table behind [0x132524] and the draw flag 0x186ebc;
 # - at each dump, the player, the view rectangle, the arrow's target, its
-#   easing and the arrow object, which gfa_fixed::dos_trig's and the VM's
+#   easing and the arrow object, which ppc_fixed::dos_trig's and the VM's
 #   tests check against.
 3500 tap esc 80
 +2000 tap enter 80

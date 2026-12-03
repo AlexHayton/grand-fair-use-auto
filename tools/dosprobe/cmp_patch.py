@@ -11,7 +11,7 @@ are unchanged, so it still looks like road.
 Columns and block records are shared across the map, so the patched ones are
 appended (an identical block record is reused if there is one) and only the
 rectangle's cells are pointed at them; everything after the block section is
-copied byte for byte. Layout as in crates/gfa-formats/src/cmp.rs:
+copied byte for byte. Layout as in crates/ppc-formats/src/cmp.rs:
 
     header (28 bytes: version, style, sample, 2, then route, object, column,
     block and navigation sizes) | base 256x256 u32 byte offsets into the
@@ -21,7 +21,7 @@ copied byte for byte. Layout as in crates/gfa-formats/src/cmp.rs:
 
     cmp_patch.py --map MIAMI.CMP --field 96-99,26-98 --out build/overlays/tank_range
 
-Grand Fair Use Auto, MIT.
+Payphone City, MIT.
 """
 
 import argparse
@@ -45,7 +45,7 @@ def span(spec: str) -> tuple[int, int]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--data", help="Game folder (default: GFA_DATA or gfa.local.toml)")
+    ap.add_argument("--data", help="Game folder (default: PPC_DATA or ppc.local.toml)")
     ap.add_argument("--map", required=True, help="Map file in GTADATA, e.g. MIAMI.CMP (any case)")
     ap.add_argument("--field", action="append", default=[],
                     help="Rectangle 'x0-x1,y0-y1' (blocks, inclusive) whose road becomes field")

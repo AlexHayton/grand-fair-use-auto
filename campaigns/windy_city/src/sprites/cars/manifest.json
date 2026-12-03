@@ -1,0 +1,473 @@
+{
+  "facing": "south",
+  "paint_ramp_rgba": [
+    [
+      68,
+      8,
+      14,
+      255
+    ],
+    [
+      96,
+      12,
+      20,
+      255
+    ],
+    [
+      132,
+      18,
+      28,
+      255
+    ],
+    [
+      168,
+      24,
+      36,
+      255
+    ],
+    [
+      204,
+      32,
+      44,
+      255
+    ],
+    [
+      228,
+      48,
+      58,
+      255
+    ],
+    [
+      244,
+      82,
+      88,
+      255
+    ],
+    [
+      252,
+      124,
+      128,
+      255
+    ]
+  ],
+  "car_remaps": [
+    {
+      "index": 0,
+      "name": "Lakefront Crimson",
+      "hls": [
+        0,
+        0,
+        0
+      ],
+      "preview_rgb": [
+        204,
+        32,
+        44
+      ]
+    },
+    {
+      "index": 1,
+      "name": "Loop Midnight Navy",
+      "hls": [
+        215,
+        -25,
+        10
+      ],
+      "preview_rgb": [
+        34,
+        58,
+        118
+      ]
+    },
+    {
+      "index": 2,
+      "name": "Lincoln Park Emerald",
+      "hls": [
+        145,
+        -18,
+        5
+      ],
+      "preview_rgb": [
+        32,
+        118,
+        72
+      ]
+    },
+    {
+      "index": 3,
+      "name": "Gold Coast Champagne",
+      "hls": [
+        42,
+        25,
+        -35
+      ],
+      "preview_rgb": [
+        198,
+        178,
+        134
+      ]
+    },
+    {
+      "index": 4,
+      "name": "Wabash Charcoal",
+      "hls": [
+        210,
+        -30,
+        -85
+      ],
+      "preview_rgb": [
+        68,
+        74,
+        84
+      ]
+    },
+    {
+      "index": 5,
+      "name": "Steel Mill Silver",
+      "hls": [
+        205,
+        35,
+        -90
+      ],
+      "preview_rgb": [
+        174,
+        182,
+        192
+      ]
+    },
+    {
+      "index": 6,
+      "name": "Burnished Copper",
+      "hls": [
+        22,
+        -5,
+        10
+      ],
+      "preview_rgb": [
+        186,
+        86,
+        42
+      ]
+    },
+    {
+      "index": 7,
+      "name": "Electric Teal",
+      "hls": [
+        185,
+        0,
+        15
+      ],
+      "preview_rgb": [
+        28,
+        148,
+        166
+      ]
+    },
+    {
+      "index": 8,
+      "name": "Syndicate Plum",
+      "hls": [
+        285,
+        -18,
+        -10
+      ],
+      "preview_rgb": [
+        98,
+        42,
+        112
+      ]
+    },
+    {
+      "index": 9,
+      "name": "Mustard Gold",
+      "hls": [
+        46,
+        10,
+        18
+      ],
+      "preview_rgb": [
+        218,
+        166,
+        38
+      ]
+    },
+    {
+      "index": 10,
+      "name": "Ivory Pearl",
+      "hls": [
+        45,
+        55,
+        -75
+      ],
+      "preview_rgb": [
+        230,
+        226,
+        214
+      ]
+    },
+    {
+      "index": 11,
+      "name": "Bordeaux Maroon",
+      "hls": [
+        345,
+        -28,
+        5
+      ],
+      "preview_rgb": [
+        116,
+        22,
+        42
+      ]
+    }
+  ],
+  "vehicles": [
+    {
+      "name": "muscle",
+      "file": "muscle.png",
+      "width": 32,
+      "height": 64,
+      "facing": "south",
+      "remappable": true,
+      "deltas": [
+        "muscle_delta_0_fr.png",
+        "muscle_delta_1_bl.png",
+        "muscle_delta_2_ml.png",
+        "muscle_delta_3_fl.png",
+        "muscle_delta_4_br.png",
+        "muscle_delta_5_mr.png",
+        "muscle_delta_6_door1.png",
+        "muscle_delta_7_door2.png",
+        "muscle_delta_8_door3.png",
+        "muscle_delta_9_door4.png",
+        "muscle_delta_10_windscreen.png"
+      ]
+    },
+    {
+      "name": "sedan",
+      "file": "sedan.png",
+      "width": 30,
+      "height": 60,
+      "facing": "south",
+      "remappable": true,
+      "deltas": [
+        "sedan_delta_0_fr.png",
+        "sedan_delta_1_bl.png",
+        "sedan_delta_2_ml.png",
+        "sedan_delta_3_fl.png",
+        "sedan_delta_4_br.png",
+        "sedan_delta_5_mr.png",
+        "sedan_delta_6_door1.png",
+        "sedan_delta_7_door2.png",
+        "sedan_delta_8_door3.png",
+        "sedan_delta_9_door4.png",
+        "sedan_delta_10_windscreen.png"
+      ]
+    },
+    {
+      "name": "towncar",
+      "file": "towncar.png",
+      "width": 32,
+      "height": 68,
+      "facing": "south",
+      "remappable": true,
+      "deltas": [
+        "towncar_delta_0_fr.png",
+        "towncar_delta_1_bl.png",
+        "towncar_delta_2_ml.png",
+        "towncar_delta_3_fl.png",
+        "towncar_delta_4_br.png",
+        "towncar_delta_5_mr.png",
+        "towncar_delta_6_door1.png",
+        "towncar_delta_7_door2.png",
+        "towncar_delta_8_door3.png",
+        "towncar_delta_9_door4.png",
+        "towncar_delta_10_windscreen.png"
+      ]
+    },
+    {
+      "name": "cpd",
+      "file": "cpd.png",
+      "width": 30,
+      "height": 62,
+      "facing": "south",
+      "remappable": false,
+      "deltas": [
+        "cpd_delta_0_fr.png",
+        "cpd_delta_1_bl.png",
+        "cpd_delta_2_ml.png",
+        "cpd_delta_3_fl.png",
+        "cpd_delta_4_br.png",
+        "cpd_delta_5_mr.png",
+        "cpd_delta_6_door1.png",
+        "cpd_delta_7_door2.png",
+        "cpd_delta_8_door3.png",
+        "cpd_delta_9_door4.png",
+        "cpd_delta_10_windscreen.png",
+        "cpd_delta_11_lightbar1.png",
+        "cpd_delta_12_lightbar2.png"
+      ]
+    },
+    {
+      "name": "taxi",
+      "file": "taxi.png",
+      "width": 30,
+      "height": 60,
+      "facing": "south",
+      "remappable": false,
+      "deltas": [
+        "taxi_delta_0_fr.png",
+        "taxi_delta_1_bl.png",
+        "taxi_delta_2_ml.png",
+        "taxi_delta_3_fl.png",
+        "taxi_delta_4_br.png",
+        "taxi_delta_5_mr.png",
+        "taxi_delta_6_door1.png",
+        "taxi_delta_7_door2.png",
+        "taxi_delta_8_door3.png",
+        "taxi_delta_9_door4.png",
+        "taxi_delta_10_windscreen.png"
+      ]
+    },
+    {
+      "name": "boxtruck",
+      "file": "boxtruck.png",
+      "width": 38,
+      "height": 96,
+      "facing": "south",
+      "remappable": true,
+      "deltas": [
+        "boxtruck_delta_0_fr.png",
+        "boxtruck_delta_1_bl.png",
+        "boxtruck_delta_2_ml.png",
+        "boxtruck_delta_3_fl.png",
+        "boxtruck_delta_4_br.png",
+        "boxtruck_delta_5_mr.png",
+        "boxtruck_delta_6_door1.png",
+        "boxtruck_delta_7_door2.png",
+        "boxtruck_delta_8_door3.png",
+        "boxtruck_delta_9_door4.png",
+        "boxtruck_delta_10_windscreen.png"
+      ]
+    },
+    {
+      "name": "fedvan",
+      "file": "fedvan.png",
+      "width": 32,
+      "height": 66,
+      "facing": "south",
+      "remappable": true,
+      "deltas": [
+        "fedvan_delta_0_fr.png",
+        "fedvan_delta_1_bl.png",
+        "fedvan_delta_2_ml.png",
+        "fedvan_delta_3_fl.png",
+        "fedvan_delta_4_br.png",
+        "fedvan_delta_5_mr.png",
+        "fedvan_delta_6_door1.png",
+        "fedvan_delta_7_door2.png",
+        "fedvan_delta_8_door3.png",
+        "fedvan_delta_9_door4.png",
+        "fedvan_delta_10_windscreen.png"
+      ]
+    },
+    {
+      "name": "bus",
+      "file": "bus.png",
+      "width": 38,
+      "height": 104,
+      "facing": "south",
+      "remappable": false,
+      "deltas": [
+        "bus_delta_0_fr.png",
+        "bus_delta_1_bl.png",
+        "bus_delta_2_ml.png",
+        "bus_delta_3_fl.png",
+        "bus_delta_4_br.png",
+        "bus_delta_5_mr.png",
+        "bus_delta_6_door1.png",
+        "bus_delta_7_door2.png",
+        "bus_delta_8_door3.png",
+        "bus_delta_9_door4.png",
+        "bus_delta_10_windscreen.png"
+      ]
+    },
+    {
+      "name": "ambulance",
+      "file": "ambulance.png",
+      "width": 32,
+      "height": 70,
+      "facing": "south",
+      "remappable": false,
+      "deltas": [
+        "ambulance_delta_0_fr.png",
+        "ambulance_delta_1_bl.png",
+        "ambulance_delta_2_ml.png",
+        "ambulance_delta_3_fl.png",
+        "ambulance_delta_4_br.png",
+        "ambulance_delta_5_mr.png",
+        "ambulance_delta_6_door1.png",
+        "ambulance_delta_7_door2.png",
+        "ambulance_delta_8_door3.png",
+        "ambulance_delta_9_door4.png",
+        "ambulance_delta_10_windscreen.png",
+        "ambulance_delta_11_lightbar1.png",
+        "ambulance_delta_12_lightbar2.png"
+      ]
+    },
+    {
+      "name": "fireengine",
+      "file": "fireengine.png",
+      "width": 38,
+      "height": 104,
+      "facing": "south",
+      "remappable": false,
+      "deltas": [
+        "fireengine_delta_0_fr.png",
+        "fireengine_delta_1_bl.png",
+        "fireengine_delta_2_ml.png",
+        "fireengine_delta_3_fl.png",
+        "fireengine_delta_4_br.png",
+        "fireengine_delta_5_mr.png",
+        "fireengine_delta_6_door1.png",
+        "fireengine_delta_7_door2.png",
+        "fireengine_delta_8_door3.png",
+        "fireengine_delta_9_door4.png",
+        "fireengine_delta_10_windscreen.png",
+        "fireengine_delta_11_lightbar1.png",
+        "fireengine_delta_12_lightbar2.png"
+      ]
+    }
+  ],
+  "train": [
+    {
+      "train_index": 0,
+      "file": "el_body.png",
+      "width": 40,
+      "height": 104
+    },
+    {
+      "train_index": 1,
+      "file": "el_engine.png",
+      "width": 40,
+      "height": 104
+    },
+    {
+      "train_index": 2,
+      "file": "el_bogie.png",
+      "width": 36,
+      "height": 32
+    },
+    {
+      "train_index": 3,
+      "file": "el_tail.png",
+      "width": 36,
+      "height": 32
+    },
+    {
+      "train_index": 4,
+      "file": "el_nose.png",
+      "width": 36,
+      "height": 32
+    }
+  ]
+}

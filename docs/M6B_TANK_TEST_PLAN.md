@@ -9,9 +9,9 @@ This plan covers manual checks in `GTA8.EXE` under DOSBox-X for what the scripte
 
 ## How to read each test
 
-`gfa-sim` already has a rocket, and the scripted probes found the shell flies much like one: it accelerates to about the rocket's speed and makes a similar blast. So each check compares the shell with **the rocket's rules in `gfa-sim`** (taken from AmiGTA1):
+`ppc-sim` already has a rocket, and the scripted probes found the shell flies much like one: it accelerates to about the rocket's speed and makes a similar blast. So each check compares the shell with **the rocket's rules in `ppc-sim`** (taken from AmiGTA1):
 
-| Rocket rule in gfa-sim | Where it is tested |
+| Rocket rule in ppc-sim | Where it is tested |
 |---|---|
 | No range limit: it flies until it hits something | A |
 | Bursts on the first car it touches, and writes that car off at once, whatever the vehicle | B1, D |
@@ -60,7 +60,7 @@ At rest, the screen shows only about 2 blocks ahead of the tank. Anything furthe
 
 **So far:** in an earlier layout, a shot from 18 blocks blew up the target, after passing under a footbridge. So the range is at least 18 blocks, and an overhead walkway does not stop the shell.
 
-- **Rocket:** in gfa-sim it has none.
+- **Rocket:** in ppc-sim it has none.
 - **Bullet:** dies after 20 game frames, about 5 blocks, measured in M6b.
 
 **What the port needs:**
@@ -98,7 +98,7 @@ At rest, the screen shows only about 2 blocks ahead of the tank. Anything furthe
 
 ### A5. Score against distance
 
-**What we're validating:** whether `GTA8.EXE` pays for a wreck only near the player or on screen, and if so, from how far. gfa-sim pays however far away it is.
+**What we're validating:** whether `GTA8.EXE` pays for a wreck only near the player or on screen, and if so, from how far. ppc-sim pays however far away it is.
 
 **Steps:** each try uses up the target, so restart `tank_range` for each one.
 1. Get in, drive to a marker, stop, and note the score.
@@ -161,8 +161,8 @@ At rest, the screen shows only about 2 blocks ahead of the tank. Anything furthe
 
 **Results (2026-11-26/27):**
 - **B1, B2 and B4:** same as a rocket.
-- **B3:** one fire, lasting about 22 s, against gfa-sim's three lasting 5 s.
-- **B5:** a *rocket* at the same wall also leaves one fire for 22 s. gfa-sim now does the same.
+- **B3:** one fire, lasting about 22 s, against ppc-sim's three lasting 5 s.
+- **B5:** a *rocket* at the same wall also leaves one fire for 22 s. ppc-sim now does the same.
 
 ---
 
@@ -189,7 +189,7 @@ At rest, the screen shows only about 2 blocks ahead of the tank. Anything furthe
 
 **Results (2026-11-27):**
 - **C1:** the near (east) edge is a wall-typed block. The shell bursts there and leaves the 22 s fire.
-- **C2 and C3:** the shell flew over the west railing (tile 102, on gfa-sim's shot-through list) with no bang.
+- **C2 and C3:** the shell flew over the west railing (tile 102, on ppc-sim's shot-through list) with no bang.
 - **Water:** not tested. Taken by the owner's call (2026-11-27): like a bullet or a rocket, the shell does not burst on water, only on what it hits.
 
 ---
@@ -200,7 +200,7 @@ At rest, the screen shows only about 2 blocks ahead of the tank. Anything furthe
 
 - **Rocket:** one hit writes off any vehicle, from a car to a tanker.
 - **Shell:** may be weaker, or stronger, and heavy vehicles may take more than one.
-- **Blast reach:** gfa-sim's rocket blast writes off other cars within 1 block. `GTA8.EXE`'s code suggests 2. The target car's neighbours are spaced to tell the two apart.
+- **Blast reach:** ppc-sim's rocket blast writes off other cars within 1 block. `GTA8.EXE`'s code suggests 2. The target car's neighbours are spaced to tell the two apart.
 - **Walls:** damage to walls is covered by B3. GTA1 walls take none, apart from fires.
 
 **Layout** (all parked facing north, on flat road, about 5 to 7 blocks ahead, so off screen until you drive forward):
@@ -229,7 +229,7 @@ If you cannot see a target, drive forward until it is on screen, stop, then aim 
 
 **Results (2026-11-27):**
 - **D1, D2 and D5:** one shell each. The Tanker also goes up in its usual 5 blasts in a line, after the shell's own burst where it hit.
-- **D3 and D4:** neighbour 1 blew up shortly after the target, and neighbour 2 slightly after neighbour 1. That is a chain of 1-block reaches, as in gfa-sim.
+- **D3 and D4:** neighbour 1 blew up shortly after the target, and neighbour 2 slightly after neighbour 1. That is a chain of 1-block reaches, as in ppc-sim.
 - **D6:** 100 for each vehicle.
 - **Optional check:** deferred.
 
@@ -248,7 +248,7 @@ D3 and D4 pointed to a 1-block reach, but neighbour 2 could have been caught by 
 - **The target** blew up from the shell at about 0.25 s, paying 100.
 - **The control (1 block)** blew up about half a second later, paying 200.
 - **The lone car** stood untouched at 12.5 s, both at 2 blocks and at 1.5. No fire reached it either.
-- **So a wreck's blast writes off a car between 1 and 1.5 blocks away, centre to centre.** That matches gfa-sim's 1 block (`BLAST_CAR_PX`). The 2 blocks read from the code are not borne out.
+- **So a wreck's blast writes off a car between 1 and 1.5 blocks away, centre to centre.** That matches ppc-sim's 1 block (`BLAST_CAR_PX`). The 2 blocks read from the code are not borne out.
 - **Measured across the screen only.** The reach straight ahead or behind is assumed to be the same.
 
 **Optional, very last** (deferred; it may crash the game): a rocket at a tank crashed `GTA8.EXE` with "ADDING TWICE". If you want to know whether a shell does the same, drive to Vice City's other tank and shoot it.
@@ -290,7 +290,7 @@ D3 and D4 pointed to a 1-block reach, but neighbour 2 could have been caught by 
 
 **Result (2026-11-27):** the turret does not aim itself. It turns only on Tab+Left/Right, so the swing in the first Vice City run had another cause.
 
-**Turn rate (headless, `tank_turret_rate.probe` on `tank_range`):** 8 angle units a game frame either way, a full turn in 32 frames (1.37 s; six turns in 8.26 s). It starts and reverses at once, and the hull does not steer while Tab is held. Ported with the cannon (`docs/M6B_PROBES.md`). It turns with the hull as the tank steers (E4, owner), as gfa-sim does.
+**Turn rate (headless, `tank_turret_rate.probe` on `tank_range`):** 8 angle units a game frame either way, a full turn in 32 frames (1.37 s; six turns in 8.26 s). It starts and reverses at once, and the hull does not steer while Tab is held. Ported with the cannon (`docs/M6B_PROBES.md`). It turns with the hull as the tank steers (E4, owner), as ppc-sim does.
 
 ---
 

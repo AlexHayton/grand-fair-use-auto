@@ -1,0 +1,191 @@
+# Mission 1: The "El" Train Tail (1993 Chicago Loop)
+# Compiled by `ppc-tool pack` into GTADATA/MISSION.INI ([1]) and GTADATA/ENGLISH.FXT.
+
+[section]
+id = 1
+name = "The El Train Tail"
+map = "windy.cmp"
+settings = [100, 1, 1, 1, 1, 0]
+
+# Declarations (id, flag, pos, kind, nums)
+[[decl]]
+id = 1
+flag = 1
+pos = [136, 141, 3]
+kind = "PLAYER"
+nums = [0, 0]
+
+[[decl]]
+id = 2
+flag = 1
+pos = [136, 139, 3]
+kind = "TELEPHONE"
+nums = [0, 768]
+
+[[decl]]
+id = 3
+flag = 1
+pos = [136, 139, 3]
+kind = "MPHONES"
+nums = [1010, 5]
+
+[[decl]]
+id = 4
+flag = 1
+pos = [134, 141, 3]
+kind = "FUTURECAR"
+nums = [31, 0]
+
+# TARGET coordinates are in original 64-px-per-block pixels!
+# Block (100, 66) -> (100 * 64 + 32, 66 * 64 + 32, 3 * 64) = (6432, 4256, 192)
+[[decl]]
+id = 5
+flag = 1
+pos = [6432, 4256, 192]
+kind = "TARGET"
+nums = [0, 0]
+
+# Block coordinates for TRIGGER at Merchandise Mart entrance (100, 66), radius 4
+[[decl]]
+id = 6
+flag = 1
+pos = [100, 66, 3]
+kind = "TRIGGER"
+nums = [1040, 4]
+
+# Startup trigger at Wabash Diner spawn to disable Mart trigger until phone call
+[[decl]]
+id = 7
+flag = 1
+pos = [136, 141, 3]
+kind = "TRIGGER"
+nums = [1005, 3]
+
+[[decl]]
+id = 10
+flag = 1
+pos = [0, 0, 0]
+kind = "MISSION_COUNTER"
+nums = [1, 0]
+
+[[decl]]
+id = 11
+flag = 1
+pos = [0, 0, 0]
+kind = "SECRET_MISSION_COUNTER"
+nums = [0, 0]
+
+[[decl]]
+id = 12
+flag = 1
+pos = [0, 0, 0]
+kind = "MISSION_TOTAL"
+nums = [1, 0]
+
+[[decl]]
+id = 13
+flag = 1
+pos = [0, 0, 0]
+kind = "TARGET_SCORE"
+nums = [10000, 0]
+
+# Commands (id, op, [p1, p2, p3, p4, p5])
+[[cmd]]
+id = 1000
+op = "DONOWT"
+nums = [0, 0, 0, 0, 0]
+
+[[cmd]]
+id = 1005
+op = "DISABLE"
+nums = [6, -2, 0, 0, 0]
+
+[[cmd]]
+id = 1010
+op = "MPHONE"
+nums = [2, 1020, 1, 0, 0]
+
+[[cmd]]
+id = 1020
+op = "BRIEF"
+nums = [0, 1021, 0, 0, 1001]
+
+[[cmd]]
+id = 1021
+op = "P_BRIEF"
+nums = [0, 1022, 0, 0, 1002]
+
+[[cmd]]
+id = 1022
+op = "PARKED_ON"
+nums = [4, 1023, 1023, 0, 0]
+
+[[cmd]]
+id = 1023
+op = "ARROWCAR"
+nums = [4, 1024, 0, 0, 0]
+
+[[cmd]]
+id = 1024
+op = "STEAL"
+nums = [4, 1025, -2, 0, 500]
+
+[[cmd]]
+id = 1025
+op = "P_BRIEF"
+nums = [0, 1026, 0, 0, 1003]
+
+[[cmd]]
+id = 1026
+op = "ARROW"
+nums = [5, 1027, 0, 0, 0]
+
+[[cmd]]
+id = 1027
+op = "ENABLE"
+nums = [6, -2, 0, 0, 0]
+
+[[cmd]]
+id = 1040
+op = "ARROW_OFF"
+nums = [0, 1041, 0, 0, 0]
+
+[[cmd]]
+id = 1041
+op = "BRIEF"
+nums = [0, 1042, 0, 0, 1004]
+
+[[cmd]]
+id = 1042
+op = "MESSAGE_BRIEF"
+nums = [0, 1043, 0, 0, 2500]
+
+[[cmd]]
+id = 1043
+op = "MISSION_END"
+nums = [0, -2, 0, 0, 10000]
+
+# FXT Text entries (key -> text)
+[fxt]
+"1001" = "Listen up--some suit from City Hall just hopped the northbound Ravenswood El at Adams with a handcuffed Halliburton. Stay underneath the girders, cut through the alleys, and beat that train to the Mart before he transfers. Move!"
+"1002" = "JOB 1: THE EL TRAIN TAIL - GRAB THE MUSCLE COUPE AND BEAT THE RAVENSWOOD EL TO MERCHANDISE MART"
+"1003" = "WABASH IS BLOCKED UP AHEAD - CUT THROUGH THE SERVICE ALLEYS AND CROSS THE RIVER TO THE MART!"
+"1004" = "Nice work! You beat the Ravenswood El to Merchandise Mart and lifted the Halliburton before the courier could make the transfer."
+"2500" = "MISSION COMPLETE!"
+"2501" = "MISSION FAILED!"
+"4003" = "BUSTED!"
+"4004" = "WASTED!"
+"4005" = "GAME OVER"
+"paused" = "PAUSED"
+"mission1" = "The El Train Tail"
+"car3" = "Loop Boxtruck"
+"car4" = "CPD Cruiser"
+"car18" = "Gold Coast Town Car"
+"car22" = "Wabash Sedan"
+"car31" = "Lakefront Muscle"
+"car70" = "Checker Cab"
+"crime0" = "Carjacking"
+"crime1" = "Reckless Driving"
+"crime2" = "Property Damage"
+"crime3" = "Hit and Run"
+"crime4" = "Cop Bashing"

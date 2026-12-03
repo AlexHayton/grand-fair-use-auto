@@ -1,0 +1,1069 @@
+{
+  "frame_size": [
+    20,
+    20
+  ],
+  "facing": "south",
+  "count": 189,
+  "colour_bands_rgba": {
+    "skin": [
+      [
+        238,
+        190,
+        150,
+        255
+      ],
+      [
+        200,
+        148,
+        110,
+        255
+      ]
+    ],
+    "hair": [
+      [
+        86,
+        50,
+        30,
+        255
+      ],
+      [
+        52,
+        30,
+        18,
+        255
+      ]
+    ],
+    "jacket": [
+      [
+        68,
+        184,
+        236,
+        255
+      ],
+      [
+        44,
+        152,
+        212,
+        255
+      ],
+      [
+        28,
+        108,
+        164,
+        255
+      ]
+    ],
+    "trousers": [
+      [
+        76,
+        92,
+        132,
+        255
+      ],
+      [
+        52,
+        64,
+        96,
+        255
+      ]
+    ]
+  },
+  "sample_remaps": {
+    "commuter_slate": {
+      "jacket": [
+        96,
+        108,
+        124
+      ],
+      "trousers": [
+        48,
+        52,
+        62
+      ]
+    },
+    "cpd_officer": {
+      "jacket": [
+        28,
+        46,
+        86
+      ],
+      "trousers": [
+        24,
+        38,
+        70
+      ]
+    },
+    "city_hall_courier": {
+      "jacket": [
+        182,
+        148,
+        96
+      ],
+      "trousers": [
+        54,
+        48,
+        42
+      ]
+    },
+    "krishna": {
+      "jacket": [
+        238,
+        126,
+        36
+      ],
+      "trousers": [
+        216,
+        102,
+        24
+      ]
+    }
+  },
+  "frames": [
+    {
+      "index": 0,
+      "file": "ped_000.png",
+      "tag": "walk"
+    },
+    {
+      "index": 1,
+      "file": "ped_001.png",
+      "tag": "walk"
+    },
+    {
+      "index": 2,
+      "file": "ped_002.png",
+      "tag": "walk"
+    },
+    {
+      "index": 3,
+      "file": "ped_003.png",
+      "tag": "walk"
+    },
+    {
+      "index": 4,
+      "file": "ped_004.png",
+      "tag": "walk"
+    },
+    {
+      "index": 5,
+      "file": "ped_005.png",
+      "tag": "walk"
+    },
+    {
+      "index": 6,
+      "file": "ped_006.png",
+      "tag": "walk"
+    },
+    {
+      "index": 7,
+      "file": "ped_007.png",
+      "tag": "walk"
+    },
+    {
+      "index": 8,
+      "file": "ped_008.png",
+      "tag": "run"
+    },
+    {
+      "index": 9,
+      "file": "ped_009.png",
+      "tag": "run"
+    },
+    {
+      "index": 10,
+      "file": "ped_010.png",
+      "tag": "run"
+    },
+    {
+      "index": 11,
+      "file": "ped_011.png",
+      "tag": "run"
+    },
+    {
+      "index": 12,
+      "file": "ped_012.png",
+      "tag": "run"
+    },
+    {
+      "index": 13,
+      "file": "ped_013.png",
+      "tag": "run"
+    },
+    {
+      "index": 14,
+      "file": "ped_014.png",
+      "tag": "run"
+    },
+    {
+      "index": 15,
+      "file": "ped_015.png",
+      "tag": "run"
+    },
+    {
+      "index": 16,
+      "file": "ped_016.png",
+      "tag": "exit_car"
+    },
+    {
+      "index": 17,
+      "file": "ped_017.png",
+      "tag": "exit_car"
+    },
+    {
+      "index": 18,
+      "file": "ped_018.png",
+      "tag": "exit_car"
+    },
+    {
+      "index": 19,
+      "file": "ped_019.png",
+      "tag": "exit_car"
+    },
+    {
+      "index": 20,
+      "file": "ped_020.png",
+      "tag": "exit_car"
+    },
+    {
+      "index": 21,
+      "file": "ped_021.png",
+      "tag": "exit_car"
+    },
+    {
+      "index": 22,
+      "file": "ped_022.png",
+      "tag": "exit_car"
+    },
+    {
+      "index": 23,
+      "file": "ped_023.png",
+      "tag": "exit_car"
+    },
+    {
+      "index": 24,
+      "file": "ped_024.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 25,
+      "file": "ped_025.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 26,
+      "file": "ped_026.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 27,
+      "file": "ped_027.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 28,
+      "file": "ped_028.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 29,
+      "file": "ped_029.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 30,
+      "file": "ped_030.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 31,
+      "file": "ped_031.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 32,
+      "file": "ped_032.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 33,
+      "file": "ped_033.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 34,
+      "file": "ped_034.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 35,
+      "file": "ped_035.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 36,
+      "file": "ped_036.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 37,
+      "file": "ped_037.png",
+      "tag": "enter_car"
+    },
+    {
+      "index": 38,
+      "file": "ped_038.png",
+      "tag": "fall"
+    },
+    {
+      "index": 39,
+      "file": "ped_039.png",
+      "tag": "fall"
+    },
+    {
+      "index": 40,
+      "file": "ped_040.png",
+      "tag": "fall"
+    },
+    {
+      "index": 41,
+      "file": "ped_041.png",
+      "tag": "fall"
+    },
+    {
+      "index": 42,
+      "file": "ped_042.png",
+      "tag": "lies"
+    },
+    {
+      "index": 43,
+      "file": "ped_043.png",
+      "tag": "body"
+    },
+    {
+      "index": 44,
+      "file": "ped_044.png",
+      "tag": "body_back"
+    },
+    {
+      "index": 45,
+      "file": "ped_045.png",
+      "tag": "pulled"
+    },
+    {
+      "index": 46,
+      "file": "ped_046.png",
+      "tag": "pulled"
+    },
+    {
+      "index": 47,
+      "file": "ped_047.png",
+      "tag": "pulled"
+    },
+    {
+      "index": 48,
+      "file": "ped_048.png",
+      "tag": "pulled"
+    },
+    {
+      "index": 49,
+      "file": "ped_049.png",
+      "tag": "pulled"
+    },
+    {
+      "index": 50,
+      "file": "ped_050.png",
+      "tag": "punch"
+    },
+    {
+      "index": 51,
+      "file": "ped_051.png",
+      "tag": "punch"
+    },
+    {
+      "index": 52,
+      "file": "ped_052.png",
+      "tag": "punch"
+    },
+    {
+      "index": 53,
+      "file": "ped_053.png",
+      "tag": "punch"
+    },
+    {
+      "index": 54,
+      "file": "ped_054.png",
+      "tag": "punch"
+    },
+    {
+      "index": 55,
+      "file": "ped_055.png",
+      "tag": "punch"
+    },
+    {
+      "index": 56,
+      "file": "ped_056.png",
+      "tag": "action"
+    },
+    {
+      "index": 57,
+      "file": "ped_057.png",
+      "tag": "action"
+    },
+    {
+      "index": 58,
+      "file": "ped_058.png",
+      "tag": "action"
+    },
+    {
+      "index": 59,
+      "file": "ped_059.png",
+      "tag": "action"
+    },
+    {
+      "index": 60,
+      "file": "ped_060.png",
+      "tag": "action"
+    },
+    {
+      "index": 61,
+      "file": "ped_061.png",
+      "tag": "action"
+    },
+    {
+      "index": 62,
+      "file": "ped_062.png",
+      "tag": "action"
+    },
+    {
+      "index": 63,
+      "file": "ped_063.png",
+      "tag": "action"
+    },
+    {
+      "index": 64,
+      "file": "ped_064.png",
+      "tag": "action"
+    },
+    {
+      "index": 65,
+      "file": "ped_065.png",
+      "tag": "action"
+    },
+    {
+      "index": 66,
+      "file": "ped_066.png",
+      "tag": "action"
+    },
+    {
+      "index": 67,
+      "file": "ped_067.png",
+      "tag": "action"
+    },
+    {
+      "index": 68,
+      "file": "ped_068.png",
+      "tag": "action"
+    },
+    {
+      "index": 69,
+      "file": "ped_069.png",
+      "tag": "action"
+    },
+    {
+      "index": 70,
+      "file": "ped_070.png",
+      "tag": "action"
+    },
+    {
+      "index": 71,
+      "file": "ped_071.png",
+      "tag": "action"
+    },
+    {
+      "index": 72,
+      "file": "ped_072.png",
+      "tag": "action"
+    },
+    {
+      "index": 73,
+      "file": "ped_073.png",
+      "tag": "action"
+    },
+    {
+      "index": 74,
+      "file": "ped_074.png",
+      "tag": "action"
+    },
+    {
+      "index": 75,
+      "file": "ped_075.png",
+      "tag": "action"
+    },
+    {
+      "index": 76,
+      "file": "ped_076.png",
+      "tag": "action"
+    },
+    {
+      "index": 77,
+      "file": "ped_077.png",
+      "tag": "action"
+    },
+    {
+      "index": 78,
+      "file": "ped_078.png",
+      "tag": "action"
+    },
+    {
+      "index": 79,
+      "file": "ped_079.png",
+      "tag": "action"
+    },
+    {
+      "index": 80,
+      "file": "ped_080.png",
+      "tag": "pull_grab"
+    },
+    {
+      "index": 81,
+      "file": "ped_081.png",
+      "tag": "bike"
+    },
+    {
+      "index": 82,
+      "file": "ped_082.png",
+      "tag": "bike"
+    },
+    {
+      "index": 83,
+      "file": "ped_083.png",
+      "tag": "bike"
+    },
+    {
+      "index": 84,
+      "file": "ped_084.png",
+      "tag": "bike"
+    },
+    {
+      "index": 85,
+      "file": "ped_085.png",
+      "tag": "bike"
+    },
+    {
+      "index": 86,
+      "file": "ped_086.png",
+      "tag": "bike"
+    },
+    {
+      "index": 87,
+      "file": "ped_087.png",
+      "tag": "bike"
+    },
+    {
+      "index": 88,
+      "file": "ped_088.png",
+      "tag": "bike"
+    },
+    {
+      "index": 89,
+      "file": "ped_089.png",
+      "tag": "armed_stand"
+    },
+    {
+      "index": 90,
+      "file": "ped_090.png",
+      "tag": "armed_stand"
+    },
+    {
+      "index": 91,
+      "file": "ped_091.png",
+      "tag": "vault"
+    },
+    {
+      "index": 92,
+      "file": "ped_092.png",
+      "tag": "vault"
+    },
+    {
+      "index": 93,
+      "file": "ped_093.png",
+      "tag": "vault"
+    },
+    {
+      "index": 94,
+      "file": "ped_094.png",
+      "tag": "vault"
+    },
+    {
+      "index": 95,
+      "file": "ped_095.png",
+      "tag": "vault"
+    },
+    {
+      "index": 96,
+      "file": "ped_096.png",
+      "tag": "vault"
+    },
+    {
+      "index": 97,
+      "file": "ped_097.png",
+      "tag": "sit_in_car"
+    },
+    {
+      "index": 98,
+      "file": "ped_098.png",
+      "tag": "stand"
+    },
+    {
+      "index": 99,
+      "file": "ped_099.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 100,
+      "file": "ped_100.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 101,
+      "file": "ped_101.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 102,
+      "file": "ped_102.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 103,
+      "file": "ped_103.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 104,
+      "file": "ped_104.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 105,
+      "file": "ped_105.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 106,
+      "file": "ped_106.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 107,
+      "file": "ped_107.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 108,
+      "file": "ped_108.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 109,
+      "file": "ped_109.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 110,
+      "file": "ped_110.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 111,
+      "file": "ped_111.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 112,
+      "file": "ped_112.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 113,
+      "file": "ped_113.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 114,
+      "file": "ped_114.png",
+      "tag": "armed_move"
+    },
+    {
+      "index": 115,
+      "file": "ped_115.png",
+      "tag": "action"
+    },
+    {
+      "index": 116,
+      "file": "ped_116.png",
+      "tag": "action"
+    },
+    {
+      "index": 117,
+      "file": "ped_117.png",
+      "tag": "action"
+    },
+    {
+      "index": 118,
+      "file": "ped_118.png",
+      "tag": "action"
+    },
+    {
+      "index": 119,
+      "file": "ped_119.png",
+      "tag": "action"
+    },
+    {
+      "index": 120,
+      "file": "ped_120.png",
+      "tag": "action"
+    },
+    {
+      "index": 121,
+      "file": "ped_121.png",
+      "tag": "action"
+    },
+    {
+      "index": 122,
+      "file": "ped_122.png",
+      "tag": "action"
+    },
+    {
+      "index": 123,
+      "file": "ped_123.png",
+      "tag": "action"
+    },
+    {
+      "index": 124,
+      "file": "ped_124.png",
+      "tag": "action"
+    },
+    {
+      "index": 125,
+      "file": "ped_125.png",
+      "tag": "action"
+    },
+    {
+      "index": 126,
+      "file": "ped_126.png",
+      "tag": "action"
+    },
+    {
+      "index": 127,
+      "file": "ped_127.png",
+      "tag": "action"
+    },
+    {
+      "index": 128,
+      "file": "ped_128.png",
+      "tag": "action"
+    },
+    {
+      "index": 129,
+      "file": "ped_129.png",
+      "tag": "action"
+    },
+    {
+      "index": 130,
+      "file": "ped_130.png",
+      "tag": "action"
+    },
+    {
+      "index": 131,
+      "file": "ped_131.png",
+      "tag": "action"
+    },
+    {
+      "index": 132,
+      "file": "ped_132.png",
+      "tag": "action"
+    },
+    {
+      "index": 133,
+      "file": "ped_133.png",
+      "tag": "action"
+    },
+    {
+      "index": 134,
+      "file": "ped_134.png",
+      "tag": "action"
+    },
+    {
+      "index": 135,
+      "file": "ped_135.png",
+      "tag": "action"
+    },
+    {
+      "index": 136,
+      "file": "ped_136.png",
+      "tag": "action"
+    },
+    {
+      "index": 137,
+      "file": "ped_137.png",
+      "tag": "action"
+    },
+    {
+      "index": 138,
+      "file": "ped_138.png",
+      "tag": "action"
+    },
+    {
+      "index": 139,
+      "file": "ped_139.png",
+      "tag": "action"
+    },
+    {
+      "index": 140,
+      "file": "ped_140.png",
+      "tag": "action"
+    },
+    {
+      "index": 141,
+      "file": "ped_141.png",
+      "tag": "action"
+    },
+    {
+      "index": 142,
+      "file": "ped_142.png",
+      "tag": "action"
+    },
+    {
+      "index": 143,
+      "file": "ped_143.png",
+      "tag": "action"
+    },
+    {
+      "index": 144,
+      "file": "ped_144.png",
+      "tag": "action"
+    },
+    {
+      "index": 145,
+      "file": "ped_145.png",
+      "tag": "action"
+    },
+    {
+      "index": 146,
+      "file": "ped_146.png",
+      "tag": "action"
+    },
+    {
+      "index": 147,
+      "file": "ped_147.png",
+      "tag": "action"
+    },
+    {
+      "index": 148,
+      "file": "ped_148.png",
+      "tag": "action"
+    },
+    {
+      "index": 149,
+      "file": "ped_149.png",
+      "tag": "action"
+    },
+    {
+      "index": 150,
+      "file": "ped_150.png",
+      "tag": "action"
+    },
+    {
+      "index": 151,
+      "file": "ped_151.png",
+      "tag": "action"
+    },
+    {
+      "index": 152,
+      "file": "ped_152.png",
+      "tag": "action"
+    },
+    {
+      "index": 153,
+      "file": "ped_153.png",
+      "tag": "action"
+    },
+    {
+      "index": 154,
+      "file": "ped_154.png",
+      "tag": "action"
+    },
+    {
+      "index": 155,
+      "file": "ped_155.png",
+      "tag": "action"
+    },
+    {
+      "index": 156,
+      "file": "ped_156.png",
+      "tag": "action"
+    },
+    {
+      "index": 157,
+      "file": "ped_157.png",
+      "tag": "action"
+    },
+    {
+      "index": 158,
+      "file": "ped_158.png",
+      "tag": "action"
+    },
+    {
+      "index": 159,
+      "file": "ped_159.png",
+      "tag": "action"
+    },
+    {
+      "index": 160,
+      "file": "ped_160.png",
+      "tag": "action"
+    },
+    {
+      "index": 161,
+      "file": "ped_161.png",
+      "tag": "action"
+    },
+    {
+      "index": 162,
+      "file": "ped_162.png",
+      "tag": "action"
+    },
+    {
+      "index": 163,
+      "file": "ped_163.png",
+      "tag": "action"
+    },
+    {
+      "index": 164,
+      "file": "ped_164.png",
+      "tag": "action"
+    },
+    {
+      "index": 165,
+      "file": "ped_165.png",
+      "tag": "action"
+    },
+    {
+      "index": 166,
+      "file": "ped_166.png",
+      "tag": "action"
+    },
+    {
+      "index": 167,
+      "file": "ped_167.png",
+      "tag": "action"
+    },
+    {
+      "index": 168,
+      "file": "ped_168.png",
+      "tag": "action"
+    },
+    {
+      "index": 169,
+      "file": "ped_169.png",
+      "tag": "action"
+    },
+    {
+      "index": 170,
+      "file": "ped_170.png",
+      "tag": "action"
+    },
+    {
+      "index": 171,
+      "file": "ped_171.png",
+      "tag": "action"
+    },
+    {
+      "index": 172,
+      "file": "ped_172.png",
+      "tag": "action"
+    },
+    {
+      "index": 173,
+      "file": "ped_173.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 174,
+      "file": "ped_174.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 175,
+      "file": "ped_175.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 176,
+      "file": "ped_176.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 177,
+      "file": "ped_177.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 178,
+      "file": "ped_178.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 179,
+      "file": "ped_179.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 180,
+      "file": "ped_180.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 181,
+      "file": "ped_181.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 182,
+      "file": "ped_182.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 183,
+      "file": "ped_183.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 184,
+      "file": "ped_184.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 185,
+      "file": "ped_185.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 186,
+      "file": "ped_186.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 187,
+      "file": "ped_187.png",
+      "tag": "run_punch"
+    },
+    {
+      "index": 188,
+      "file": "ped_188.png",
+      "tag": "run_punch"
+    }
+  ]
+}

@@ -45,7 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config lld
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev pkg-config lld
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -72,4 +72,4 @@ jobs:
           key: wasm
           cache-on-failure: true
       - name: Run Clippy for wasm32
-        run: cargo clippy --target wasm32-unknown-unknown --workspace --exclude gfa-native --exclude gfa-tool -- -D warnings
+        run: cargo clippy --target wasm32-unknown-unknown --workspace --exclude ppc-native --exclude ppc-tool -- -D warnings

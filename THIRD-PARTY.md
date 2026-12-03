@@ -1,8 +1,10 @@
 # Third-party notices
 
-Grand Fair Use Auto is an original Rust program. It ships **no game data**: no
-maps, styles, text, sound, music, video or anything upscaled from them. Users
-supply their own copy of the 1997 game.
+Payphone City is an original Rust program. It ships **no data from the
+1997 game**: no maps, styles, text, sound, music, video or anything upscaled
+from them. Users supply their own copy of that game. The Windy City campaign
+(`campaigns/windy_city/`) is our own and has its own assets; the music in it
+that is not ours is listed [below](#windy-city-radio-music).
 
 Parts of its design, data-format knowledge and game logic are ported from the
 two open-source projects below. Both are MIT-licensed. Each ported module names
@@ -71,7 +73,7 @@ SOFTWARE.
 The AmiGTA1 oracle (`tools/oracle/`) compiles AmiGTA1's own modules from a
 separate checkout, linked with our harness (`walktrace.c`), for differential
 testing. No AmiGTA1 source is vendored. The Q14 cosine and arctangent tables
-in `gfa-fixed` are generated from their formulas, which reproduce AmiGTA1's.
+in `ppc-fixed` are generated from their formulas, which reproduce AmiGTA1's.
 
 ## Archive and dialog crates
 
@@ -80,7 +82,7 @@ dependencies (nothing of them is copied into this repository):
 
 - [`rars`](https://github.com/bitplane/rars) (Apache-2.0): RAR 5's LZ
   decoder. Only the decoder is used; the archive directory is read by our own
-  code (`crates/gfa-assets/src/archive/`). Its licence ships in the crate as
+  code (`crates/ppc-assets/src/archive/`). Its licence ships in the crate as
   `COPYING`; binaries that include it carry that licence with them.
 - [`miniz_oxide`](https://github.com/Frommi/miniz_oxide) (MIT, Zlib or
   Apache-2.0): ZIP's deflate.
@@ -88,6 +90,30 @@ dependencies (nothing of them is copied into this repository):
   the checksums.
 - [`rfd`](https://github.com/PolyMeilex/rfd) (MIT): the desktop's file
   dialog.
+
+## Windy City radio music
+
+The campaign's radio stations play other people's recordings, which the
+repository's own licence does not cover:
+
+- `Track02.ogg`: "The Squelch" by Phish Funk (CC BY-SA 3.0)
+- `Track03.ogg`: "Detroit Blues", "Axes Shuffle" and "E7-9 Shuffle" by RiverCO
+  (CC BY-SA 3.0)
+- `Track04.ogg`: "Sandblaster" by Clearside (CC BY-SA 3.0) and "Harsh and Soft"
+  by Monplaisir (CC0)
+- `Track05.ogg`: National Weather Service forecasts and two 1923 recordings by
+  King Oliver's Jazz Band (public domain in the United States)
+- `Track06.ogg`: "You Are Here" by Luis Gabriel Aguilera (CC BY-SA 3.0)
+
+Sources, licence links and the changes made are in
+[`campaigns/windy_city/src/music/CREDITS.md`](campaigns/windy_city/src/music/CREDITS.md).
+`ppc-tool pack` puts a copy beside the packed tracks; keep it with them.
+
+## FLAC decoder
+
+`ppc-tool pack` reads campaign sound effects stored as FLAC with
+[`claxon`](https://github.com/ruuda/claxon) (Apache-2.0), as an ordinary
+dependency. Only the developer tool uses it.
 
 ## Real-ESRGAN model weights
 

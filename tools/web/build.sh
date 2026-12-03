@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the web app's release bundle into crates/gfa-web/dist: the page, its
+# Build the web app's release bundle into crates/ppc-web/dist: the page, its
 # script and its wasm, made from the sources alone. No game data goes in
 # (Principle 6): players select their own archive in the page.
 #
@@ -61,7 +61,7 @@ else
     trunk=$tools/trunk
 fi
 
-commit_sha=${GFA_COMMIT_HASH:-}
+commit_sha=${PPC_COMMIT_HASH:-}
 if [ -z "$commit_sha" ] && [ -n "${GITHUB_SHA:-}" ]; then
     commit_sha=$(printf '%s' "$GITHUB_SHA" | cut -c1-7)
 fi
@@ -72,29 +72,48 @@ if [ -z "$commit_sha" ] && command -v git >/dev/null 2>&1; then
     commit_sha=$(git -C "$root" rev-parse --short=7 HEAD 2>/dev/null || true)
 fi
 if [ -n "$commit_sha" ]; then
-    export GFA_COMMIT_HASH="$commit_sha"
+    export PPC_COMMIT_HASH="$commit_sha"
 fi
-release_tag=${GFA_RELEASE_TAG:-}
+release_tag=${PPC_RELEASE_TAG:-}
 if [ -z "$release_tag" ] && [ -n "$commit_sha" ]; then
     release_tag="main-$commit_sha"
 fi
 release_repo=${GITHUB_REPOSITORY:-AlexHayton/grand-fair-use-auto}
 
-cd "$root/crates/gfa-web"
+cd "$root/crates/ppc-web"
 "$trunk" build --release --public-url "$public_url"
+
+# Package original Windy City '93 campaign into dist/windy_city.zip so Card 1
+# is ready to play immediately on web & mobile without shipping copyrighted assets.
+if [ ! -f "$root/campaigns/windy_city/dist/GTADATA/WINDY.CMP" ] && command -v python3 >/dev/null 2>&1; then
+    (cd "$root" && cargo run --release -p ppc-tool -- pack campaigns/windy_city) || true
+fi
+if [ -d "$root/campaigns/windy_city/dist/GTADATA" ] && command -v python3 >/dev/null 2>&1; then
+    python3 - "$root/campaigns/windy_city/dist" "$root/crates/ppc-web/dist/windy_city.zip" <<'PY'
+import os, sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zf:
+    for base, _, files in os.walk(src):
+        for f in sorted(files):
+            if f in (".DS_Store", "CREDITS.md"):
+                continue
+            p = os.path.join(base, f)
+            zf.write(p, os.path.relpath(p, src))
+PY
+fi
 
 if [ -f dist/index.html ]; then
     sed \
-        -e "s|__GFA_RELEASE_TAG__|${release_tag}|g" \
-        -e "s|__GFA_RELEASE_REPO__|${release_repo}|g" \
+        -e "s|__PPC_RELEASE_TAG__|${release_tag}|g" \
+        -e "s|__PPC_RELEASE_REPO__|${release_repo}|g" \
         dist/index.html > dist/index.html.tmp
     mv dist/index.html.tmp dist/index.html
 fi
 
-# The bundle is the page, scripts and wasm; anything else is a mistake.
-# (Trunk may leave its lock file behind.)
+# The bundle is the page, scripts, wasm and the original Windy City archive;
+# anything else is a mistake. (Trunk may leave its lock file behind.)
 rm -f dist/.trunk-lock
-stray=$(find dist -type f ! -name '*.html' ! -name '*.js' ! -name '*.wasm' ! -name '*.css')
+stray=$(find dist -type f ! -name '*.html' ! -name '*.js' ! -name '*.wasm' ! -name '*.css' ! -name 'windy_city.zip')
 if [ -n "$stray" ]; then
     echo "build.sh: unexpected files in the bundle:" >&2
     echo "$stray" >&2

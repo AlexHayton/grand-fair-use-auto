@@ -1,0 +1,20 @@
+{
+  "campaign": "windy_city",
+  "license": "100% original procedural art",
+  "counts": {
+    "menu": 21,
+    "fonts": 11,
+    "tiles": 44,
+    "cars_and_train": 131,
+    "peds": 189,
+    "objects_and_hud": 73,
+    "total_pngs": 469
+  },
+  "manifests": {
+    "fonts": "fonts/manifest.json",
+    "tiles": "tiles/manifest.json",
+    "cars": "sprites/cars/manifest.json",
+    "peds": "sprites/peds/manifest.json",
+    "objects": "sprites/objects/manifest.json"
+  }
+}

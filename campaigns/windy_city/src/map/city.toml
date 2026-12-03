@@ -1,0 +1,3984 @@
+name = "Windy City (Full 256x256 Chicago '93)"
+style_number = 1
+sample_number = 1
+base_fill = "loop_limestone"
+
+# ---------------------------------------------------------------------------
+# Districts (most-specific first; roadblock routes reference 0-based index)
+# ---------------------------------------------------------------------------
+[[district]] # 0
+x = 83
+y = 50
+w = 65
+h = 24
+sample = 1
+name = "River North / Mart"
+
+[[district]] # 1
+x = 128
+y = 133
+w = 18
+h = 16
+sample = 1
+name = "Adams & Wabash"
+
+[[district]] # 2
+x = 83
+y = 80
+w = 65
+h = 80
+sample = 1
+name = "Chicago Loop"
+
+[[district]] # 3
+x = 58
+y = 80
+w = 25
+h = 80
+sample = 1
+name = "Lower Wacker"
+
+[[district]] # 4
+x = 83
+y = 12
+w = 83
+h = 38
+sample = 1
+name = "Near North / Rush"
+
+[[district]] # 5
+x = 166
+y = 12
+w = 48
+h = 230
+sample = 1
+name = "Lake Shore Drive"
+
+[[district]] # 6
+x = 16
+y = 158
+w = 32
+h = 42
+sample = 1
+name = "Western Scrapyard"
+
+[[district]] # 7
+x = 16
+y = 158
+w = 67
+h = 84
+sample = 1
+name = "Pilsen / Chinatown"
+
+[[district]] # 8
+x = 83
+y = 160
+w = 83
+h = 82
+sample = 1
+name = "Bronzeville"
+
+[[district]] # 9
+x = 16
+y = 12
+w = 67
+h = 68
+sample = 1
+name = "West Loop / Fulton"
+
+[[district]] # 10 (city-wide fallback)
+x = 1
+y = 1
+w = 254
+h = 254
+sample = 1
+name = "Chicago Loop"
+
+# ---------------------------------------------------------------------------
+# Emergency Service Bases (up to 6 each)
+# ---------------------------------------------------------------------------
+[[police_station]]
+x = 111
+y = 114
+z = 3
+
+[[police_station]]
+x = 135
+y = 42
+z = 3
+
+[[police_station]]
+x = 145
+y = 205
+z = 3
+
+[[hospital]]
+x = 93
+y = 92
+z = 3
+
+[[hospital]]
+x = 153
+y = 56
+z = 3
+
+[[hospital]]
+x = 109
+y = 204
+z = 3
+
+[[fire_station]]
+x = 145
+y = 104
+z = 3
+
+[[fire_station]]
+x = 47
+y = 54
+z = 3
+
+[[fire_station]]
+x = 47
+y = 184
+z = 3
+
+# ---------------------------------------------------------------------------
+# Outer District Ground Planes (applied BEFORE Loop core so Loop is preserved)
+# ---------------------------------------------------------------------------
+[[zone]]
+kind = "pavement"
+x0 = 14
+y0 = 14
+x1 = 82
+y1 = 73
+lid = "sidewalk"
+
+[[zone]]
+kind = "pavement"
+x0 = 83
+y0 = 14
+x1 = 184
+y1 = 55
+lid = "sidewalk"
+
+[[zone]]
+kind = "pavement"
+x0 = 148
+y0 = 56
+x1 = 184
+y1 = 73
+lid = "sidewalk"
+
+[[zone]]
+kind = "pavement"
+x0 = 14
+y0 = 80
+x1 = 82
+y1 = 159
+lid = "sidewalk"
+
+[[zone]]
+kind = "pavement"
+x0 = 148
+y0 = 80
+x1 = 184
+y1 = 159
+lid = "sidewalk"
+
+[[zone]]
+kind = "pavement"
+x0 = 14
+y0 = 160
+x1 = 184
+y1 = 241
+lid = "sidewalk"
+
+# Lakefront Promenade along Lake Michigan
+[[zone]]
+kind = "pavement"
+x0 = 175
+y0 = 14
+x1 = 184
+y1 = 241
+lid = "plaza_brick"
+
+# ---------------------------------------------------------------------------
+# Chicago River & Lake Michigan (z=1 water lid, z=2 WATER)
+# ---------------------------------------------------------------------------
+[[zone]]
+kind = "water"
+x0 = 0
+y0 = 74
+x1 = 184
+y1 = 79
+lid = "water"
+
+[[zone]]
+kind = "water"
+x0 = 185
+y0 = 0
+x1 = 255
+y1 = 255
+lid = "water"
+
+# Windy Pier jutting into the Chicago River mouth / Lake Michigan (x=172..206, y=74..78)
+[[zone]]
+kind = "pavement"
+x0 = 172
+y0 = 75
+x1 = 205
+y1 = 77
+lid = "plaza_brick"
+side = "loop_granite"
+
+[[zone]]
+kind = "pavement"
+x0 = 201
+y0 = 74
+x1 = 206
+y1 = 78
+lid = "plaza_brick"
+side = "loop_granite"
+
+[[zone]]
+kind = "alley"
+x0 = 172
+y0 = 76
+x1 = 204
+y1 = 76
+lid = "alley_cobble"
+
+# Northerly Breakwater Island (covers (200, 200) lakefront viewpoint)
+[[zone]]
+kind = "pavement"
+x0 = 195
+y0 = 193
+x1 = 207
+y1 = 207
+lid = "plaza_brick"
+side = "loop_granite"
+
+[[zone]]
+kind = "building"
+x0 = 199
+y0 = 198
+x1 = 203
+y1 = 202
+floors = 2
+side = "bridgehouse"
+lid = "roof_limestone"
+
+# ---------------------------------------------------------------------------
+# Outer District Buildings & Landmarks (cut by outer roads below)
+# ---------------------------------------------------------------------------
+
+# West Town / Fulton Market (x=14..82, y=14..73)
+[[zone]]
+kind = "building"
+x0 = 28
+y0 = 22
+x1 = 43
+y1 = 29
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 28
+y0 = 36
+x1 = 43
+y1 = 45
+floors = 2
+side = "pilsen_viaduct"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 28
+y0 = 52
+x1 = 43
+y1 = 65
+floors = 2
+side = "mart_artdeco"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 50
+y0 = 22
+x1 = 61
+y1 = 29
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 50
+y0 = 36
+x1 = 61
+y1 = 45
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+# West Town Fire Station (50..55, 52..57) + Fulton warehouse (57..61, 52..65)
+[[zone]]
+kind = "building"
+x0 = 50
+y0 = 52
+x1 = 55
+y1 = 57
+floors = 2
+side = "precinct_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 57
+y0 = 52
+x1 = 61
+y1 = 65
+floors = 2
+side = "loop_granite"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 50
+y0 = 59
+x1 = 55
+y1 = 65
+floors = 1
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 68
+y0 = 22
+x1 = 81
+y1 = 29
+floors = 2
+side = "loop_granite"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 68
+y0 = 36
+x1 = 81
+y1 = 45
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 68
+y0 = 52
+x1 = 81
+y1 = 65
+floors = 2
+side = "mart_artdeco"
+lid = "roof_limestone"
+
+# Near North / Lincoln Park / 18th District / Rush & Division (x=83..184, y=14..73)
+[[zone]]
+kind = "building"
+x0 = 87
+y0 = 22
+x1 = 90
+y1 = 29
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 95
+y0 = 22
+x1 = 108
+y1 = 29
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 22
+x1 = 120
+y1 = 29
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 125
+y0 = 22
+x1 = 132
+y1 = 29
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 22
+x1 = 150
+y1 = 29
+floors = 2
+side = "loop_granite"
+lid = "roof_limestone"
+
+# Lincoln Park South Plazas
+[[zone]]
+kind = "alley"
+x0 = 156
+y0 = 21
+x1 = 165
+y1 = 29
+lid = "plaza_brick"
+
+[[zone]]
+kind = "alley"
+x0 = 175
+y0 = 16
+x1 = 183
+y1 = 26
+lid = "plaza_brick"
+
+# Near North blocks between Division (32..33) & Chicago Ave (48..49)
+[[zone]]
+kind = "building"
+x0 = 87
+y0 = 36
+x1 = 90
+y1 = 45
+floors = 2
+side = "loop_granite"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 95
+y0 = 36
+x1 = 108
+y1 = 45
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 36
+x1 = 120
+y1 = 45
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 125
+y0 = 36
+x1 = 132
+y1 = 45
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+# 18th District Police Station (138..143, 36..43) + front brick plaza (137..144, 44..47)
+[[zone]]
+kind = "building"
+x0 = 138
+y0 = 36
+x1 = 143
+y1 = 43
+floors = 2
+side = "precinct_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "alley"
+x0 = 137
+y0 = 44
+x1 = 144
+y1 = 47
+lid = "plaza_brick"
+
+# Rush & Division Nightlife Strip (148..164, 36..45)
+[[zone]]
+kind = "building"
+x0 = 148
+y0 = 36
+x1 = 150
+y1 = 45
+floors = 2
+side = "wabash_diner"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 156
+y0 = 36
+x1 = 159
+y1 = 45
+floors = 2
+side = "blues_club"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "alley"
+x0 = 160
+y0 = 36
+x1 = 160
+y1 = 45
+lid = "alley_cobble"
+
+[[zone]]
+kind = "building"
+x0 = 161
+y0 = 36
+x1 = 165
+y1 = 45
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+# River North East + Near North Hospital (156..165, 52..62)
+[[zone]]
+kind = "building"
+x0 = 148
+y0 = 52
+x1 = 150
+y1 = 65
+floors = 2
+side = "mart_artdeco"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 156
+y0 = 52
+x1 = 165
+y1 = 62
+floors = 3
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "alley"
+x0 = 155
+y0 = 63
+x1 = 165
+y1 = 66
+lid = "plaza_brick"
+
+# Michigan Ave Bridgehouse Towers (flanking x=152..153 at riverbanks)
+[[zone]]
+kind = "building"
+x0 = 150
+y0 = 71
+x1 = 151
+y1 = 73
+floors = 2
+side = "bridgehouse"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 154
+y0 = 71
+x1 = 155
+y1 = 73
+floors = 2
+side = "bridgehouse"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 150
+y0 = 80
+x1 = 151
+y1 = 82
+floors = 2
+side = "bridgehouse"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 154
+y0 = 80
+x1 = 155
+y1 = 82
+floors = 2
+side = "bridgehouse"
+lid = "roof_limestone"
+
+# Grant Park (east of Michigan Ave, south of River, x=156..165, y=89..154)
+[[zone]]
+kind = "alley"
+x0 = 155
+y0 = 89
+x1 = 166
+y1 = 154
+lid = "plaza_brick"
+
+[[zone]]
+kind = "building"
+x0 = 161
+y0 = 119
+x1 = 164
+y1 = 122
+floors = 1
+side = "loop_limestone"
+lid = "roof_limestone"
+
+# West Loop Blocks (x=28..56, y=89..154)
+[[zone]]
+kind = "building"
+x0 = 28
+y0 = 89
+x1 = 43
+y1 = 98
+floors = 2
+side = "loop_granite"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 28
+y0 = 103
+x1 = 43
+y1 = 112
+floors = 2
+side = "mart_artdeco"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 28
+y0 = 117
+x1 = 43
+y1 = 126
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 28
+y0 = 131
+x1 = 43
+y1 = 140
+floors = 2
+side = "pilsen_viaduct"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 28
+y0 = 145
+x1 = 43
+y1 = 154
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 49
+y0 = 89
+x1 = 56
+y1 = 98
+floors = 2
+side = "loop_granite"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 49
+y0 = 103
+x1 = 56
+y1 = 112
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 49
+y0 = 117
+x1 = 56
+y1 = 126
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 49
+y0 = 131
+x1 = 56
+y1 = 140
+floors = 2
+side = "mart_artdeco"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 49
+y0 = 145
+x1 = 56
+y1 = 154
+floors = 2
+side = "pilsen_viaduct"
+lid = "roof_tar_gravel"
+
+# Lower Wacker East Buffer Blocks (x=79..81, y=89..154, east of Clinton St)
+[[zone]]
+kind = "building"
+x0 = 79
+y0 = 89
+x1 = 81
+y1 = 98
+floors = 2
+side = "loop_granite"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 79
+y0 = 103
+x1 = 81
+y1 = 112
+floors = 3
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 79
+y0 = 117
+x1 = 81
+y1 = 126
+floors = 2
+side = "loop_granite"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 79
+y0 = 131
+x1 = 81
+y1 = 140
+floors = 3
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 79
+y0 = 145
+x1 = 81
+y1 = 154
+floors = 2
+side = "loop_granite"
+lid = "roof_tar_gravel"
+
+# ---------------------------------------------------------------------------
+# Western Ave Scrapyard (x=27..44, y=162..193)
+# ---------------------------------------------------------------------------
+[[zone]]
+kind = "alley"
+x0 = 28
+y0 = 163
+x1 = 43
+y1 = 192
+lid = "scrapyard_dirt"
+
+# Perimeter fences (gates open at y=175..178 on West & East!)
+[[zone]]
+kind = "building"
+x0 = 27
+y0 = 162
+x1 = 44
+y1 = 162
+floors = 1
+side = "scrapyard_fence"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 27
+y0 = 193
+x1 = 44
+y1 = 193
+floors = 1
+side = "scrapyard_fence"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 27
+y0 = 162
+x1 = 27
+y1 = 174
+floors = 1
+side = "scrapyard_fence"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 27
+y0 = 179
+x1 = 27
+y1 = 193
+floors = 1
+side = "scrapyard_fence"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 44
+y0 = 162
+x1 = 44
+y1 = 174
+floors = 1
+side = "scrapyard_fence"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 44
+y0 = 179
+x1 = 44
+y1 = 193
+floors = 1
+side = "scrapyard_fence"
+lid = "roof_tar_gravel"
+
+# Scrapyard Crusher & Garage Bay (34..39, 166..170; apron at 35..38, 171..174)
+[[zone]]
+kind = "building"
+x0 = 34
+y0 = 166
+x1 = 39
+y1 = 170
+floors = 1
+side = "pilsen_viaduct"
+lid = "roof_tar_gravel"
+
+# ---------------------------------------------------------------------------
+# Pilsen & Chinatown (x=27..82, y=160..235)
+# ---------------------------------------------------------------------------
+[[zone]]
+kind = "building"
+x0 = 28
+y0 = 200
+x1 = 43
+y1 = 213
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 28
+y0 = 220
+x1 = 43
+y1 = 233
+floors = 2
+side = "pilsen_viaduct"
+lid = "roof_tar_gravel"
+
+# Pilsen viaduct & brick blocks east of Ashland (x=49..81)
+[[zone]]
+kind = "building"
+x0 = 50
+y0 = 162
+x1 = 63
+y1 = 173
+floors = 2
+side = "pilsen_viaduct"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 66
+y0 = 162
+x1 = 81
+y1 = 173
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+# Pilsen Fire Station (50..54, 181..187) + residential (56..66, 180..193)
+[[zone]]
+kind = "building"
+x0 = 50
+y0 = 181
+x1 = 54
+y1 = 187
+floors = 2
+side = "precinct_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 56
+y0 = 180
+x1 = 66
+y1 = 193
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+# CTA Bus Depot Yard (69..81, 180..193)
+[[zone]]
+kind = "alley"
+x0 = 69
+y0 = 180
+x1 = 81
+y1 = 193
+lid = "alley_cobble"
+
+[[zone]]
+kind = "building"
+x0 = 76
+y0 = 181
+x1 = 81
+y1 = 187
+floors = 1
+side = "pilsen_viaduct"
+lid = "roof_tar_gravel"
+
+# Outfit Warehouse Garage Yard (55..67, 200..213; open south onto 35th St, yard 56..66, 205..213)
+[[zone]]
+kind = "alley"
+x0 = 55
+y0 = 200
+x1 = 67
+y1 = 214
+lid = "alley_cobble"
+
+[[zone]]
+kind = "building"
+x0 = 55
+y0 = 200
+x1 = 67
+y1 = 203
+floors = 2
+side = "pilsen_viaduct"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 55
+y0 = 204
+x1 = 55
+y1 = 213
+floors = 1
+side = "pilsen_viaduct"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 67
+y0 = 204
+x1 = 67
+y1 = 213
+floors = 1
+side = "pilsen_viaduct"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 70
+y0 = 200
+x1 = 81
+y1 = 213
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 50
+y0 = 220
+x1 = 63
+y1 = 233
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 66
+y0 = 220
+x1 = 81
+y1 = 233
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+# ---------------------------------------------------------------------------
+# Bronzeville (x=86..165, y=160..235)
+# ---------------------------------------------------------------------------
+[[zone]]
+kind = "building"
+x0 = 87
+y0 = 162
+x1 = 108
+y1 = 173
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 162
+x1 = 120
+y1 = 173
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 125
+y0 = 162
+x1 = 132
+y1 = 173
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 162
+x1 = 143
+y1 = 173
+floors = 2
+side = "loop_granite"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 148
+y0 = 162
+x1 = 164
+y1 = 173
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 87
+y0 = 180
+x1 = 108
+y1 = 193
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 180
+x1 = 120
+y1 = 193
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 125
+y0 = 180
+x1 = 132
+y1 = 193
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 180
+x1 = 143
+y1 = 193
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 148
+y0 = 180
+x1 = 164
+y1 = 193
+floors = 2
+side = "loop_granite"
+lid = "roof_limestone"
+
+# Bronzeville Hospital (95..107, 200..209) + Bronzeville Blues Club (126..132, 200..204)
+[[zone]]
+kind = "building"
+x0 = 95
+y0 = 200
+x1 = 107
+y1 = 210
+floors = 3
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 200
+x1 = 120
+y1 = 213
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 126
+y0 = 200
+x1 = 132
+y1 = 204
+floors = 2
+side = "blues_club"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "alley"
+x0 = 125
+y0 = 205
+x1 = 132
+y1 = 213
+lid = "plaza_brick"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 200
+x1 = 143
+y1 = 213
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+# Bronzeville Police Precinct (148..151, 202..209)
+[[zone]]
+kind = "building"
+x0 = 148
+y0 = 202
+x1 = 151
+y1 = 209
+floors = 2
+side = "precinct_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 155
+y0 = 200
+x1 = 164
+y1 = 213
+floors = 2
+side = "loop_granite"
+lid = "roof_tar_gravel"
+
+# South row (y=220..233)
+[[zone]]
+kind = "building"
+x0 = 87
+y0 = 220
+x1 = 108
+y1 = 233
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 220
+x1 = 132
+y1 = 233
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 220
+x1 = 164
+y1 = 233
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+# ---------------------------------------------------------------------------
+# PRESERVED CHICAGO LOOP CORE (x=83..147, y=56..158) - Mission 1 exact match!
+# ---------------------------------------------------------------------------
+[[zone]]
+kind = "pavement"
+x0 = 83
+y0 = 58
+x1 = 147
+y1 = 158
+lid = "sidewalk"
+
+# Block row: Kinzie (68..69) to River (74..79) - Riverfront embankment buildings
+[[zone]]
+kind = "building"
+x0 = 86
+y0 = 71
+x1 = 90
+y1 = 73
+floors = 1
+side = "loop_granite"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 95
+y0 = 71
+x1 = 108
+y1 = 73
+floors = 1
+side = "mart_artdeco"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 71
+x1 = 120
+y1 = 73
+floors = 1
+side = "loop_limestone"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 125
+y0 = 71
+x1 = 132
+y1 = 73
+floors = 1
+side = "loop_granite"
+lid = "roof_limestone"
+
+# North of Kinzie: Merchandise Mart landmark & River North blocks
+[[zone]]
+kind = "building"
+x0 = 95
+y0 = 56
+x1 = 108
+y1 = 65
+floors = 3
+side = "mart_artdeco"
+lid = "roof_mart_skylight"
+
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 56
+x1 = 120
+y1 = 65
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 125
+y0 = 56
+x1 = 132
+y1 = 65
+floors = 2
+side = "loop_granite"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 56
+x1 = 144
+y1 = 65
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+# Column A: between Franklin (84..85) and Wells (92..93)
+[[zone]]
+kind = "building"
+x0 = 87
+y0 = 89
+x1 = 90
+y1 = 98
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 87
+y0 = 103
+x1 = 90
+y1 = 112
+floors = 3
+side = "loop_granite"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 87
+y0 = 117
+x1 = 90
+y1 = 126
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 87
+y0 = 131
+x1 = 90
+y1 = 140
+floors = 3
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 87
+y0 = 145
+x1 = 90
+y1 = 154
+floors = 2
+side = "loop_granite"
+lid = "roof_tar_gravel"
+
+# Column B: between Wells (92..93) and Clark (110..111)
+[[zone]]
+kind = "building"
+x0 = 95
+y0 = 89
+x1 = 108
+y1 = 98
+floors = 3
+side = "loop_granite"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 95
+y0 = 103
+x1 = 108
+y1 = 112
+floors = 2
+side = "loop_limestone"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 95
+y0 = 117
+x1 = 108
+y1 = 126
+floors = 3
+side = "loop_granite"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 95
+y0 = 131
+x1 = 108
+y1 = 140
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 95
+y0 = 145
+x1 = 108
+y1 = 154
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+# Column C: between Clark (110..111) and State (122..123)
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 89
+x1 = 120
+y1 = 98
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 103
+x1 = 120
+y1 = 112
+floors = 3
+side = "loop_granite"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 117
+x1 = 120
+y1 = 126
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 131
+x1 = 120
+y1 = 140
+floors = 3
+side = "loop_granite"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 113
+y0 = 145
+x1 = 120
+y1 = 154
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+# Column D: between State (122..123) and Wabash (134..135), split by West Wabash Alley (x=128)
+[[zone]]
+kind = "building"
+x0 = 125
+y0 = 89
+x1 = 127
+y1 = 98
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 125
+y0 = 103
+x1 = 127
+y1 = 112
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 125
+y0 = 117
+x1 = 127
+y1 = 126
+floors = 3
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 125
+y0 = 131
+x1 = 127
+y1 = 140
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 125
+y0 = 145
+x1 = 127
+y1 = 154
+floors = 2
+side = "loop_granite"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 129
+y0 = 89
+x1 = 131
+y1 = 92
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 129
+y0 = 94
+x1 = 131
+y1 = 98
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 129
+y0 = 103
+x1 = 131
+y1 = 106
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 129
+y0 = 108
+x1 = 131
+y1 = 112
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 129
+y0 = 117
+x1 = 131
+y1 = 121
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 129
+y0 = 123
+x1 = 131
+y1 = 126
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 129
+y0 = 131
+x1 = 131
+y1 = 134
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 129
+y0 = 136
+x1 = 131
+y1 = 140
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 129
+y0 = 145
+x1 = 131
+y1 = 154
+floors = 2
+side = "loop_limestone"
+lid = "roof_limestone"
+
+# Column E: between Wabash (134..135) and Michigan Ave (145..146), split by East Wabash Alley (x=140)
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 89
+x1 = 139
+y1 = 92
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 94
+x1 = 139
+y1 = 98
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 103
+x1 = 139
+y1 = 106
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 108
+x1 = 139
+y1 = 112
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 117
+x1 = 139
+y1 = 121
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 123
+x1 = 139
+y1 = 126
+floors = 2
+side = "alley_brick"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 131
+x1 = 139
+y1 = 134
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+# Wabash Corner Diner (1-story neon diner facing Wabash & Adams!)
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 137
+x1 = 139
+y1 = 140
+floors = 1
+side = "wabash_diner"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 137
+y0 = 145
+x1 = 139
+y1 = 154
+floors = 2
+side = "loop_granite"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 141
+y0 = 89
+x1 = 143
+y1 = 98
+floors = 3
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 141
+y0 = 103
+x1 = 143
+y1 = 112
+floors = 2
+side = "loop_granite"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 141
+y0 = 117
+x1 = 143
+y1 = 126
+floors = 3
+side = "loop_limestone"
+lid = "roof_limestone"
+
+[[zone]]
+kind = "building"
+x0 = 141
+y0 = 131
+x1 = 143
+y1 = 140
+floors = 2
+side = "brick_threeflat"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 141
+y0 = 145
+x1 = 143
+y1 = 154
+floors = 2
+side = "loop_granite"
+lid = "roof_limestone"
+
+# Mid-block Loop service alleys (cobble floor, drivable & walkable by player)
+[[zone]]
+kind = "alley"
+x0 = 128
+y0 = 88
+x1 = 128
+y1 = 141
+lid = "alley_cobble"
+
+[[zone]]
+kind = "alley"
+x0 = 140
+y0 = 88
+x1 = 140
+y1 = 141
+lid = "alley_cobble"
+
+[[zone]]
+kind = "alley"
+x0 = 128
+y0 = 93
+x1 = 140
+y1 = 93
+lid = "alley_cobble"
+
+[[zone]]
+kind = "alley"
+x0 = 128
+y0 = 107
+x1 = 140
+y1 = 107
+lid = "alley_cobble"
+
+[[zone]]
+kind = "alley"
+x0 = 128
+y0 = 122
+x1 = 140
+y1 = 122
+lid = "alley_cobble"
+
+[[zone]]
+kind = "alley"
+x0 = 128
+y0 = 135
+x1 = 140
+y1 = 135
+lid = "alley_cobble"
+
+# Re-stamp Chicago River inside Loop span (64..176, 74..79) before Loop bridges
+[[zone]]
+kind = "water"
+x0 = 83
+y0 = 74
+x1 = 147
+y1 = 79
+lid = "water"
+
+# ---------------------------------------------------------------------------
+# Full City East-West Street Network (z=2 road lid, z=3 ROAD)
+# ---------------------------------------------------------------------------
+
+# North Ave (y=18..19)
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 18
+x1 = 171
+y1 = 18
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 19
+x1 = 171
+y1 = 19
+lid = "road_ew"
+dirs = ["E"]
+
+# Division St (y=32..33)
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 32
+x1 = 175
+y1 = 32
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 33
+x1 = 175
+y1 = 33
+lid = "road_ew"
+dirs = ["E"]
+
+# Chicago Ave (y=48..49)
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 48
+x1 = 175
+y1 = 48
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 49
+x1 = 175
+y1 = 49
+lid = "road_ew"
+dirs = ["E"]
+
+# Kinzie St (y=68..69) - continuous across city
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 68
+x1 = 171
+y1 = 68
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 69
+x1 = 171
+y1 = 69
+lid = "road_ew"
+dirs = ["E"]
+
+# Lake St (y=86..87) - West side (24..57), East/Loop (72..171)
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 86
+x1 = 57
+y1 = 86
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 87
+x1 = 57
+y1 = 87
+lid = "road_ew"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 72
+y0 = 86
+x1 = 171
+y1 = 86
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 72
+y0 = 87
+x1 = 171
+y1 = 87
+lid = "road_ew"
+dirs = ["E"]
+
+# Randolph St (y=100..101) - West (24..57), Loop+East (74..171)
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 100
+x1 = 57
+y1 = 100
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 101
+x1 = 57
+y1 = 101
+lid = "road_ew"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 74
+y0 = 100
+x1 = 171
+y1 = 100
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 74
+y0 = 101
+x1 = 171
+y1 = 101
+lid = "road_ew"
+dirs = ["E"]
+
+# Madison St (y=114..115) - West (24..57), Loop+East (74..171)
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 114
+x1 = 57
+y1 = 114
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 115
+x1 = 57
+y1 = 115
+lid = "road_ew"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 74
+y0 = 114
+x1 = 171
+y1 = 114
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 74
+y0 = 115
+x1 = 171
+y1 = 115
+lid = "road_ew"
+dirs = ["E"]
+
+# Monroe St (y=128..129) - West (24..57), Loop+East (74..171)
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 128
+x1 = 57
+y1 = 128
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 129
+x1 = 57
+y1 = 129
+lid = "road_ew"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 74
+y0 = 128
+x1 = 171
+y1 = 128
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 74
+y0 = 129
+x1 = 171
+y1 = 129
+lid = "road_ew"
+dirs = ["E"]
+
+# Adams St (y=142..143) - West (24..57), East/Loop (72..171)
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 142
+x1 = 57
+y1 = 142
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 143
+x1 = 57
+y1 = 143
+lid = "road_ew"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 72
+y0 = 142
+x1 = 171
+y1 = 142
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 72
+y0 = 143
+x1 = 171
+y1 = 143
+lid = "road_ew"
+dirs = ["E"]
+
+# Van Buren St (y=156..157) - continuous across city
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 156
+x1 = 171
+y1 = 156
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 157
+x1 = 171
+y1 = 157
+lid = "road_ew"
+dirs = ["E"]
+
+# 18th St (y=176..177) - Scrapyard, Pilsen, Bronzeville, LSD
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 176
+x1 = 171
+y1 = 176
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 177
+x1 = 171
+y1 = 177
+lid = "road_ew"
+dirs = ["E"]
+
+# Cermak Rd (y=196..197)
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 196
+x1 = 175
+y1 = 196
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 197
+x1 = 175
+y1 = 197
+lid = "road_ew"
+dirs = ["E"]
+
+# 35th St (y=216..217)
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 216
+x1 = 171
+y1 = 216
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 217
+x1 = 171
+y1 = 217
+lid = "road_ew"
+dirs = ["E"]
+
+# 47th St (y=236..237)
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 236
+x1 = 171
+y1 = 236
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 237
+x1 = 171
+y1 = 237
+lid = "road_ew"
+dirs = ["E"]
+
+# ---------------------------------------------------------------------------
+# Full City North-South Street Network & Bridges
+# ---------------------------------------------------------------------------
+
+# Western Ave (x=24..25) including Western Ave Bridge
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 18
+x1 = 24
+y1 = 237
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 25
+y0 = 18
+x1 = 25
+y1 = 237
+lid = "road_ns"
+dirs = ["N"]
+
+# Ashland Ave (x=46..47) including Ashland Ave Bridge
+[[zone]]
+kind = "road"
+x0 = 46
+y0 = 18
+x1 = 46
+y1 = 237
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 47
+y0 = 18
+x1 = 47
+y1 = 237
+lid = "road_ns"
+dirs = ["N"]
+
+# Halsted / Lower Wacker North Connector (x=64..65 north of river, y=18..69; south of Van Buren, y=156..237)
+[[zone]]
+kind = "road"
+x0 = 64
+y0 = 18
+x1 = 64
+y1 = 69
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 65
+y0 = 18
+x1 = 65
+y1 = 69
+lid = "road_ns"
+dirs = ["N"]
+
+# Canal St (x=72..73, y=18..69)
+[[zone]]
+kind = "road"
+x0 = 72
+y0 = 18
+x1 = 72
+y1 = 69
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 73
+y0 = 18
+x1 = 73
+y1 = 69
+lid = "road_ns"
+dirs = ["N"]
+
+# Clinton St (x=76..77, y=86..157) - connects Lower Wacker ramps & West Loop
+[[zone]]
+kind = "road"
+x0 = 76
+y0 = 86
+x1 = 76
+y1 = 157
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 77
+y0 = 86
+x1 = 77
+y1 = 157
+lid = "road_ns"
+dirs = ["N"]
+
+[[zone]]
+kind = "road"
+x0 = 64
+y0 = 156
+x1 = 64
+y1 = 237
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 65
+y0 = 156
+x1 = 65
+y1 = 237
+lid = "road_ns"
+dirs = ["N"]
+
+# Franklin St (x=84..85)
+[[zone]]
+kind = "road"
+x0 = 84
+y0 = 18
+x1 = 84
+y1 = 69
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 85
+y0 = 18
+x1 = 85
+y1 = 69
+lid = "road_ns"
+dirs = ["N"]
+
+[[zone]]
+kind = "road"
+x0 = 84
+y0 = 68
+x1 = 84
+y1 = 237
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 85
+y0 = 68
+x1 = 85
+y1 = 237
+lid = "road_ns"
+dirs = ["N"]
+
+# Wells St (x=92..93) including Wells St Bridge
+[[zone]]
+kind = "road"
+x0 = 92
+y0 = 18
+x1 = 92
+y1 = 237
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 93
+y0 = 18
+x1 = 93
+y1 = 237
+lid = "road_ns"
+dirs = ["N"]
+
+# Clark St (x=110..111) including Clark St Bridge
+[[zone]]
+kind = "road"
+x0 = 110
+y0 = 18
+x1 = 110
+y1 = 237
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 111
+y0 = 18
+x1 = 111
+y1 = 237
+lid = "road_ns"
+dirs = ["N"]
+
+# State St (x=122..123) including State St Bridge
+[[zone]]
+kind = "road"
+x0 = 122
+y0 = 18
+x1 = 122
+y1 = 237
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 123
+y0 = 18
+x1 = 123
+y1 = 237
+lid = "road_ns"
+dirs = ["N"]
+
+# Wabash Ave (x=134..135): 1-way NORTHBOUND through Loop (y=64..157) & extended N/S
+[[zone]]
+kind = "road"
+x0 = 134
+y0 = 18
+x1 = 135
+y1 = 237
+lid = "wabash_oneway"
+lid_rotation = 2
+dirs = ["N"]
+
+# Inner Michigan Ave (x=145..146, y=86..237)
+[[zone]]
+kind = "road"
+x0 = 145
+y0 = 86
+x1 = 145
+y1 = 237
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 146
+y0 = 86
+x1 = 146
+y1 = 237
+lid = "road_ns"
+dirs = ["N"]
+
+# Rush St / North & South Michigan Bridge Blvd (x=152..153)
+[[zone]]
+kind = "road"
+x0 = 152
+y0 = 18
+x1 = 152
+y1 = 73
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 153
+y0 = 18
+x1 = 153
+y1 = 73
+lid = "road_ns"
+dirs = ["N"]
+
+[[zone]]
+kind = "road"
+x0 = 152
+y0 = 80
+x1 = 152
+y1 = 237
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 153
+y0 = 80
+x1 = 153
+y1 = 237
+lid = "road_ns"
+dirs = ["N"]
+
+# Columbus Dr through Grant Park (x=158..159, y=86..157)
+[[zone]]
+kind = "road"
+x0 = 158
+y0 = 86
+x1 = 158
+y1 = 157
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 159
+y0 = 86
+x1 = 159
+y1 = 157
+lid = "road_ns"
+dirs = ["N"]
+
+# Grant Park East Drive (x=163..164, y=125..157)
+[[zone]]
+kind = "road"
+x0 = 163
+y0 = 125
+x1 = 163
+y1 = 157
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 164
+y0 = 125
+x1 = 164
+y1 = 157
+lid = "road_ns"
+dirs = ["N"]
+
+# Grand Ave (Streeterville connector, x=148..171, y=63..64)
+[[zone]]
+kind = "road"
+x0 = 148
+y0 = 63
+x1 = 171
+y1 = 63
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 148
+y0 = 64
+x1 = 171
+y1 = 64
+lid = "road_ew"
+dirs = ["E"]
+
+# Balbo/Jackson Grant Park East-West (x=145..171, y=135..136)
+[[zone]]
+kind = "road"
+x0 = 145
+y0 = 135
+x1 = 171
+y1 = 135
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 145
+y0 = 136
+x1 = 171
+y1 = 136
+lid = "road_ew"
+dirs = ["E"]
+
+# Grant Park Fountain South Drive (x=145..171, y=125..126)
+[[zone]]
+kind = "road"
+x0 = 145
+y0 = 125
+x1 = 171
+y1 = 125
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 145
+y0 = 126
+x1 = 171
+y1 = 126
+lid = "road_ew"
+dirs = ["E"]
+
+# Erie St (Near North East, x=148..171, y=54..55)
+[[zone]]
+kind = "road"
+x0 = 148
+y0 = 54
+x1 = 171
+y1 = 54
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 148
+y0 = 55
+x1 = 171
+y1 = 55
+lid = "road_ew"
+dirs = ["E"]
+
+# Michigan Ave Bascule Stunt Jump Bridge (x=152..153, y=74..75 & 78..79; y=76..77 open water gap!)
+[[zone]]
+kind = "road"
+x0 = 152
+y0 = 79
+x1 = 152
+y1 = 79
+layer = 3
+slope = 1
+lid = "bridge_grate"
+side = "el_viaduct"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 153
+y0 = 79
+x1 = 153
+y1 = 79
+layer = 3
+slope = 1
+lid = "bridge_grate"
+side = "el_viaduct"
+dirs = ["N"]
+
+[[zone]]
+kind = "road"
+x0 = 152
+y0 = 78
+x1 = 152
+y1 = 78
+layer = 3
+slope = 2
+lid = "bridge_grate"
+side = "el_viaduct"
+
+[[zone]]
+kind = "road"
+x0 = 153
+y0 = 78
+x1 = 153
+y1 = 78
+layer = 3
+slope = 2
+lid = "bridge_grate"
+side = "el_viaduct"
+
+[[zone]]
+kind = "road"
+x0 = 152
+y0 = 75
+x1 = 152
+y1 = 75
+layer = 3
+slope = 4
+lid = "bridge_grate"
+side = "el_viaduct"
+
+[[zone]]
+kind = "road"
+x0 = 153
+y0 = 75
+x1 = 153
+y1 = 75
+layer = 3
+slope = 4
+lid = "bridge_grate"
+side = "el_viaduct"
+
+[[zone]]
+kind = "road"
+x0 = 152
+y0 = 74
+x1 = 152
+y1 = 74
+layer = 3
+slope = 3
+lid = "bridge_grate"
+side = "el_viaduct"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 153
+y0 = 74
+x1 = 153
+y1 = 74
+layer = 3
+slope = 3
+lid = "bridge_grate"
+side = "el_viaduct"
+dirs = ["N"]
+
+# ---------------------------------------------------------------------------
+# Lake Shore Drive ("The Drive" 4-lane expressway + North & South S-Curves)
+# ---------------------------------------------------------------------------
+# Straight segments: x=168..169 Southbound, x=170..171 Northbound
+[[zone]]
+kind = "road"
+x0 = 168
+y0 = 18
+x1 = 169
+y1 = 29
+lid = "lsd_asphalt"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 170
+y0 = 18
+x1 = 171
+y1 = 27
+lid = "lsd_asphalt"
+dirs = ["N"]
+
+[[zone]]
+kind = "road"
+x0 = 168
+y0 = 50
+x1 = 169
+y1 = 179
+lid = "lsd_asphalt"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 170
+y0 = 52
+x1 = 171
+y1 = 177
+lid = "lsd_asphalt"
+dirs = ["N"]
+
+[[zone]]
+kind = "road"
+x0 = 168
+y0 = 200
+x1 = 169
+y1 = 237
+lid = "lsd_asphalt"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 170
+y0 = 202
+x1 = 171
+y1 = 237
+lid = "lsd_asphalt"
+dirs = ["N"]
+
+# LSD North S-Curve (y=26..53, sweeps east to x=174..177)
+[[zone]]
+kind = "road"
+x0 = 168
+y0 = 28
+x1 = 175
+y1 = 29
+lid = "lsd_scurve"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 174
+y0 = 28
+x1 = 175
+y1 = 51
+lid = "lsd_asphalt"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 168
+y0 = 50
+x1 = 175
+y1 = 51
+lid = "lsd_scurve"
+lid_rotation = 1
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 170
+y0 = 52
+x1 = 177
+y1 = 53
+lid = "lsd_scurve"
+lid_rotation = 2
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 176
+y0 = 26
+x1 = 177
+y1 = 53
+lid = "lsd_asphalt"
+dirs = ["N"]
+
+[[zone]]
+kind = "road"
+x0 = 170
+y0 = 26
+x1 = 177
+y1 = 27
+lid = "lsd_scurve"
+lid_rotation = 3
+dirs = ["W"]
+
+# LSD South S-Curve (y=176..203, sweeps east to x=174..177)
+[[zone]]
+kind = "road"
+x0 = 168
+y0 = 178
+x1 = 175
+y1 = 179
+lid = "lsd_scurve"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 174
+y0 = 178
+x1 = 175
+y1 = 201
+lid = "lsd_asphalt"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 168
+y0 = 200
+x1 = 175
+y1 = 201
+lid = "lsd_scurve"
+lid_rotation = 1
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 170
+y0 = 202
+x1 = 177
+y1 = 203
+lid = "lsd_scurve"
+lid_rotation = 2
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 176
+y0 = 176
+x1 = 177
+y1 = 203
+lid = "lsd_asphalt"
+dirs = ["N"]
+
+[[zone]]
+kind = "road"
+x0 = 170
+y0 = 176
+x1 = 177
+y1 = 177
+lid = "lsd_scurve"
+lid_rotation = 3
+dirs = ["W"]
+
+# LSD Chicago River Continuous Bridge (x=168..171, y=74..79)
+[[zone]]
+kind = "road"
+x0 = 168
+y0 = 74
+x1 = 169
+y1 = 79
+lid = "bridge_grate"
+side = "el_viaduct"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 170
+y0 = 74
+x1 = 171
+y1 = 79
+lid = "bridge_grate"
+side = "el_viaduct"
+dirs = ["N"]
+
+# Bridge decks on Western & Ashland river crossings
+[[zone]]
+kind = "road"
+x0 = 24
+y0 = 74
+x1 = 24
+y1 = 79
+lid = "bridge_grate"
+side = "el_viaduct"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 25
+y0 = 74
+x1 = 25
+y1 = 79
+lid = "bridge_grate"
+side = "el_viaduct"
+dirs = ["N"]
+
+[[zone]]
+kind = "road"
+x0 = 46
+y0 = 74
+x1 = 46
+y1 = 79
+lid = "bridge_grate"
+side = "el_viaduct"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 47
+y0 = 74
+x1 = 47
+y1 = 79
+lid = "bridge_grate"
+side = "el_viaduct"
+dirs = ["N"]
+
+# Crosswalk highlights on Wabash & Adams + Mart Plaza
+[[zone]]
+kind = "road"
+x0 = 134
+y0 = 141
+x1 = 135
+y1 = 141
+lid = "crosswalk"
+dirs = ["N"]
+merge_dirs = true
+
+[[zone]]
+kind = "road"
+x0 = 99
+y0 = 68
+x1 = 101
+y1 = 69
+lid = "crosswalk"
+dirs = ["W", "E"]
+merge_dirs = true
+
+# ---------------------------------------------------------------------------
+# Lower Wacker Drive (z=1 sunken trench x=62..73, y=84..151 + 4 ramp pairs)
+# ---------------------------------------------------------------------------
+[[zone]]
+kind = "road"
+x0 = 62
+y0 = 84
+x1 = 63
+y1 = 151
+layer = 1
+lid = "lower_wacker_road"
+dirs = ["S"]
+
+[[zone]]
+kind = "pavement"
+x0 = 64
+y0 = 84
+x1 = 65
+y1 = 151
+layer = 1
+lid = "sidewalk"
+
+[[zone]]
+kind = "road"
+x0 = 66
+y0 = 84
+x1 = 67
+y1 = 151
+layer = 1
+lid = "lower_wacker_road"
+dirs = ["N"]
+
+# North & South Lower Wacker cross-lanes
+[[zone]]
+kind = "road"
+x0 = 62
+y0 = 84
+x1 = 67
+y1 = 84
+layer = 1
+lid = "lower_wacker_road"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 62
+y0 = 85
+x1 = 67
+y1 = 85
+layer = 1
+lid = "lower_wacker_road"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 62
+y0 = 150
+x1 = 67
+y1 = 150
+layer = 1
+lid = "lower_wacker_road"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 62
+y0 = 151
+x1 = 67
+y1 = 151
+layer = 1
+lid = "lower_wacker_road"
+dirs = ["E"]
+
+# Lower Wacker Loading Dock / Armored Vault Bay (x=68..73, y=104..122, z=1)
+[[zone]]
+kind = "alley"
+x0 = 68
+y0 = 104
+x1 = 73
+y1 = 122
+layer = 1
+lid = "lower_wacker_road"
+
+# Lower Wacker concrete median pillars (rising z=1..2 to street level)
+[[zone]]
+kind = "building"
+x0 = 64
+y0 = 92
+x1 = 65
+y1 = 93
+layer = 1
+floors = 2
+side = "lower_wacker_wall"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 64
+y0 = 106
+x1 = 65
+y1 = 107
+layer = 1
+floors = 2
+side = "lower_wacker_wall"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 64
+y0 = 120
+x1 = 65
+y1 = 121
+layer = 1
+floors = 2
+side = "lower_wacker_wall"
+lid = "roof_tar_gravel"
+
+[[zone]]
+kind = "building"
+x0 = 64
+y0 = 134
+x1 = 65
+y1 = 135
+layer = 1
+floors = 2
+side = "lower_wacker_wall"
+lid = "roof_tar_gravel"
+
+# Lower Wacker Junction connections to ramps
+[[zone]]
+kind = "road"
+x0 = 66
+y0 = 86
+x1 = 67
+y1 = 86
+layer = 1
+lid = "lower_wacker_road"
+dirs = ["W", "N"]
+
+[[zone]]
+kind = "road"
+x0 = 66
+y0 = 87
+x1 = 67
+y1 = 87
+layer = 1
+lid = "lower_wacker_road"
+dirs = ["E", "N"]
+
+[[zone]]
+kind = "road"
+x0 = 66
+y0 = 142
+x1 = 67
+y1 = 142
+layer = 1
+lid = "lower_wacker_road"
+dirs = ["W", "N"]
+
+[[zone]]
+kind = "road"
+x0 = 66
+y0 = 143
+x1 = 67
+y1 = 143
+layer = 1
+lid = "lower_wacker_road"
+dirs = ["E", "N"]
+
+[[zone]]
+kind = "road"
+x0 = 62
+y0 = 114
+x1 = 63
+y1 = 114
+layer = 1
+lid = "lower_wacker_road"
+dirs = ["W", "S"]
+
+[[zone]]
+kind = "road"
+x0 = 62
+y0 = 115
+x1 = 63
+y1 = 115
+layer = 1
+lid = "lower_wacker_road"
+dirs = ["E", "S"]
+
+# Ramp 1: Lake St East Ramp (x=68..71, y=86..87, climbs East z=1 -> z=3)
+[[zone]]
+kind = "road"
+x0 = 68
+y0 = 86
+x1 = 68
+y1 = 86
+layer = 1
+slope = 7
+lid = "lower_wacker_road"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 68
+y0 = 87
+x1 = 68
+y1 = 87
+layer = 1
+slope = 7
+lid = "lower_wacker_road"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 69
+y0 = 86
+x1 = 69
+y1 = 86
+layer = 1
+slope = 8
+lid = "lower_wacker_road"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 69
+y0 = 87
+x1 = 69
+y1 = 87
+layer = 1
+slope = 8
+lid = "lower_wacker_road"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 70
+y0 = 86
+x1 = 70
+y1 = 86
+layer = 2
+slope = 7
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 70
+y0 = 87
+x1 = 70
+y1 = 87
+layer = 2
+slope = 7
+lid = "road_ew"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 71
+y0 = 86
+x1 = 71
+y1 = 86
+layer = 2
+slope = 8
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 71
+y0 = 87
+x1 = 71
+y1 = 87
+layer = 2
+slope = 8
+lid = "road_ew"
+dirs = ["E"]
+
+# Ramp 2: Adams St East Ramp (x=68..71, y=142..143, climbs East z=1 -> z=3)
+[[zone]]
+kind = "road"
+x0 = 68
+y0 = 142
+x1 = 68
+y1 = 142
+layer = 1
+slope = 7
+lid = "lower_wacker_road"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 68
+y0 = 143
+x1 = 68
+y1 = 143
+layer = 1
+slope = 7
+lid = "lower_wacker_road"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 69
+y0 = 142
+x1 = 69
+y1 = 142
+layer = 1
+slope = 8
+lid = "lower_wacker_road"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 69
+y0 = 143
+x1 = 69
+y1 = 143
+layer = 1
+slope = 8
+lid = "lower_wacker_road"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 70
+y0 = 142
+x1 = 70
+y1 = 142
+layer = 2
+slope = 7
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 70
+y0 = 143
+x1 = 70
+y1 = 143
+layer = 2
+slope = 7
+lid = "road_ew"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 71
+y0 = 142
+x1 = 71
+y1 = 142
+layer = 2
+slope = 8
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 71
+y0 = 143
+x1 = 71
+y1 = 143
+layer = 2
+slope = 8
+lid = "road_ew"
+dirs = ["E"]
+
+# Ramp 3: Madison St West Ramp (x=58..61, y=114..115, climbs West z=1 -> z=3)
+[[zone]]
+kind = "road"
+x0 = 61
+y0 = 114
+x1 = 61
+y1 = 114
+layer = 1
+slope = 5
+lid = "lower_wacker_road"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 61
+y0 = 115
+x1 = 61
+y1 = 115
+layer = 1
+slope = 5
+lid = "lower_wacker_road"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 60
+y0 = 114
+x1 = 60
+y1 = 114
+layer = 1
+slope = 6
+lid = "lower_wacker_road"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 60
+y0 = 115
+x1 = 60
+y1 = 115
+layer = 1
+slope = 6
+lid = "lower_wacker_road"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 59
+y0 = 114
+x1 = 59
+y1 = 114
+layer = 2
+slope = 5
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 59
+y0 = 115
+x1 = 59
+y1 = 115
+layer = 2
+slope = 5
+lid = "road_ew"
+dirs = ["E"]
+
+[[zone]]
+kind = "road"
+x0 = 58
+y0 = 114
+x1 = 58
+y1 = 114
+layer = 2
+slope = 6
+lid = "road_ew"
+dirs = ["W"]
+
+[[zone]]
+kind = "road"
+x0 = 58
+y0 = 115
+x1 = 58
+y1 = 115
+layer = 2
+slope = 6
+lid = "road_ew"
+dirs = ["E"]
+
+# Ramp 4: Van Buren South Ramp (x=62..67, y=152..155, climbs South z=1 -> z=3)
+[[zone]]
+kind = "road"
+x0 = 62
+y0 = 152
+x1 = 63
+y1 = 152
+layer = 1
+slope = 3
+lid = "lower_wacker_road"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 66
+y0 = 152
+x1 = 67
+y1 = 152
+layer = 1
+slope = 3
+lid = "lower_wacker_road"
+dirs = ["N"]
+
+[[zone]]
+kind = "pavement"
+x0 = 64
+y0 = 152
+x1 = 65
+y1 = 152
+layer = 1
+slope = 3
+lid = "sidewalk"
+
+[[zone]]
+kind = "road"
+x0 = 62
+y0 = 153
+x1 = 63
+y1 = 153
+layer = 1
+slope = 4
+lid = "lower_wacker_road"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 66
+y0 = 153
+x1 = 67
+y1 = 153
+layer = 1
+slope = 4
+lid = "lower_wacker_road"
+dirs = ["N"]
+
+[[zone]]
+kind = "pavement"
+x0 = 64
+y0 = 153
+x1 = 65
+y1 = 153
+layer = 1
+slope = 4
+lid = "sidewalk"
+
+[[zone]]
+kind = "road"
+x0 = 62
+y0 = 154
+x1 = 63
+y1 = 154
+layer = 2
+slope = 3
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 66
+y0 = 154
+x1 = 67
+y1 = 154
+layer = 2
+slope = 3
+lid = "road_ns"
+dirs = ["N"]
+
+[[zone]]
+kind = "pavement"
+x0 = 64
+y0 = 154
+x1 = 65
+y1 = 154
+layer = 2
+slope = 3
+lid = "sidewalk"
+
+[[zone]]
+kind = "road"
+x0 = 62
+y0 = 155
+x1 = 63
+y1 = 155
+layer = 2
+slope = 4
+lid = "road_ns"
+dirs = ["S"]
+
+[[zone]]
+kind = "road"
+x0 = 66
+y0 = 155
+x1 = 67
+y1 = 155
+layer = 2
+slope = 4
+lid = "road_ns"
+dirs = ["N"]
+
+[[zone]]
+kind = "pavement"
+x0 = 64
+y0 = 155
+x1 = 65
+y1 = 155
+layer = 2
+slope = 4
+lid = "sidewalk"
+
+# ---------------------------------------------------------------------------
+# Elevated "El" Ravenswood Loop (z=4 transparent grate lid, z=5 RAILWAY | hint)
+# ---------------------------------------------------------------------------
+[[el_loop]]
+x0 = 92
+y0 = 62
+x1 = 134
+y1 = 144
+lid = "el_track"
+platform_lid = "el_platform"
+column_side = "el_column"
+wide_curves = true
+stations = [
+  { x = 134, y = 140, spawn = true,  platform_side = "W", name = "Adams/Wabash" },
+  { x = 92,  y = 110, spawn = false, platform_side = "W", name = "Washington/Wells" },
+  { x = 100, y = 62,  spawn = false, platform_side = "S", name = "Merchandise Mart" },
+  { x = 118, y = 62,  spawn = false, platform_side = "S", name = "Clark/Kinzie" },
+]
+
+# ---------------------------------------------------------------------------
+# Police Patrol Routes (0xff) & District Roadblocks
+# ---------------------------------------------------------------------------
+[[route]]
+kind = "police"
+points = [[62, 100, 1], [62, 140, 1], [67, 140, 1], [67, 100, 1]]
+
+[[route]]
+kind = "police"
+points = [[122, 196, 3], [122, 216, 3], [146, 216, 3], [146, 196, 3]]
+
+[[route]]
+kind = "police"
+points = [[46, 176, 3], [46, 196, 3], [25, 196, 3], [25, 176, 3]]
+
+[[route]]
+kind = "police"
+points = [[152, 48, 3], [152, 32, 3], [135, 32, 3], [135, 48, 3]]
+
+[[route]]
+kind = "police"
+points = [[168, 90, 3], [168, 140, 3], [171, 140, 3], [171, 90, 3]]
+
+[[route]]
+kind = "police"
+points = [[110, 114, 3], [110, 128, 3], [123, 128, 3], [123, 114, 3]]
+
+# Roadblock routes per district index
+[[route]]
+kind = "roadblock"
+district = 0
+points = [[110, 68, 3], [122, 68, 3]]
+
+[[route]]
+kind = "roadblock"
+district = 2
+points = [[110, 100, 3], [122, 114, 3], [92, 128, 3]]
+
+[[route]]
+kind = "roadblock"
+district = 3
+points = [[62, 100, 1], [67, 120, 1]]
+
+[[route]]
+kind = "roadblock"
+district = 4
+points = [[122, 32, 3], [152, 32, 3], [135, 48, 3]]
+
+[[route]]
+kind = "roadblock"
+district = 5
+points = [[168, 86, 3], [171, 156, 3]]
+
+[[route]]
+kind = "roadblock"
+district = 6
+points = [[24, 176, 3], [46, 176, 3]]
+
+[[route]]
+kind = "roadblock"
+district = 7
+points = [[46, 196, 3], [64, 216, 3]]
+
+[[route]]
+kind = "roadblock"
+district = 8
+points = [[122, 196, 3], [146, 216, 3]]
+
+[[route]]
+kind = "roadblock"
+district = 9
+points = [[46, 48, 3], [24, 32, 3]]
+
+# ---------------------------------------------------------------------------
+# Startup Objects (Loop Mission 1 preserved + outer Chicago vehicles & props)
+# ---------------------------------------------------------------------------
+
+# Wabash construction roadblock #1 at y=120 (forces alley detour around Madison/Monroe)
+[[object]]
+x = 134
+y = 120
+z = 3
+kind = "barricade"
+rotation = 0
+
+[[object]]
+x = 135
+y = 120
+z = 3
+kind = "barricade"
+rotation = 0
+
+[[object]]
+x = 134
+y = 119
+z = 3
+kind = "traffic_cone"
+rotation = 0
+
+[[object]]
+x = 135
+y = 119
+z = 3
+kind = "traffic_cone"
+rotation = 0
+
+# Wabash construction roadblock #2 at y=95 (forces alley detour before Lake St)
+[[object]]
+x = 134
+y = 95
+z = 3
+kind = "barricade"
+rotation = 0
+
+[[object]]
+x = 135
+y = 95
+z = 3
+kind = "barricade"
+rotation = 0
+
+[[object]]
+x = 134
+y = 96
+z = 3
+kind = "traffic_cone"
+rotation = 0
+
+[[object]]
+x = 135
+y = 96
+z = 3
+kind = "traffic_cone"
+rotation = 0
+
+# Service alley props (dumpsters, trashcans, crates)
+[[object]]
+x = 128
+y = 131
+z = 3
+kind = "dumpster"
+rotation = 256
+
+[[object]]
+x = 140
+y = 118
+z = 3
+kind = "dumpster"
+rotation = 768
+
+[[object]]
+x = 128
+y = 104
+z = 3
+kind = "trashcan"
+rotation = 0
+
+[[object]]
+x = 140
+y = 98
+z = 3
+kind = "trashcan"
+rotation = 0
+
+[[object]]
+x = 136
+y = 137
+z = 3
+kind = "trashcan"
+rotation = 0
+
+# Courier Halliburton briefcase marker at Merchandise Mart entrance
+[[object]]
+x = 100
+y = 67
+z = 3
+kind = "briefcase"
+rotation = 0
+
+# Parked ambient Loop vehicles (exact Mission 1 positions)
+[[object]]
+x = 134
+y = 147
+z = 3
+kind = "taxi"
+remap = 0
+rotation = 0
+
+[[object]]
+x = 135
+y = 132
+z = 3
+kind = "sedan"
+remap = 2
+rotation = 0
+
+[[object]]
+x = 122
+y = 120
+z = 3
+kind = "cpd"
+remap = 0
+rotation = 512
+
+[[object]]
+x = 111
+y = 106
+z = 3
+kind = "towncar"
+remap = 4
+rotation = 0
+
+[[object]]
+x = 93
+y = 122
+z = 3
+kind = "boxtruck"
+remap = 5
+rotation = 0
+
+[[object]]
+x = 104
+y = 69
+z = 3
+kind = "towncar"
+remap = 1
+rotation = 256
+
+# Lower Wacker Loading Dock (z=1) vehicles & crates
+[[object]]
+x = 70
+y = 112
+z = 1
+kind = "fedvan"
+remap = 1
+rotation = 0
+
+[[object]]
+x = 70
+y = 116
+z = 1
+kind = "boxtruck"
+remap = 4
+rotation = 512
+
+[[object]]
+x = 72
+y = 108
+z = 1
+kind = "crate"
+rotation = 0
+
+[[object]]
+x = 72
+y = 110
+z = 1
+kind = "crate"
+rotation = 0
+
+[[object]]
+x = 72
+y = 119
+z = 1
+kind = "dumpster"
+rotation = 256
+
+# Near North / 18th District / Rush & Division / Hospital
+[[object]]
+x = 136
+y = 45
+z = 3
+kind = "cpd"
+remap = 0
+rotation = 768
+
+[[object]]
+x = 140
+y = 45
+z = 3
+kind = "cpd"
+remap = 0
+rotation = 768
+
+[[object]]
+x = 152
+y = 38
+z = 3
+kind = "muscle"
+remap = 0
+rotation = 512
+
+[[object]]
+x = 153
+y = 42
+z = 3
+kind = "towncar"
+remap = 3
+rotation = 0
+
+[[object]]
+x = 155
+y = 64
+z = 3
+kind = "ambulance"
+remap = 0
+rotation = 256
+
+[[object]]
+x = 48
+y = 55
+z = 3
+kind = "fireengine"
+remap = 0
+rotation = 0
+
+# Lake Shore Drive & Windy Pier
+[[object]]
+x = 171
+y = 110
+z = 3
+kind = "muscle"
+remap = 7
+rotation = 0
+
+[[object]]
+x = 168
+y = 146
+z = 3
+kind = "sedan"
+remap = 6
+rotation = 512
+
+[[object]]
+x = 203
+y = 76
+z = 3
+kind = "towncar"
+remap = 8
+rotation = 768
+
+[[object]]
+x = 204
+y = 75
+z = 3
+kind = "crate"
+rotation = 0
+
+[[object]]
+x = 204
+y = 77
+z = 3
+kind = "crate"
+rotation = 0
+
+# Western Ave Scrapyard & Pilsen / Bus Depot / Fire Station
+[[object]]
+x = 31
+y = 170
+z = 3
+kind = "boxtruck"
+remap = 9
+rotation = 256
+
+[[object]]
+x = 40
+y = 186
+z = 3
+kind = "sedan"
+remap = 11
+rotation = 768
+
+[[object]]
+x = 30
+y = 188
+z = 3
+kind = "dumpster"
+rotation = 0
+
+[[object]]
+x = 32
+y = 188
+z = 3
+kind = "crate"
+rotation = 0
+
+[[object]]
+x = 48
+y = 184
+z = 3
+kind = "fireengine"
+remap = 0
+rotation = 512
+
+[[object]]
+x = 71
+y = 186
+z = 3
+kind = "bus"
+remap = 0
+rotation = 0
+
+[[object]]
+x = 73
+y = 186
+z = 3
+kind = "bus"
+remap = 0
+rotation = 0
+
+[[object]]
+x = 61
+y = 207
+z = 3
+kind = "fedvan"
+remap = 5
+rotation = 512
+
+# Bronzeville (Blues Club, Hospital, Precinct)
+[[object]]
+x = 128
+y = 208
+z = 3
+kind = "towncar"
+remap = 2
+rotation = 256
+
+[[object]]
+x = 132
+y = 208
+z = 3
+kind = "taxi"
+remap = 0
+rotation = 0
+
+[[object]]
+x = 109
+y = 208
+z = 3
+kind = "ambulance"
+remap = 0
+rotation = 512
+
+[[object]]
+x = 146
+y = 206
+z = 3
+kind = "cpd"
+remap = 0
+rotation = 0
+
+[[object]]
+x = 153
+y = 190
+z = 3
+kind = "bus"
+remap = 0
+rotation = 0

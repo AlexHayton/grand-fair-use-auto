@@ -1,0 +1,49 @@
+# Windy City Mission 5: Lakefront Convoy Heist
+# (Bronzeville Blues Club -> Cermak Rd -> Lake Shore Drive -> Pilsen Warehouse)
+#
+# game: windy
+# section: 5
+# mission: on
+# expect: mission: trigger 10 starts line 1005
+# expect: mission: phones 2 to 2 ring
+# expect: mission: phone 2 answered
+# expect: mission: brief 1401 (phone)
+# expect: mission: pager 1402
+# expect: car: the mission's model 31 parked at (131,197)
+# expect: car: the mission's model 3 parked at (170,185)
+# expect: car: the mission's model 3 parked at (176,188)
+# expect: car: the mission's model 3 parked at (176,192)
+# expect: mission: car 7 parked
+# expect: mission: arrow at car 5
+# expect: car: in - model 3 at (170,185)
+# expect: score: mission +1000
+# expect: mission: stole car 5
+# expect: mission: pager 1403
+# expect: mission: arrow at 8
+# expect: mission: trigger 9 starts line 1040
+# expect: mission: brief 1404 (phone)
+# expect: mission: message 2500
+# expect: score: mission +100000
+# reject: no free slot
+# reject: car: wall hit
+# reject: car: into the water
+# reject: MPHONE waits
+# reject: PARKED_ON waits
+# reject: STEAL waits
+# reject: CHECK_CAR waits
+# reject: MISSION_END waits
+wait 10
+goto 127 198
+wait 10
+goto 131 197
+enter
+wait 46
+# Nudge onto Cermak south sidewalk (y=198.6) and speed East to Lake Shore Drive (x=170)
+run 12 1 0 1 0
+run 12 1 0 -1 0
+run 104 1 0 0 0
+# Turn left (North) onto Lake Shore Drive toward lead boxtruck at (170,185)
+run 10 0 1 -1 0
+run 10 1 0 -1 0
+run 18 0 1 0 0
+wait 15

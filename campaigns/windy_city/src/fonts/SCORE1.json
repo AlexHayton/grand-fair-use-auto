@@ -1,0 +1,24 @@
+{
+  "name": "SCORE1",
+  "file": "SCORE1.png",
+  "mode": "indices",
+  "chars": "0123456789",
+  "count": 10,
+  "cols": 10,
+  "rows": 1,
+  "cell_width": 14,
+  "cell_height": 17,
+  "glyph_height": 17,
+  "glyph_widths": [
+    13,
+    7,
+    13,
+    13,
+    13,
+    13,
+    13,
+    13,
+    13,
+    13
+  ]
+}

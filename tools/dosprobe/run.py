@@ -14,7 +14,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 DOSPROBE_DIR = pathlib.Path(__file__).resolve().parent
 DEFAULT_BIN = DOSPROBE_DIR / "build" / ("dosbox-x.exe" if os.name == "nt" else "dosbox-x")
 DEFAULT_STATES = DOSPROBE_DIR / "states"
-PROBE_EPOCH = 883656000  # 1998-01-01 12:00:00 UTC (matches gfa_probe_init_time)
+PROBE_EPOCH = 883656000  # 1998-01-01 12:00:00 UTC (matches ppc_probe_init_time)
 
 
 def stage_overlays(overlay_srcs: list[pathlib.Path], overlay_dst: pathlib.Path) -> int:
@@ -42,26 +42,26 @@ def resolve_data_dir(explicit: str | None) -> pathlib.Path:
     candidates: list[pathlib.Path] = []
     if explicit:
         candidates.append(pathlib.Path(explicit))
-    elif env := os.environ.get("GFA_DATA"):
+    elif env := os.environ.get("PPC_DATA"):
         candidates.append(pathlib.Path(env))
     else:
         cur = pathlib.Path.cwd().resolve()
         for parent in [cur, *cur.parents]:
-            cfg = parent / "gfa.local.toml"
+            cfg = parent / "ppc.local.toml"
             if cfg.is_file():
                 text = cfg.read_text(encoding="utf-8")
                 m = re.search(r'(?m)^\s*data\s*=\s*"([^"]+)"', text)
                 if m:
                     candidates.append(pathlib.Path(m.group(1)))
                 break
-        if (REPO_ROOT / "gfa.local.toml").is_file() and not candidates:
-            text = (REPO_ROOT / "gfa.local.toml").read_text(encoding="utf-8")
+        if (REPO_ROOT / "ppc.local.toml").is_file() and not candidates:
+            text = (REPO_ROOT / "ppc.local.toml").read_text(encoding="utf-8")
             m = re.search(r'(?m)^\s*data\s*=\s*"([^"]+)"', text)
             if m:
                 candidates.append(pathlib.Path(m.group(1)))
 
     if not candidates:
-        raise SystemExit("could not resolve game data folder (pass --data, set GFA_DATA, or configure gfa.local.toml)")
+        raise SystemExit("could not resolve game data folder (pass --data, set PPC_DATA, or configure ppc.local.toml)")
 
     p = candidates[0].expanduser().resolve()
     if p.name.upper() == "GTADATA":
@@ -238,11 +238,11 @@ def main() -> int:
         script_path = pathlib.Path(args.script).resolve()
         if not script_path.is_file():
             raise SystemExit(f"missing probe script: {script_path}")
-        env["GFA_PROBE_SCRIPT"] = str(script_path)
-        env["GFA_PROBE_OUT"] = str(out_dir)
+        env["PPC_PROBE_SCRIPT"] = str(script_path)
+        env["PPC_PROBE_OUT"] = str(out_dir)
     else:
-        env.pop("GFA_PROBE_SCRIPT", None)
-        env.pop("GFA_PROBE_OUT", None)
+        env.pop("PPC_PROBE_SCRIPT", None)
+        env.pop("PPC_PROBE_OUT", None)
 
     if headless:
         env["SDL_VIDEODRIVER"] = "dummy"
