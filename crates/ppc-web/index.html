@@ -71,6 +71,7 @@
         font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         color: var(--muted);
       }
+      #start-game { margin-top: 16px; }
 
       /* Native <dialog> modals: plain text only, zero logos/icons */
       dialog {
@@ -364,6 +365,7 @@
       <div class="boot-box">
         <h1>PAYPHONE CITY</h1>
         <p id="boot-status">Initializing launcher…</p>
+        <button id="start-game" class="primary" type="button" hidden>Start Game</button>
       </div>
     </div>
 
@@ -483,6 +485,7 @@
       const $ = (id) => document.getElementById(id);
 
       const bootSplash = $("boot-splash");
+      const startGameButton = $("start-game");
       const importDialog = $("import-dialog");
       const downloadsDialog = $("downloads-dialog");
       const status = $("status"), bar = $("progress");
@@ -642,13 +645,25 @@
         const w = await wasmReady;
         w.gfa_return_to_launcher();
       });
+      startGameButton.addEventListener("click", () => {
+        const w = window.wasmBindings;
+        if (!w) return;
+        w.gfa_start_launcher();
+        bootSplash.hidden = true;
+        $("gfa-canvas").focus();
+      });
       $("downloads-button").addEventListener("click", () => {
         if (!downloadsDialog.open) downloadsDialog.showModal();
       });
 
       // Rust <-> JS All-Stars bridge hooks
-      window.gfaReady = () => {
-        bootSplash.hidden = true;
+      window.ppcReady = () => {
+        if (document.documentElement.dataset.inLauncher === "true") {
+          $("boot-status").textContent = "Ready to play";
+          startGameButton.hidden = false;
+        } else {
+          bootSplash.hidden = true;
+        }
         fullscreenButton.hidden = !canFullscreen;
         showTouch();
       };

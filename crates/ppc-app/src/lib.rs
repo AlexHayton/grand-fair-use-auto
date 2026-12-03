@@ -162,6 +162,8 @@ enum UserEvent {
     LauncherProgress(Option<String>, Option<f32>),
     #[cfg(target_arch = "wasm32")]
     ReturnToLauncher,
+    #[cfg(target_arch = "wasm32")]
+    StartLauncher,
     /// An on-screen button went down or up (the web page's touch buttons).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     Touch(ppc_sim::input::Buttons, bool),
@@ -375,6 +377,28 @@ impl App {
                 self.audio
                     .load_frontend_sfx(src.as_ref(), Dataset::WindyCity);
             }
+            self.start_launcher_music();
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn start_launcher_music(&mut self) {
+        let Some(card) = self.launcher.cards.get(self.launcher.selected) else {
+            return;
+        };
+        let (source_key, dataset) = match &card.kind {
+            launcher::LauncherCardKind::BuiltInWindy { .. } => ("windy", Dataset::WindyCity),
+            launcher::LauncherCardKind::External {
+                pack, source_key, ..
+            } => (source_key.as_str(), pack.dataset),
+            launcher::LauncherCardKind::ImportExternal => return,
+        };
+        let Some((_, source)) = self.web_sources.get(source_key) else {
+            return;
+        };
+        self.audio.load_frontend_sfx(source.as_ref(), dataset);
+        if let Some(bytes) = ppc_audio::frontend::load_menu_music(source.as_ref(), dataset) {
+            self.audio.play_music_ogg(bytes, true, 0.0);
         }
     }
 
@@ -1641,6 +1665,8 @@ impl ApplicationHandler<UserEvent> for App {
                         self.config.show_menu = true;
                         web::set_in_launcher(false);
                         self.accept_data(Box::new(source));
+                    } else {
+                        self.start_launcher_music();
                     }
                 }
                 if let Some(w) = &self.window {
@@ -1665,6 +1691,11 @@ impl ApplicationHandler<UserEvent> for App {
             #[cfg(target_arch = "wasm32")]
             UserEvent::ReturnToLauncher => {
                 self.return_to_launcher();
+            }
+            #[cfg(target_arch = "wasm32")]
+            UserEvent::StartLauncher => {
+                self.start_launcher_music();
+                self.audio.unlock();
             }
             #[cfg(target_arch = "wasm32")]
             UserEvent::Pause => {
@@ -1948,6 +1979,10 @@ pub fn run_web(canvas_id: &str) {
     let proxy = event_loop.create_proxy();
     web::set_return_launcher_sink(move || {
         let _ = proxy.send_event(UserEvent::ReturnToLauncher);
+    });
+    let proxy = event_loop.create_proxy();
+    web::set_start_launcher_sink(move || {
+        let _ = proxy.send_event(UserEvent::StartLauncher);
     });
     let proxy = event_loop.create_proxy();
     web::set_pause_sink(move || {

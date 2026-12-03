@@ -708,11 +708,11 @@ impl Launcher {
                 Some(LauncherCard {
                     kind: LauncherCardKind::BuiltInWindy { .. },
                     ..
-                }) => "▶  PLAY WINDY CITY '93".to_string(),
+                }) => "PLAY WINDY CITY '93".to_string(),
                 Some(LauncherCard {
                     kind: LauncherCardKind::External { pack, .. },
                     ..
-                }) => format!("▶  PLAY {}", pack.title.to_uppercase()),
+                }) => format!("PLAY {}", pack.title.to_uppercase()),
                 _ => "+  LOAD EXTERNAL DATA PACK".to_string(),
             };
             let btn_w = (footer.width() - 40.0).clamp(220.0, 340.0);
@@ -800,8 +800,8 @@ impl Launcher {
                 LayoutMode::MobilePortrait | LayoutMode::MobileLandscape => {
                     "Swipe or tap arrows to browse"
                 }
-                _ if self.is_web => "← / → Browse   •   Enter Launch   •   1-9 Quick Select",
-                _ => "← / → Browse   •   Enter Launch   •   Esc Quit",
+                _ if self.is_web => "A/D Browse   |   Enter Launch   |   1-9 Quick Select",
+                _ => "A/D Browse   |   Enter Launch   |   Esc Quit",
             };
             painter.text(
                 pos2(footer.center().x, info_y),
@@ -1724,7 +1724,7 @@ fn draw_card_metadata(
         );
         let label = match &card.kind {
             LauncherCardKind::ImportExternal => "+ LOAD PACK",
-            _ => "▶ PLAY NOW",
+            _ => "PLAY NOW",
         };
         painter.rect_filled(cta_r, CornerRadius::same(6), fade(pal.accent));
         painter.text(

@@ -38,6 +38,7 @@ thread_local! {
     static PACK_REMOVE_SINK: RefCell<Option<PackRemoveSink>> = RefCell::new(None);
     static PROGRESS_SINK: RefCell<Option<ProgressSink>> = RefCell::new(None);
     static RETURN_LAUNCHER: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
+    static START_LAUNCHER: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
     static PAUSE: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
     static TOUCH: RefCell<Option<TouchSink>> = RefCell::new(None);
     static TOUCH_STICK: RefCell<Option<TouchStickSink>> = RefCell::new(None);
@@ -66,6 +67,10 @@ pub fn set_progress_sink(sink: impl Fn(Option<String>, Option<f32>) + 'static) {
 
 pub fn set_return_launcher_sink(sink: impl Fn() + 'static) {
     RETURN_LAUNCHER.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
+}
+
+pub fn set_start_launcher_sink(sink: impl Fn() + 'static) {
+    START_LAUNCHER.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
 }
 
 /// Where the touch buttons go: the event loop.
@@ -388,7 +393,7 @@ fn call_window_fn(name: &str, arg: Option<JsValue>) {
 
 /// Signal to the web shell that WebGL2 + egui are ready to paint the launcher.
 pub fn notify_ready() {
-    call_window_fn("gfaReady", None);
+    call_window_fn("ppcReady", None);
 }
 
 /// Tell the web shell whether the top-level All-Stars launcher is visible.
@@ -416,6 +421,15 @@ pub fn set_pause_sink(f: impl Fn() + 'static) {
 #[wasm_bindgen]
 pub fn gfa_pause() {
     PAUSE.with(|s| {
+        if let Some(f) = s.borrow().as_ref() {
+            f();
+        }
+    });
+}
+
+#[wasm_bindgen]
+pub fn gfa_start_launcher() {
+    START_LAUNCHER.with(|s| {
         if let Some(f) = s.borrow().as_ref() {
             f();
         }
