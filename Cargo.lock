@@ -994,157 +994,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gfa-app"
-version = "0.0.1"
-dependencies = [
- "bincode",
- "blake2s_simd",
- "chrono",
- "egui",
- "egui-wgpu",
- "egui-winit",
- "gfa-assets",
- "gfa-audio",
- "gfa-formats",
- "gfa-render",
- "gfa-sim",
- "gilrs",
- "js-sys",
- "log",
- "miniz_oxide 0.8.9",
- "png",
- "pollster",
- "rusqlite",
- "serde",
- "sqlite-wasm-rs",
- "toml",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
- "web-time",
- "winit",
-]
-
-[[package]]
-name = "gfa-assets"
-version = "0.0.1"
-dependencies = [
- "crc32fast",
- "gfa-formats",
- "miniz_oxide 0.8.9",
- "rars",
- "serde",
- "thiserror 2.0.21",
- "toml",
-]
-
-[[package]]
-name = "gfa-audio"
-version = "0.0.1"
-dependencies = [
- "gfa-assets",
- "gfa-formats",
- "js-sys",
- "kira",
- "log",
- "wasm-bindgen",
- "web-sys",
-]
-
-[[package]]
-name = "gfa-fixed"
-version = "0.0.1"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "gfa-formats"
-version = "0.0.1"
-dependencies = [
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "gfa-native"
-version = "0.0.1"
-dependencies = [
- "clap",
- "env_logger",
- "gfa-app",
- "gfa-assets",
- "log",
- "rfd",
- "serde",
- "toml",
-]
-
-[[package]]
-name = "gfa-render"
-version = "0.0.1"
-dependencies = [
- "bytemuck",
- "gfa-assets",
- "gfa-formats",
- "glam 0.30.10",
- "log",
- "serde",
- "thiserror 2.0.21",
- "wgpu",
-]
-
-[[package]]
-name = "gfa-replay-wasm"
-version = "0.0.1"
-dependencies = [
- "gfa-assets",
- "gfa-formats",
- "gfa-sim",
- "wasm-bindgen",
-]
-
-[[package]]
-name = "gfa-sim"
-version = "0.0.1"
-dependencies = [
- "bincode",
- "gfa-assets",
- "gfa-fixed",
- "gfa-formats",
- "serde",
- "serde-big-array",
-]
-
-[[package]]
-name = "gfa-tool"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "clap",
- "claxon",
- "gfa-assets",
- "gfa-formats",
- "gfa-render",
- "gfa-sim",
- "png",
- "pollster",
- "serde",
- "toml",
-]
-
-[[package]]
-name = "gfa-web"
-version = "0.0.1"
-dependencies = [
- "console_error_panic_hook",
- "console_log",
- "gfa-app",
- "log",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "gilrs"
 version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2409,6 +2258,157 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
 dependencies = [
  "portable-atomic",
+]
+
+[[package]]
+name = "ppc-app"
+version = "0.0.1"
+dependencies = [
+ "bincode",
+ "blake2s_simd",
+ "chrono",
+ "egui",
+ "egui-wgpu",
+ "egui-winit",
+ "gilrs",
+ "js-sys",
+ "log",
+ "miniz_oxide 0.8.9",
+ "png",
+ "pollster",
+ "ppc-assets",
+ "ppc-audio",
+ "ppc-formats",
+ "ppc-render",
+ "ppc-sim",
+ "rusqlite",
+ "serde",
+ "sqlite-wasm-rs",
+ "toml",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
+ "winit",
+]
+
+[[package]]
+name = "ppc-assets"
+version = "0.0.1"
+dependencies = [
+ "crc32fast",
+ "miniz_oxide 0.8.9",
+ "ppc-formats",
+ "rars",
+ "serde",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
+name = "ppc-audio"
+version = "0.0.1"
+dependencies = [
+ "js-sys",
+ "kira",
+ "log",
+ "ppc-assets",
+ "ppc-formats",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
+name = "ppc-fixed"
+version = "0.0.1"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "ppc-formats"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ppc-native"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "env_logger",
+ "log",
+ "ppc-app",
+ "ppc-assets",
+ "rfd",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "ppc-render"
+version = "0.0.1"
+dependencies = [
+ "bytemuck",
+ "glam 0.30.10",
+ "log",
+ "ppc-assets",
+ "ppc-formats",
+ "serde",
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
+name = "ppc-replay-wasm"
+version = "0.0.1"
+dependencies = [
+ "ppc-assets",
+ "ppc-formats",
+ "ppc-sim",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "ppc-sim"
+version = "0.0.1"
+dependencies = [
+ "bincode",
+ "ppc-assets",
+ "ppc-fixed",
+ "ppc-formats",
+ "serde",
+ "serde-big-array",
+]
+
+[[package]]
+name = "ppc-tool"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "clap",
+ "claxon",
+ "png",
+ "pollster",
+ "ppc-assets",
+ "ppc-formats",
+ "ppc-render",
+ "ppc-sim",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "ppc-web"
+version = "0.0.1"
+dependencies = [
+ "console_error_panic_hook",
+ "console_log",
+ "log",
+ "ppc-app",
+ "wasm-bindgen",
 ]
 
 [[package]]

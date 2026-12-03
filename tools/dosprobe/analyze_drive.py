@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure a driven vehicle's motion from a tools/dosprobe burst capture.
 
-Built for the synthetic `tank_drive` / `tank_turn` arenas (`gfa-tool
+Built for the synthetic `tank_drive` / `tank_turn` arenas (`ppc-tool
 probe-overlay`): every cell is the same road block, whose lid shows one
 bright yellow lane line per block, so
 

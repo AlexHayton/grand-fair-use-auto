@@ -65,7 +65,7 @@ jobs:
           if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then
             export RUSTFLAGS="-C link-arg=-fuse-ld=lld"
           fi
-          cargo build --release --target "${{ matrix.target }}" -p gfa-native -p gfa-tool
+          cargo build --release --target "${{ matrix.target }}" -p ppc-native -p ppc-tool
 
       - name: Package archive (Unix)
         if: matrix.archive_ext == 'tar.gz'
@@ -73,9 +73,9 @@ jobs:
         run: |
           mkdir -p dist/stage
           cp "target/${{ matrix.target }}/release/gfa" dist/stage/
-          cp "target/${{ matrix.target }}/release/gfa-tool" dist/stage/
+          cp "target/${{ matrix.target }}/release/ppc-tool" dist/stage/
           cp LICENSE THIRD-PARTY.md dist/stage/
-          tar -C dist/stage -czf "dist/gfa-${{ matrix.target }}.tar.gz" gfa gfa-tool LICENSE THIRD-PARTY.md
+          tar -C dist/stage -czf "dist/gfa-${{ matrix.target }}.tar.gz" gfa ppc-tool LICENSE THIRD-PARTY.md
 
       - name: Package DMG (macOS)
         if: matrix.os == 'macos-latest'
@@ -129,7 +129,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist/stage | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/gfa.exe" dist/stage/
-          Copy-Item "target/${{ matrix.target }}/release/gfa-tool.exe" dist/stage/
+          Copy-Item "target/${{ matrix.target }}/release/ppc-tool.exe" dist/stage/
           Copy-Item LICENSE, THIRD-PARTY.md dist/stage/
           Compress-Archive -Path dist/stage/* -DestinationPath "dist/gfa-${{ matrix.target }}.zip" -Force
           Copy-Item "target/${{ matrix.target }}/release/gfa.exe" "dist/gfa-${{ matrix.target }}.exe"

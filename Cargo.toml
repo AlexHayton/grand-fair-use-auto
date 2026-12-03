@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+default-members = ["crates/ppc-native"]
 
 [workspace.package]
 version = "0.0.1"
@@ -17,17 +18,17 @@ dbg_macro = "warn"
 
 [workspace.dependencies]
 # Our crates
-gfa-fixed = { path = "crates/gfa-fixed" }
-gfa-formats = { path = "crates/gfa-formats" }
-gfa-sim = { path = "crates/gfa-sim" }
-gfa-assets = { path = "crates/gfa-assets" }
-gfa-render = { path = "crates/gfa-render" }
-gfa-audio = { path = "crates/gfa-audio" }
-gfa-app = { path = "crates/gfa-app" }
+ppc-fixed = { path = "crates/ppc-fixed" }
+ppc-formats = { path = "crates/ppc-formats" }
+ppc-sim = { path = "crates/ppc-sim" }
+ppc-assets = { path = "crates/ppc-assets" }
+ppc-render = { path = "crates/ppc-render" }
+ppc-audio = { path = "crates/ppc-audio" }
+ppc-app = { path = "crates/ppc-app" }
 
 # Platform and rendering
 # WebGL2 limits everywhere (Principle 5). Native backends here; the web build
-# adds "webgl" in gfa-render. WebGPU is deliberately not enabled.
+# adds "webgl" in ppc-render. WebGPU is deliberately not enabled.
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "vulkan", "dx12"] }
 winit = "0.30"
 pollster = "1"
@@ -50,7 +51,7 @@ console_log = "1"
 console_error_panic_hook = "0.1"
 web-time = "1"
 
-# Campaign sound effects are stored as FLAC; `gfa-tool pack` decodes them.
+# Campaign sound effects are stored as FLAC; `ppc-tool pack` decodes them.
 claxon = "0.4"
 
 # General
@@ -63,7 +64,7 @@ toml = "1"
 clap = { version = "4", features = ["derive"] }
 png = "0.18"
 
-# Reading the game from the archive it came in (gfa-assets/src/archive).
+# Reading the game from the archive it came in (ppc-assets/src/archive).
 # rars: RAR 5's LZ decoder only; without its defaults there is no writer,
 # encryption, recovery or threads.
 rars = { version = "0.13", default-features = false }

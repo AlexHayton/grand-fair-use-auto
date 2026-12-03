@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the web app's release bundle into crates/gfa-web/dist: the page, its
+# Build the web app's release bundle into crates/ppc-web/dist: the page, its
 # script and its wasm, made from the sources alone. No game data goes in
 # (Principle 6): players select their own archive in the page.
 #
@@ -80,16 +80,16 @@ if [ -z "$release_tag" ] && [ -n "$commit_sha" ]; then
 fi
 release_repo=${GITHUB_REPOSITORY:-AlexHayton/grand-fair-use-auto}
 
-cd "$root/crates/gfa-web"
+cd "$root/crates/ppc-web"
 "$trunk" build --release --public-url "$public_url"
 
 # Package original Windy City '93 campaign into dist/windy_city.zip so Card 1
 # is ready to play immediately on web & mobile without shipping copyrighted assets.
 if [ ! -f "$root/campaigns/windy_city/dist/GTADATA/WINDY.CMP" ] && command -v python3 >/dev/null 2>&1; then
-    (cd "$root" && cargo run --release -p gfa-tool -- pack campaigns/windy_city) || true
+    (cd "$root" && cargo run --release -p ppc-tool -- pack campaigns/windy_city) || true
 fi
 if [ -d "$root/campaigns/windy_city/dist/GTADATA" ] && command -v python3 >/dev/null 2>&1; then
-    python3 - "$root/campaigns/windy_city/dist" "$root/crates/gfa-web/dist/windy_city.zip" <<'PY'
+    python3 - "$root/campaigns/windy_city/dist" "$root/crates/ppc-web/dist/windy_city.zip" <<'PY'
 import os, sys, zipfile
 src, dst = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zf:

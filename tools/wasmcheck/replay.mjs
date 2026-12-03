@@ -2,7 +2,7 @@
 //
 //   node replay.mjs <pkg-dir> <data-root> <game> <hash-every> <script>...
 //
-// Prints each run's log and hashes exactly as `gfa-tool run` does, after a
+// Prints each run's log and hashes exactly as `ppc-tool run` does, after a
 // `== <script>` line. Game files are found case-insensitively, as the
 // engine finds them.
 import fs from "node:fs";
@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 
 const [pkg, root, game, hashEvery, ...scripts] = process.argv.slice(2);
 const require = createRequire(import.meta.url);
-const sim = require(path.resolve(pkg, "gfa_replay_wasm.js"));
+const sim = require(path.resolve(pkg, "ppc_replay_wasm.js"));
 
 // Every file under GTADATA/, by lower-case game path.
 const files = new Map();
@@ -41,7 +41,7 @@ for (const script of scripts) {
   const section = m ? Number(m[1]) : 1;
   const mapPath = "GTADATA/" + sim.section_map(missionIni, section);
   const map = read(mapPath);
-  // The style beside the map, G24 first, as gfa_assets::level::style_path.
+  // The style beside the map, G24 first, as ppc_assets::level::style_path.
   const dir = mapPath.slice(0, mapPath.lastIndexOf("/"));
   const n = String(sim.map_style(map)).padStart(3, "0");
   const stems = game === "london61" ? ["STY", "STYLE"] : ["STYLE"];

@@ -72,4 +72,4 @@ jobs:
           key: wasm
           cache-on-failure: true
       - name: Run Clippy for wasm32
-        run: cargo clippy --target wasm32-unknown-unknown --workspace --exclude gfa-native --exclude gfa-tool -- -D warnings
+        run: cargo clippy --target wasm32-unknown-unknown --workspace --exclude ppc-native --exclude ppc-tool -- -D warnings

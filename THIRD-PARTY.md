@@ -73,7 +73,7 @@ SOFTWARE.
 The AmiGTA1 oracle (`tools/oracle/`) compiles AmiGTA1's own modules from a
 separate checkout, linked with our harness (`walktrace.c`), for differential
 testing. No AmiGTA1 source is vendored. The Q14 cosine and arctangent tables
-in `gfa-fixed` are generated from their formulas, which reproduce AmiGTA1's.
+in `ppc-fixed` are generated from their formulas, which reproduce AmiGTA1's.
 
 ## Archive and dialog crates
 
@@ -82,7 +82,7 @@ dependencies (nothing of them is copied into this repository):
 
 - [`rars`](https://github.com/bitplane/rars) (Apache-2.0): RAR 5's LZ
   decoder. Only the decoder is used; the archive directory is read by our own
-  code (`crates/gfa-assets/src/archive/`). Its licence ships in the crate as
+  code (`crates/ppc-assets/src/archive/`). Its licence ships in the crate as
   `COPYING`; binaries that include it carry that licence with them.
 - [`miniz_oxide`](https://github.com/Frommi/miniz_oxide) (MIT, Zlib or
   Apache-2.0): ZIP's deflate.
@@ -107,11 +107,11 @@ repository's own licence does not cover:
 
 Sources, licence links and the changes made are in
 [`campaigns/windy_city/src/music/CREDITS.md`](campaigns/windy_city/src/music/CREDITS.md).
-`gfa-tool pack` puts a copy beside the packed tracks; keep it with them.
+`ppc-tool pack` puts a copy beside the packed tracks; keep it with them.
 
 ## FLAC decoder
 
-`gfa-tool pack` reads campaign sound effects stored as FLAC with
+`ppc-tool pack` reads campaign sound effects stored as FLAC with
 [`claxon`](https://github.com/ruuda/claxon) (Apache-2.0), as an ordinary
 dependency. Only the developer tool uses it.
 

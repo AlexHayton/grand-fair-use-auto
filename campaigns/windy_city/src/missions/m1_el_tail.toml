@@ -1,5 +1,5 @@
 # Mission 1: The "El" Train Tail (1993 Chicago Loop)
-# Compiled by `gfa-tool pack` into GTADATA/MISSION.INI ([1]) and GTADATA/ENGLISH.FXT.
+# Compiled by `ppc-tool pack` into GTADATA/MISSION.INI ([1]) and GTADATA/ENGLISH.FXT.
 
 [section]
 id = 1

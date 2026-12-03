@@ -1,5 +1,5 @@
 # Mission 3: Bascule Bridge Gauntlet (Windy Pier -> Michigan Ave Stunt Jump)
-# Compiled by `gfa-tool pack` into GTADATA/MISSION.INI ([3]) and GTADATA/ENGLISH.FXT.
+# Compiled by `ppc-tool pack` into GTADATA/MISSION.INI ([3]) and GTADATA/ENGLISH.FXT.
 
 [section]
 id = 3

@@ -11,13 +11,13 @@ Replace any of the generated placeholder sounds with your own `.wav` or `.flac` 
    - **Menu SFX**: `campaigns/windy_city/src/audio/level000/`
    - **Voice & announcer cues**: `campaigns/windy_city/src/audio/vocalcom/`
 2. **Any FLAC or standard `.wav` format works**: 8-bit, 16-bit, 24-bit, or 32-bit PCM, or 32-bit float (`.wav` only); mono or stereo; any sample rate (e.g. `44100 Hz`, `48000 Hz`, `22050 Hz`, `11025 Hz`).
-   - `gfa-tool pack` automatically converts your files into the engine's `.SDT`/`.RAW` binary banks (16-bit stereo/mono for `LEVEL000`, 8-bit unsigned mono for `LEVEL001` and `VOCALCOM`).
-   - **Automatic silence trimming**: `gfa-tool pack` automatically trims leading/trailing silence (below `-40 dBFS`) on custom one-shot SFX and `VOCALCOM` voice lines with short click-free fades, while leaving looping slots (`engine_*`, `horn_*`, `tire_screech`, `cpd_siren_*`, `el_train_rumble`, `wreck_fire`) untouched—so raw 1-second generator outputs can be dropped in directly.
+   - `ppc-tool pack` automatically converts your files into the engine's `.SDT`/`.RAW` binary banks (16-bit stereo/mono for `LEVEL000`, 8-bit unsigned mono for `LEVEL001` and `VOCALCOM`).
+   - **Automatic silence trimming**: `ppc-tool pack` automatically trims leading/trailing silence (below `-40 dBFS`) on custom one-shot SFX and `VOCALCOM` voice lines with short click-free fades, while leaving looping slots (`engine_*`, `horn_*`, `tire_screech`, `cpd_siren_*`, `el_train_rumble`, `wreck_fire`) untouched—so raw 1-second generator outputs can be dropped in directly.
 3. **Partial replacement works**: you do **not** need to replace every sound. Any slot without a matching file in `src/audio/` keeps its existing generated placeholder.
 4. **Naming rules**: name files either by the exact table filename (e.g. `033_pistol.wav`) **or** by the numeric index alone (e.g. `033.wav` or `33.wav`). The extension can be `.flac` instead; if both exist under the same name, the `.wav` wins, so you can try one out over the committed sound.
 5. **Pack into the game**:
    ```bash
-   cargo run -p gfa-tool -- pack campaigns/windy_city
+   cargo run -p ppc-tool -- pack campaigns/windy_city
    ```
    The packer prints how many custom overrides it picked up per bank and writes `campaigns/windy_city/dist/GTADATA/AUDIO/{LEVEL000,LEVEL001,VOCALCOM}.{SDT,RAW}`.
 
@@ -183,4 +183,4 @@ tools/ffmpeg.sh -y -i my_track.wav -c:a libvorbis -q:a 4 campaigns/windy_city/sr
 - `Track05.ogg` — **AM 780 Loop Traffic & Scanner** (Chicago and Lake Michigan forecasts between 1923 Chicago jazz sides, AM band-limited)
 - `Track06.ogg` — **106.7 Lakefront** (Chicago house, 120 BPM)
 
-`CDAUDIO.DAT` sets the station order. Each vehicle starts on the station its `radio` value in `crates/gfa-tool/src/pack.rs` picks (0 The El, 1 Blues, 2 Lakefront, 3 WCKR, 4 AM 780), and `F5` cycles.
+`CDAUDIO.DAT` sets the station order. Each vehicle starts on the station its `radio` value in `crates/ppc-tool/src/pack.rs` picks (0 The El, 1 Blues, 2 Lakefront, 3 WCKR, 4 AM 780), and `F5` cycles.

@@ -51,7 +51,7 @@ roadmap, decision log and progress log.
    A folder is the one that **contains** `GTADATA/`. An archive may hold it
    at any depth. RAR 5 and ZIP archives are read in place and each file is
    checked against its checksum. Solid RAR archives, RAR 4 and archives
-   split into parts are not read; `cargo run -p gfa-tool -- archive <file>`
+   split into parts are not read; `cargo run -p ppc-tool -- archive <file>`
    says whether an archive will do.
 
 ### Windows native builds
@@ -67,13 +67,13 @@ with Visual Studio C++ Build Tools installed.
 ## Running
 
 ```sh
-cargo run --release -p gfa-native                         # launcher (Windy City + any local 1997 packs)
-cargo run --release -p gfa-native -- --game windy         # Windy City (bundled Chicago campaign)
-cargo run --release -p gfa-native -- --level 102          # San Andreas (requires your 1997 data)
-cargo run --release -p gfa-native -- --level 202          # Vice City (requires your 1997 data)
-cargo run --release -p gfa-native -- --game london69 --level 2
-cargo run -p gfa-tool -- info                             # what's in your game data
-cargo run --release -p gfa-tool -- archive game.rar --all # will this archive do?
+cargo run --release -p ppc-native                         # launcher (Windy City + any local 1997 packs)
+cargo run --release -p ppc-native -- --game windy         # Windy City (bundled Chicago campaign)
+cargo run --release -p ppc-native -- --level 102          # San Andreas (requires your 1997 data)
+cargo run --release -p ppc-native -- --level 202          # Vice City (requires your 1997 data)
+cargo run --release -p ppc-native -- --game london69 --level 2
+cargo run -p ppc-tool -- info                             # what's in your game data
+cargo run --release -p ppc-tool -- archive game.rar --all # will this archive do?
 ```
 
 You start on foot at the level's starting point. Traffic drives the streets
@@ -112,8 +112,8 @@ Career schema upgrades run in a SQLite transaction when the game opens the datab
 ### Playing Vice City
 
 ```sh
-cargo run --release -p gfa-native -- --level 202     # Vice City, first chapter
-cargo run --release -p gfa-native -- --level 203     # Vice City, second chapter
+cargo run --release -p ppc-native -- --level 202     # Vice City, first chapter
+cargo run --release -p ppc-native -- --level 203     # Vice City, second chapter
 ./target/release/gfa --level 202                     # the same, once built
 ```
 
@@ -128,8 +128,8 @@ cargo run --release -p gfa-native -- --level 203     # Vice City, second chapter
 Testing on Vice City:
 
 ```sh
-cargo run -p gfa-tool -- run tools/scripts/walk_basic.txt --section 202   # any script, on Vice City's map
-cargo run -p gfa-tool -- render GTADATA/MIAMI.CMP --at 9,19               # an offscreen picture of the city
+cargo run -p ppc-tool -- run tools/scripts/walk_basic.txt --section 202   # any script, on Vice City's map
+cargo run -p ppc-tool -- render GTADATA/MIAMI.CMP --at 9,19               # an offscreen picture of the city
 ```
 
 A script runs on Vice City if its header says `# section: 202`.
@@ -156,20 +156,20 @@ The original's keys (its default layout) do what they did there; the debug keys 
 
 `--screenshot shot.png` saves the first frame and quits; `--size 1600x900` sets the window's size. Windows wider than 21:9 get black bars at the sides.
 
-Inspecting the data (`gfa-tool --help` lists everything):
+Inspecting the data (`ppc-tool --help` lists everything):
 
 ```sh
-cargo run -p gfa-tool -- map GTADATA/NYC.CMP --at 25,18     # a map, or one column of it
-cargo run -p gfa-tool -- style GTADATA/STYLE001.G24 --cars  # a style and its vehicles
-cargo run -p gfa-tool -- mission GTADATA/MISSION.INI        # the level scripts
-cargo run -p gfa-tool -- text GTADATA/ENGLISH.FXT --grep gouranga
-cargo run -p gfa-tool -- export GTADATA/STYLE001.G24        # contact sheets in export/ (gitignored)
-cargo run -p gfa-tool -- render GTADATA/NYC.CMP --at 64,64  # the city drawn offscreen, to export/render/
-cargo run -p gfa-tool -- holecheck GTADATA/NYC.CMP          # undrawn pixels at 8 viewpoints (expect 0)
-cargo run -p gfa-tool -- run tools/scripts/walk_ramp.txt     # play a test script and check it
+cargo run -p ppc-tool -- map GTADATA/NYC.CMP --at 25,18     # a map, or one column of it
+cargo run -p ppc-tool -- style GTADATA/STYLE001.G24 --cars  # a style and its vehicles
+cargo run -p ppc-tool -- mission GTADATA/MISSION.INI        # the level scripts
+cargo run -p ppc-tool -- text GTADATA/ENGLISH.FXT --grep gouranga
+cargo run -p ppc-tool -- export GTADATA/STYLE001.G24        # contact sheets in export/ (gitignored)
+cargo run -p ppc-tool -- render GTADATA/NYC.CMP --at 64,64  # the city drawn offscreen, to export/render/
+cargo run -p ppc-tool -- holecheck GTADATA/NYC.CMP          # undrawn pixels at 8 viewpoints (expect 0)
+cargo run -p ppc-tool -- run tools/scripts/walk_ramp.txt     # play a test script and check it
 ```
 
-`gfa-tool run` plays a script from `tools/scripts/` headless and checks its
+`ppc-tool run` plays a script from `tools/scripts/` headless and checks its
 `# expect:` and `# reject:` lines. `--hash-every 50` prints state hashes,
 `--trace` the player's state every tick, `--out shots/f` a picture for each
 `dump`, and `--record input.txt` the input as a replay.
@@ -177,8 +177,8 @@ cargo run -p gfa-tool -- run tools/scripts/walk_ramp.txt     # play a test scrip
 The web build uses Trunk, Clang and LLVM’s `llvm-ar` for SQLite. On macOS with Homebrew LLVM, set `AR_wasm32_unknown_unknown="$(brew --prefix llvm)/bin/llvm-ar"` in your environment.
 
 ```sh
-cd crates/gfa-web && trunk serve     # http://127.0.0.1:8080
-sh tools/web/build.sh                # the release bundle, in crates/gfa-web/dist
+cd crates/ppc-web && trunk serve     # http://127.0.0.1:8080
+sh tools/web/build.sh                # the release bundle, in crates/ppc-web/dist
 ```
 
 The web launcher plays the bundled Windy City campaign immediately, and also
@@ -208,7 +208,7 @@ the same way everywhere. Two ways to host it:
   GitHub Actions. Pages needs a public repository, or a paid plan for a
   private one.
 - **Vercel:** `vercel.json` builds it on Vercel (installing Rust and Trunk
-  first) and serves `crates/gfa-web/dist`. Import the GitHub repository at
+  first) and serves `crates/ppc-web/dist`. Import the GitHub repository at
   vercel.com/new, or from a checkout: `npx vercel link`, then `npx vercel`
   for a preview and `npx vercel --prod` for production.
 

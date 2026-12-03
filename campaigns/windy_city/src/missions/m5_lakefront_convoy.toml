@@ -1,5 +1,5 @@
 # Mission 5: Lakefront Convoy Heist (Bronzeville Blues Club -> Lake Shore Drive -> Pilsen Warehouse)
-# Compiled by `gfa-tool pack` into GTADATA/MISSION.INI ([5]) and GTADATA/ENGLISH.FXT.
+# Compiled by `ppc-tool pack` into GTADATA/MISSION.INI ([5]) and GTADATA/ENGLISH.FXT.
 
 [section]
 id = 5

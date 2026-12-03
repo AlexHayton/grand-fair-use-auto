@@ -1,5 +1,5 @@
 # Mission 2: Lower Wacker Dead Drop (1993 Chicago Loop -> Western Ave Scrapyard)
-# Compiled by `gfa-tool pack` into GTADATA/MISSION.INI ([2]) and GTADATA/ENGLISH.FXT.
+# Compiled by `ppc-tool pack` into GTADATA/MISSION.INI ([2]) and GTADATA/ENGLISH.FXT.
 
 [section]
 id = 2

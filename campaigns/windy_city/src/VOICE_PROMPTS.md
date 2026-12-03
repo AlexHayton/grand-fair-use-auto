@@ -11,7 +11,7 @@ This guide explains what every voice slot in `campaigns/windy_city/src/audio/voc
 - **Folder:** `campaigns/windy_city/src/audio/vocalcom/`
 - **Total slots:** 71 (`00_voice.wav` .. `70_voice.wav`) — **54 active slots** and **17 unused slots**.
 - **Supported formats:** Any standard `.wav` (8/16/24/32-bit PCM or 32-bit float) or `.flac`, mono or stereo, any sample rate.
-  - `gfa-tool pack` automatically resamples/downmixes to **8-bit unsigned mono** and trims leading/trailing silence (below `-40 dBFS`) with click-free fades.
+  - `ppc-tool pack` automatically resamples/downmixes to **8-bit unsigned mono** and trims leading/trailing silence (below `-40 dBFS`) with click-free fades.
   - Naming can be `07_voice.wav` / `07_voice.flac` or simply `07.wav` / `07.flac` (`.wav` takes precedence over `.flac` if both exist).
 - **Partial replacement:** Any slot without a custom file keeps its existing placeholder from `campaigns/windy_city/build/audio/vocalcom/`.
 - **Existing overrides:** `01_voice.flac`..`06_voice.flac`, `11_voice.flac`, `12_voice.flac`, and `17_voice.flac` are already present in `campaigns/windy_city/src/audio/vocalcom/` (you can replace them anytime if you want cleaner spoken announcer reads).
@@ -22,7 +22,7 @@ This guide explains what every voice slot in `campaigns/windy_city/src/audio/voc
   ```
 - **Pack into the game:**
   ```bash
-  cargo run -p gfa-tool -- pack campaigns/windy_city
+  cargo run -p ppc-tool -- pack campaigns/windy_city
   ```
 
 ### Recommended Generation Order
@@ -168,7 +168,7 @@ The engine selects `line = kind + (ped % 3) * 4`, giving **3 distinct officer vo
 
 ## Unused / Spare Slots (Skip These)
 
-The following **17 indices** exist in the 71-slot `VOCALCOM` bank manifest so slot numbers line up, but are **not emitted** by `gfa-sim` or `gfa-app`:
+The following **17 indices** exist in the 71-slot `VOCALCOM` bank manifest so slot numbers line up, but are **not emitted** by `ppc-sim` or `ppc-app`:
 
 | Indices | Status | Notes |
 | :--- | :--- | :--- |

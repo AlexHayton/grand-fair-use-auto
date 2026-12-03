@@ -11,7 +11,7 @@ are unchanged, so it still looks like road.
 Columns and block records are shared across the map, so the patched ones are
 appended (an identical block record is reused if there is one) and only the
 rectangle's cells are pointed at them; everything after the block section is
-copied byte for byte. Layout as in crates/gfa-formats/src/cmp.rs:
+copied byte for byte. Layout as in crates/ppc-formats/src/cmp.rs:
 
     header (28 bytes: version, style, sample, 2, then route, object, column,
     block and navigation sizes) | base 256x256 u32 byte offsets into the

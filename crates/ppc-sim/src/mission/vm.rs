@@ -1,0 +1,4946 @@
+//! The mission script interpreter, ported from GTA8.EXE's own: the live
+//! scheduler at 0xa1490, its command switch through the table at 0xa1234,
+//! and the trigger scan at 0xf3800 (`docs/MISSION_VM.md`, read with
+//! `tools/dosprobe/gta8.py`). AmiGTA1's `gta_script_run.c` (MIT) is the
+//! guide to what each command is for; where it differs from the original,
+//! this follows the original.
+//!
+//! The shape of it:
+//!
+//! - **The frame.** The script runs once a game frame (23.333 Hz): the
+//!   trigger scan first, then slots 0 to 31 in order, one command each.
+//!   After every command the points target is checked; once a player has
+//!   reached it, every process ends.
+//! - **Processes.** 32 slots. Slots 0 to 3 are the players' own: the
+//!   loader starts each player's at command 0 (`0 DONOWT` in every section
+//!   of GTA's, so it idles there). A new process takes the first free slot
+//!   from 4. Each keeps the command it is
+//!   on (an index), its state (1 when it has just arrived there), the
+//!   trigger that started it, its parent (the root of the chain is the
+//!   player, who is paid) and its keep class (`RESET` spares 1 and 2).
+//! - **Moving on.** `p2` on success, `p3` on failure: 0 is the next command,
+//!   -1 ends the process and re-arms its trigger, any other negative frees
+//!   the slot, and anything else is a label, looked up in a table that is
+//!   never cleared: a label the section lacks lands on command 0, which is
+//!   `DONOWT` in every section, and the process idles there.
+//! - **Pay.** Most commands pay `p5` on their success path (each case says).
+//! - **Triggers.** 29-byte records made by the declarations in file order,
+//!   all born armed. The scan fires an armed one whose block range holds
+//!   the player.
+//!
+//! What ppc-sim cannot do yet it does not pretend to: a command not ported
+//! (or a use of one ppc-sim cannot serve yet) is logged once with its
+//! section and line, and the process waits on it. It never takes the
+//! command's success path. A name GTA8.EXE does not know stops the original
+//! (error -182); here it waits the same way, logged.
+//!
+//! Ours, where GTA8.EXE writes outside its arrays (a start with no free
+//! slot, a trigger index out of range, a `KICKSTART` with no record free):
+//! nothing happens and the line is logged.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ppc_formats::mission::Section;
+
+use super::{DeclKind, Op};
+use crate::hash::StateHasher;
+use crate::hud::BriefKind;
+use crate::script_world::{DoorPlace, DriverExit, ScriptWorld};
+
+/// Process slots.
+pub const SLOTS: usize = 32;
+/// The first slot a process can take: 0 to 3 are the players'.
+pub const FIRST_SCRIPT_SLOT: usize = 4;
+/// Trigger records, at most (GTA8.EXE's range check, 0xeaa60).
+pub const MAX_TRIGGERS: usize = 210;
+/// Children a `KICKSTART`'s record holds.
+const KICK_SLOTS: usize = 5;
+/// The player whose processes these are. Single player only.
+const PLAYER_SLOT: i32 = 0;
+/// Door records, at most (0xe84a0 walks 64 of them).
+pub const MAX_DOORS: usize = 64;
+
+/// The trigger types the scan fires (GTA8.EXE's record +4).
+const TYPE_TRIGGER: u8 = 4;
+const TYPE_MPHONES: u8 = 12;
+const TYPE_PHONE_TOGG: u8 = 13;
+/// A player driving this model sets off no `MPHONES` (the scan's check, 0xf4075).
+const MPHONES_IGNORES_MODEL: u8 = 47;
+/// A `PHONE_TOGG` re-arms its phone once the player is outside this many
+/// blocks of it, but inside its own radius (0xf5053).
+const PHONE_TOGG_INNER: i32 = 3;
+/// `MPHONE` gives up when the player is more than this many blocks from its
+/// first phone (0xf1900 with 15).
+const MPHONE_REACH: i32 = 15;
+/// He answers a phone within this many of the original's pixels of it, on
+/// either axis, exclusive (0xf17a0).
+const ANSWER_REACH_PX: i32 = 16;
+/// `MPHONE`'s ring count, in its own p4: set at the start, counted down a
+/// frame, a ring at 0 and another at -10, then set again.
+const RING_START: i32 = 25;
+const RING_SECOND: i32 = -10;
+/// After he answers, no phone rings or answers for this many frames (the
+/// event 0x10b50(250, 0, 50 + player)).
+const PHONE_LOCK_FRAMES: u32 = 250;
+/// `STARTUP`'s event: 0x10b50(10, 0, 20).
+const STARTUP_SOUND_FRAMES: u32 = 10;
+
+/// A trigger record's state (record +0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub enum TriggerState {
+    /// Firing: the scan's state between armed and started.
+    Firing = 0,
+    Armed = 1,
+    /// An armed trigger with a delay waits here (0x10b50, not ported).
+    Waiting = 2,
+    Started = 3,
+    Disabled = 4,
+}
+
+/// A trigger record (GTA8.EXE's 29 bytes at 0x3db2e8, made by 0xe8340).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Trigger {
+    pub state: TriggerState,
+    /// GTA8.EXE's trigger type, 0 to 33 (record +4). `TRIGGER` makes 4.
+    pub kind: u8,
+    /// The line it starts (+8).
+    pub line: i32,
+    /// +0xc: -1, or for some types the third number.
+    pub arg: i32,
+    /// The block (+0x10 to +0x12, bytes).
+    pub block: [i32; 3],
+    /// Blocks either way (+0x13).
+    pub radius: i32,
+    /// +0x17: an armed trigger with a delay waits first.
+    pub delay: i32,
+    /// The process ended when it fires (+0x1b, `SET_KILLTRIG`), or -1.
+    pub kill: i32,
+    /// The declaration's flag (+0x1c).
+    pub flag: u8,
+    /// The declaration that made it.
+    pub decl: usize,
+}
+
+/// A door's state (its record +4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub enum DoorState {
+    Open = 0,
+    Shut = 1,
+    Opening = 2,
+    Closing = 3,
+}
+
+/// A door record (GTA8.EXE's 36 bytes at 0x3da9e5, made by 0xe7e10 as the
+/// section loads), with its block animation (a 0x53-byte record at
+/// 0x142888). The scan's door pass opens it for a player in a car and
+/// closes it behind him (`docs/MISSION_VM.md`, "Doors"); the world makes
+/// it in the map ([`ScriptWorld::door_build`]) and the renderer draws its
+/// frame.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Door {
+    pub state: DoorState,
+    /// Turned on by `DOOR_ON` or `ENABLE`, so it can open (the record's +8, 0 when on).
+    /// Every door loads off.
+    pub on: bool,
+    /// The declaration's flag (+0x26). `RESET` shuts and turns off the doors
+    /// without one.
+    pub flag: u8,
+    /// The declaration that made it.
+    pub decl: usize,
+    /// Where it stands, and the floor under its row.
+    pub place: DoorPlace,
+    /// The style's aux tile of its first frame.
+    pub first: u8,
+    /// Frame offset from the shut position.
+    pub frame: u8,
+    /// Its animation while it runs: opening or closing, and the step.
+    pub anim: Option<DoorAnim>,
+}
+
+/// A door's animation running (0x122a0 forwards, 0x12350 backwards): a
+/// step every [`DOOR_FRAME_DELAY`] game frames; on reaching the last of
+/// its declared frames, the door is open or shut (0xe8860, 0xe88a0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DoorAnim {
+    pub opening: bool,
+    /// Which frame of the run it shows, from 0.
+    pub step: u8,
+    /// Game frames on this step.
+    pub count: u8,
+}
+
+/// A door's frames: the loader passes 8 (0x79bb9).
+const DOOR_FRAMES: u8 = 8;
+
+/// Game frames on each of them (0x122a0 and 0x12350 with 15).
+const DOOR_FRAME_DELAY: u8 = 15;
+/// A `DOOR` opens for a player within this many blocks of its own on both
+/// axes (0xe8600 with 2).
+const DOOR_RADIUS: i32 = 2;
+
+/// A phone (GTA8.EXE's object 0x28, made by 0x76da0 for each `TELEPHONE`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Phone {
+    /// The declaration's block: the phone stands at its centre.
+    pub block: [i32; 3],
+    /// Its facing: the declaration's second number, 1024 steps a turn.
+    pub turn: i32,
+    /// Reads as the object's frame (its +0xc, set by 0xad590): 0 as made,
+    /// 3 when it starts ringing, 2 and 3 in turn at each ring (0xf1dd0),
+    /// and 1 once it stops.
+    pub frame: u8,
+}
+
+/// An event on GTA8.EXE's timed queue (0x10b50 puts one on, 0x10ed0 runs
+/// the ones due once a frame, before the script). Only the ones the ported
+/// commands schedule are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum Event {
+    /// Kind 0 with 20, from `STARTUP`: sound 0 (0x16870). Sound is M8's.
+    StartupSound,
+    /// Kind 0 with 50 + the player, from answering a phone: his phone lock
+    /// ends (0x2d24f0 cleared, at 0x9f85d).
+    PhoneLockOver,
+    /// Kind 0 with 200 + a car, from `PARK`: the car parked in the garage
+    /// is taken away (0x1eb60), if it is still there (0x9f863).
+    RemoveCar(u64),
+}
+
+/// A declaration as the interpreter keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Decl {
+    pub label: i32,
+    /// `None` for a name GTA8.EXE does not know.
+    pub kind: Option<DeclKind>,
+    pub flag: u8,
+    /// As written: blocks or the original's pixels (64 to a block).
+    pub pos: [i32; 3],
+    pub nums: Vec<i32>,
+    pub source_line: usize,
+    /// Record +4: a counter's value, a trigger's index, or -1.
+    pub handle: i32,
+    /// Record +8.
+    pub second: i32,
+}
+
+impl Decl {
+    fn is_gate(&self) -> bool {
+        matches!(
+            self.kind,
+            Some(
+                DeclKind::SpecificDoor
+                    | DeclKind::Barrier
+                    | DeclKind::BasicBarrier
+                    | DeclKind::ModelBarrier
+                    | DeclKind::SpecificBarr
+            )
+        )
+    }
+
+    fn door_radius(&self) -> i32 {
+        match self.kind {
+            Some(DeclKind::SpecificDoor) => 3,
+            Some(DeclKind::Barrier | DeclKind::BasicBarrier | DeclKind::ModelBarrier) => 1,
+            _ => DOOR_RADIUS,
+        }
+    }
+
+    fn last_door_frame(&self) -> u8 {
+        let index = match self.kind {
+            Some(DeclKind::Barrier | DeclKind::BasicBarrier) => 1,
+            Some(DeclKind::ModelBarrier | DeclKind::SpecificBarr) => 2,
+            _ => return DOOR_FRAMES - 1,
+        };
+        (self.nums.get(index).copied().unwrap_or(0).clamp(1, 255) - 1) as u8
+    }
+}
+
+/// A command. Its numbers can change as it runs: `SURVIVE` counts in its
+/// `p3`, and `KICKSTART` writes its record into `p4` and its slot into `p5`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Cmd {
+    pub label: i32,
+    /// `None` for a name GTA8.EXE does not know.
+    pub op: Option<Op>,
+    pub name: String,
+    pub p: [i32; 5],
+    pub source_line: usize,
+}
+
+/// A process slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Proc {
+    pub in_use: bool,
+    /// The command it is on, by index.
+    pub cmd: usize,
+    /// 1 when it has just arrived at the command; commands count it up.
+    pub state: u16,
+    /// The trigger that started it, or -1.
+    pub trigger: i32,
+    /// The slot that started it, or -1: the root of the chain is paid.
+    pub parent: i32,
+    /// `RESET` spares 1 (`KEEP_THIS_PROC`) and 2.
+    pub keep: i32,
+    /// A second counter (0x2923a8), which `ANSWER` counts its rings in. It
+    /// is kept from command to command and from one process to the next in
+    /// the slot; only ending another process clears it (0x7a7c0).
+    #[serde(default)]
+    pub x2: i16,
+}
+
+impl Proc {
+    const FREE: Proc = Proc {
+        in_use: false,
+        cmd: 0,
+        state: 0,
+        trigger: -1,
+        parent: -1,
+        keep: 0,
+        x2: 0,
+    };
+}
+
+/// What the arrow follows (its +0, read each frame by 0xfefe0). The
+/// player target (4) is still unused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Follows {
+    /// 1: a fixed point (`ARROW`, 0xfee50).
+    Point,
+    /// 0: a car the script made, by its handle (`ARROWCAR`, 0xfedd0).
+    Car(usize),
+    /// 3: a slot in the pedestrian pool (`ARROWPED`).
+    Ped(usize),
+    /// A seated mission pedestrian, identified by the traffic car serial.
+    Driver(u64),
+}
+
+/// The arrow `ARROW` and `ARROWCAR` put up (GTA8.EXE's first arrow,
+/// 0x3e73e0), in the original's pixels: 16.16, 64 to a block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Arrow {
+    pub follows: Follows,
+    /// What it points at (0x3e73e6): x, y and z. A car's x and y are read
+    /// again each frame; its height is not kept.
+    pub target: [i32; 3],
+    /// How far it has eased out towards a target in view (0x3e74f0), whole
+    /// pixels. It can go below 0 close to the target.
+    pub ease: i32,
+    /// Where it stands now (the object at 0x3e7428): x, y and its angle
+    /// (1024 a turn, counter-clockwise from north, `ppc_fixed::dos_trig`).
+    /// `None` until the frame's placement.
+    pub at: Option<(i32, i32, i32)>,
+    /// Where the player was when it was placed, 16.16: ours, so that it can
+    /// be drawn with him between game frames.
+    pub from: (i32, i32),
+}
+
+/// How far short of the target the arrow keeps, by the margin's kind
+/// (0xff0e0): 32 pixels for kind 0, the only one `ARROW` sets. Kind 1 is 38
+/// and kind 2 is 32 + 6 × (n + 1); the commands that set them are not read.
+const ARROW_MARGIN: i32 = 32;
+/// Pixels a frame the arrow eases out or back (0xff0e0).
+const ARROW_EASE_STEP: i32 = 8;
+
+/// A text a command shows, by its key in the text file (the key's decimal
+/// digits name it, 0x10fd8d). The world passes it on to the HUD.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Brief {
+    /// The brief box at the bottom of the screen: GTA8.EXE's 0x1023d0 hands
+    /// the text to 0x101f00 with the icon. `BRIEF` shows the phone (kind 0),
+    /// `SPEECH_BRIEF` the talk icon (kind 1), `MOBILE_BRIEF` the mobile
+    /// (kind 2).
+    Box { icon: BriefKind, key: i32 },
+    /// The pager at the top left (`P_BRIEF`), and for `P_BRIEF_TIMED` the
+    /// seconds counting down beside it. As AmiGTA1 shows it: GTA8.EXE's
+    /// kinds 0 and 2 of 0x1023d0 (0x102ec0, 0x1031d0) are not read.
+    Pager { key: i32, secs: Option<i32> },
+    /// `MESSAGE_BRIEF`'s big card in the middle of the screen, as AmiGTA1
+    /// shows it.
+    Big { key: i32 },
+    /// `CANCEL_BRIEFING`: the pager is taken down, as AmiGTA1 does it.
+    PagerOff,
+    /// Clear the previous job's messages on answering a mission phone.
+    Clear,
+}
+
+/// The lowest key a brief can have: below it GTA8.EXE stops (error -246).
+const FIRST_BRIEF_KEY: i32 = 1000;
+
+/// One section's script, running.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Vm {
+    pub section: u32,
+    pub decls: Vec<Decl>,
+    decl_labels: BTreeMap<i32, usize>,
+    pub cmds: Vec<Cmd>,
+    cmd_labels: BTreeMap<i32, usize>,
+    #[serde(with = "serde_big_array::BigArray")]
+    pub procs: [Proc; SLOTS],
+    pub triggers: Vec<Trigger>,
+    /// Child slots, -1 for empty, or the bitwise complement of a reused slot.
+    /// KILL_PROCESS addresses the recorded slot even after reuse.
+    kicks: Vec<[i32; KICK_SLOTS]>,
+    /// `STARTUP` has run (GTA8.EXE's 0x26cf6c): it runs once a game.
+    started: bool,
+    /// The arrow, while it is up.
+    pub arrow: Option<Arrow>,
+    /// The door records, in load order.
+    pub doors: Vec<Door>,
+    #[serde(skip)]
+    pub cranes: Vec<super::crane::Crane>,
+    /// An `MPHONE` is ringing (0x3dcbb8): one rings at a time.
+    pub ringing: bool,
+    /// He answered a phone in the last 250 frames (0x2d24f0): no `MPHONES`
+    /// starts and no `MPHONE` rings or answers.
+    pub phone_lock: bool,
+    /// The phones made, in load order. A `TELEPHONE`'s handle is its index
+    /// here (GTA8.EXE's is its object's), -1 when none was made or once it
+    /// is answered; the phone itself stays.
+    pub phones: Vec<Phone>,
+    /// The cars the script made (`PARKED` and `PARKED_ON`), in the order it made them:
+    /// the world's handle for each. Such a declaration has become a `CAR`
+    /// whose handle is its index here (GTA8.EXE's is the car's own index).
+    pub cars: Vec<u64>,
+    /// Serials of temporary people created since the last mission cleanup.
+    // Stored after the v2 checkpoint fields so older VM records still decode.
+    #[serde(skip)]
+    pub(crate) temporary_peds: Vec<u64>,
+    /// Latest PED_ON serial by declaration label, independent of pool slot reuse.
+    #[serde(skip)]
+    pub(crate) ped_serials: BTreeMap<i32, u64>,
+    /// GET_DRIVER_INFO aliases an occupied vehicle without spawning a pedestrian.
+    #[serde(skip)]
+    pub(crate) seated_drivers: BTreeMap<i32, u64>,
+    /// Five positional sound sources in original game pixels, in allocation order.
+    #[serde(skip)]
+    pub bank_alarms: [Option<[i32; 3]>; 5],
+    /// Signed player countdown written by FREEZE_TIMED, in DOS game frames.
+    #[serde(skip)]
+    pub(crate) freeze_timer: i32,
+    /// The car the player is parking (`PARK`, 0x26d6cc), from the first
+    /// frame he sits in one with the command running.
+    park_car: Option<u64>,
+    /// The event clock (0x1427a0): one a game frame.
+    clock: u32,
+    /// Timed events, soonest first: (due, event).
+    events: Vec<(u32, Event)>,
+    /// Texts shown since the last [`Vm::drain_briefs`].
+    briefs: Vec<Brief>,
+    /// The running process's second counter while its command runs
+    /// (0x32a508): read from its slot first and written back after, even
+    /// into a slot the command has just freed.
+    #[serde(skip)]
+    cur_x2: i16,
+    /// Commands already logged as waiting, by index, so each is logged once.
+    waiting: BTreeSet<usize>,
+    log: Vec<String>,
+}
+
+/// What one command did with its process.
+enum Step {
+    /// Stays on the command (counting, waiting, idling).
+    Stay,
+    /// Moved on (the case has set the command).
+    Moved,
+    /// Cannot be done here yet: logged once, and the process waits on it.
+    Wait(&'static str),
+}
+
+impl Vm {
+    /// The script of `section`, with its triggers made and armed.
+    pub fn new(section: &Section) -> Vm {
+        let mut vm = Vm {
+            section: section.id,
+            decls: Vec::with_capacity(section.decls.len()),
+            decl_labels: BTreeMap::new(),
+            cmds: Vec::with_capacity(section.cmds.len()),
+            cmd_labels: BTreeMap::new(),
+            procs: [Proc::FREE; SLOTS],
+            triggers: Vec::new(),
+            kicks: Vec::new(),
+            started: false,
+            arrow: None,
+            doors: Vec::new(),
+            cranes: Vec::new(),
+            ringing: false,
+            phone_lock: false,
+            phones: Vec::new(),
+            cars: Vec::new(),
+            bank_alarms: [None; 5],
+            freeze_timer: 0,
+            temporary_peds: Vec::new(),
+            ped_serials: BTreeMap::new(),
+            seated_drivers: BTreeMap::new(),
+            park_car: None,
+            clock: 0,
+            events: Vec::new(),
+            briefs: Vec::new(),
+            cur_x2: 0,
+            waiting: BTreeSet::new(),
+            log: Vec::new(),
+        };
+        for (i, d) in section.decls.iter().enumerate() {
+            vm.load_decl(i, d);
+        }
+        for (i, c) in section.cmds.iter().enumerate() {
+            let mut p = [0; 5];
+            for (k, v) in p.iter_mut().enumerate() {
+                *v = c.p(k + 1);
+            }
+            let op = Op::from_name(&c.name);
+            if op == Some(Op::Kickstart) {
+                // Its input p4 is unused. Only a KICKSTART that has run owns a record.
+                p[3] = -1;
+            }
+            // The loader writes each label's index; a later line with the same
+            // label wins, as it does there.
+            vm.cmd_labels.insert(c.id, i);
+            vm.cmds.push(Cmd {
+                label: c.id,
+                op,
+                name: c.name.clone(),
+                p,
+                source_line: c.source_line,
+            });
+        }
+        // 0x7a695: with the commands read, each player's slot starts at
+        // command 0 (its trigger 0, its parent none), and slots 4 to 31 are
+        // freed.
+        vm.procs[PLAYER_SLOT as usize] = Proc {
+            in_use: true,
+            cmd: 0,
+            state: 1,
+            trigger: 0,
+            parent: -1,
+            keep: 0,
+            x2: 0,
+        };
+        vm.restore_cranes();
+        vm
+    }
+
+    pub(crate) fn restore_cranes(&mut self) {
+        self.cranes.clear();
+        for d in self
+            .decls
+            .iter_mut()
+            .filter(|d| d.kind == Some(DeclKind::Crane))
+            .take(4)
+        {
+            d.handle = self.cranes.len() as i32;
+            self.cranes.push(super::crane::Crane::new(
+                d.pos,
+                d.nums.first().copied().unwrap_or(1),
+                d.nums.get(1).copied().unwrap_or(0),
+            ));
+        }
+    }
+
+    /// GTA8.EXE's loader case for one declaration (the switch at 0x798ea).
+    fn load_decl(&mut self, index: usize, d: &ppc_formats::mission::Decl) {
+        let kind = DeclKind::from_name(&d.kind);
+        let a = d.nums.first().copied().unwrap_or(0);
+        let b = d.nums.get(1).copied().unwrap_or(0);
+        let flag = d.flag.and_then(|f| u8::try_from(f).ok()).unwrap_or(0);
+        let mut decl = Decl {
+            label: d.id,
+            kind,
+            flag,
+            pos: d.pos,
+            nums: d.nums.clone(),
+            source_line: d.source_line,
+            handle: -1,
+            second: 0,
+        };
+        match kind {
+            // 0x79b5d, and 0x79db3 for `POWERUP` and `FUTURECAR`: the first
+            // two numbers into +4 and +8. A `POWERUP` is no more than that
+            // until a `POWERUP_ON` makes its crate, and a `FUTURECAR` (its
+            // model and turn) until a `PARKED_ON` makes its car.
+            Some(
+                DeclKind::Counter
+                | DeclKind::Target
+                | DeclKind::Future
+                | DeclKind::Powerup
+                | DeclKind::Futureped
+                | DeclKind::Futurecar,
+            ) => {
+                decl.handle = a;
+                decl.second = b;
+            }
+            // 0x7a47e, 0x7a49f, 0x7a4c0: the first number, twice.
+            Some(
+                DeclKind::MissionCounter | DeclKind::SecretMissionCounter | DeclKind::MissionTotal,
+            ) => {
+                decl.handle = a;
+                decl.second = a;
+            }
+            Some(DeclKind::Dummy) => decl.second = -1,
+            // 0x79bb9: a door record, shut and off, its index in +4.
+            Some(DeclKind::Door) => decl.handle = self.make_door(index, &decl),
+            _ if decl.is_gate() => decl.handle = self.make_door(index, &decl),
+            // 0x7991f (0x76da0): a phone at the block's centre; +4 holds it,
+            // +8 the first number when above 0 (otherwise -1).
+            Some(DeclKind::Telephone) => {
+                decl.handle = self.make_phone(&decl);
+                decl.second = if a > 0 { a } else { -1 };
+            }
+            // 0x79ffb: the line it would start is the trigger of the
+            // `MPHONES` its first number names; the radius is its second.
+            Some(DeclKind::PhoneTogg) => {
+                let phone = self.decls.get(self.decl_index(a)).map_or(-1, |m| m.handle);
+                decl.handle = self.make_trigger(TYPE_PHONE_TOGG, index, &decl, phone, b);
+            }
+            Some(k) => {
+                if let Some(t) = trigger_type(k) {
+                    decl.handle = self.make_trigger(t, index, &decl, a, b);
+                }
+            }
+            None => {}
+        }
+        self.decl_labels.insert(d.id, index);
+        self.decls.push(decl);
+    }
+
+    /// 0xe7e10 and 0xe8600, as the loader's `DOOR` case calls them: a door
+    /// record, shut and off, showing its first frame. Its numbers are its
+    /// facing (0xe74d0: 0 to 3; 4 stops the original, any other is 0), its
+    /// first frame and the floor tile under its row. Past the last record
+    /// GTA8.EXE stops (error -1); ours: no record, logged.
+    fn make_door(&mut self, decl: usize, d: &Decl) -> i32 {
+        if self.doors.len() >= MAX_DOORS {
+            self.log.push(format!(
+                "mission: door {} has no record free: the original stops here",
+                d.label
+            ));
+            return -1;
+        }
+        let num = |i: usize| d.nums.get(i).copied().unwrap_or(0);
+        let facing = match num(0) {
+            f @ 0..=3 => f as u8,
+            4 => {
+                self.log.push(format!(
+                    "mission: door {} faces 4: the original stops here",
+                    d.label
+                ));
+                0
+            }
+            _ => 0,
+        };
+        let [x, y, z] = d.pos;
+        // AmiGTA1 doors_build: barriers carry an animation length in place
+        // of the garage lid, and plain barriers put the length first.
+        let (first, lid) = match d.kind {
+            Some(DeclKind::Barrier | DeclKind::BasicBarrier) => (num(2), 0),
+            Some(DeclKind::ModelBarrier | DeclKind::SpecificBarr) => (num(1), 0),
+            _ => (num(1), num(2)),
+        };
+        self.doors.push(Door {
+            state: DoorState::Shut,
+            on: false,
+            flag: d.flag,
+            decl,
+            place: DoorPlace {
+                // The file counts its layers from the top (AmiGTA1).
+                block: [x, y, crate::map::LAYERS - 1 - z],
+                facing,
+                lid: lid as u8,
+            },
+            first: first as u8,
+            frame: 0,
+            anim: None,
+        });
+        (self.doors.len() - 1) as i32
+    }
+
+    /// Make the doors in the map, as the section's loader does: the world
+    /// was not there when the declarations were read.
+    pub fn place_doors(&mut self, w: &mut dyn ScriptWorld) {
+        for d in &self.doors {
+            w.door_build(&d.place);
+        }
+    }
+
+    /// Place section cars once. Restored declarations already converted to CAR
+    /// keep their original fleet serial, even if the car has since been removed.
+    pub(crate) fn place_parked(&mut self, w: &mut dyn ScriptWorld) {
+        for d in &mut self.decls {
+            if d.kind != Some(DeclKind::Parked) {
+                continue;
+            }
+            let model = d.nums.first().copied().unwrap_or(0);
+            let turn = d.nums.get(1).copied().unwrap_or(0);
+            d.kind = Some(DeclKind::Car);
+            d.handle = -1;
+            if (0..256).contains(&d.pos[0])
+                && (0..256).contains(&d.pos[1])
+                && let Some(car) = w.car_on(model, d.pos, turn)
+            {
+                d.handle = self.cars.len() as i32;
+                self.cars.push(car);
+            }
+        }
+    }
+
+    /// Older checkpoints contain the gate declarations but no door records
+    /// for them. Append the records to preserve existing door handles.
+    pub(crate) fn restore_gate_records(&mut self, w: &mut dyn ScriptWorld) {
+        for i in 0..self.decls.len() {
+            if self.doors.len() >= MAX_DOORS {
+                break;
+            }
+            let decl = &self.decls[i];
+            if decl.is_gate() && decl.handle == -1 {
+                let k = self.make_door(i, &decl.clone());
+                self.decls[i].handle = k;
+                w.door_build(&self.doors[k as usize].place);
+            }
+        }
+    }
+
+    /// The nearest active garage entrance within its car-opening radius.
+    /// Coordinates are in simulation pixels, with the target just outside
+    /// the door, matching where PARK leaves the player.
+    pub fn garage_camera_target(&self, x: i64, y: i64, layer: i32) -> Option<(i64, i64)> {
+        let (bx, by) = ((x >> 21) as i32, (y >> 21) as i32);
+        self.doors
+            .iter()
+            .filter(|d| {
+                d.on && d.place.block[2] == layer
+                    && near(d.place.block, self.decls[d.decl].door_radius(), bx, by)
+            })
+            .map(|d| {
+                let [x, y, _] = d.place.block;
+                let (x, y) = (i64::from(x) * 32, i64::from(y) * 32);
+                let (x, y) = match d.place.facing {
+                    0 => (x - 5, y + 16),
+                    1 => (x + 37, y + 16),
+                    2 => (x + 16, y - 5),
+                    _ => (x + 16, y + 37),
+                };
+                (x << 16, y << 16)
+            })
+            .min_by_key(|&(tx, ty)| {
+                let (dx, dy) = ((tx - x) >> 16, (ty - y) >> 16);
+                dx * dx + dy * dy
+            })
+    }
+
+    /// 0xe84e0: door `k` opens. Its block becomes field for good (0x69450
+    /// with 0x40), and its animation runs forwards from the first frame.
+    /// ppc-sim takes its wall away now, as AmiGTA1 does.
+    fn door_open(&mut self, k: usize, w: &mut dyn ScriptWorld) {
+        let d = &mut self.doors[k];
+        d.state = DoorState::Opening;
+        d.frame = 0;
+        d.anim = Some(DoorAnim {
+            opening: true,
+            step: 0,
+            count: 0,
+        });
+        w.door_field(&d.place);
+        w.door_wall(&d.place, false);
+        self.log
+            .push(format!("mission: door {} opens", self.decls[d.decl].label));
+    }
+
+    /// 0xe8580 (and the scan's close): door `k` starts to shut, whatever it
+    /// was doing. Its animation runs backwards from the last frame, and
+    /// ppc-sim puts its wall back now, as AmiGTA1 does.
+    fn door_close(&mut self, k: usize, w: &mut dyn ScriptWorld) {
+        let d = &mut self.doors[k];
+        d.state = DoorState::Closing;
+        d.frame = self.decls[d.decl].last_door_frame();
+        d.anim = Some(DoorAnim {
+            opening: false,
+            step: 0,
+            count: 0,
+        });
+        w.door_wall(&d.place, true);
+        self.log
+            .push(format!("mission: door {} closes", self.decls[d.decl].label));
+    }
+
+    /// 0x124f0, once a game frame before the script: each running door
+    /// animation counts its frame; every [`DOOR_FRAME_DELAY`] it steps, and
+    /// on its last frame the door is open or shut (0xe8860, 0xe88a0), with
+    /// the garage door's sound (0x15e20 with 0x26).
+    fn step_doors(&mut self, w: &mut dyn ScriptWorld) {
+        for k in 0..self.doors.len() {
+            let d = &mut self.doors[k];
+            let Some(a) = &mut d.anim else {
+                continue;
+            };
+            a.count += 1;
+            if a.count < DOOR_FRAME_DELAY {
+                continue;
+            }
+            a.count = 0;
+            let last_frame = self.decls[d.decl].last_door_frame();
+            a.step = a.step.saturating_add(1).min(last_frame);
+            let (opening, step) = (a.opening, a.step);
+            d.frame = if opening { step } else { last_frame - step };
+            if step == last_frame {
+                d.anim = None;
+                d.state = if opening {
+                    DoorState::Open
+                } else {
+                    DoorState::Shut
+                };
+                w.door_sound(&d.place);
+                let what = if opening { "open" } else { "shut" };
+                self.log.push(format!(
+                    "mission: door {} is {what}",
+                    self.decls[d.decl].label
+                ));
+            }
+        }
+    }
+
+    /// The scan's door pass (the start of 0xf3800), before the triggers:
+    /// each door that is on, open or shut, against the player. In range and
+    /// shut, it opens if he passes its check: a `DOOR`'s (type 0) is that
+    /// he is in a car (his state 0). Out of range and open, it shuts unless
+    /// he is in its doorway (0xe8900).
+    fn door_pass(&mut self, w: &mut dyn ScriptWorld, (bx, by): (i32, i32)) {
+        let model = w.trigger_car_model();
+        for k in 0..self.doors.len() {
+            let d = &self.doors[k];
+            if !d.on || !matches!(d.state, DoorState::Open | DoorState::Shut) {
+                continue;
+            }
+            let decl = &self.decls[d.decl];
+            if near(d.place.block, decl.door_radius(), bx, by) {
+                if d.state == DoorState::Shut
+                    && model.is_some_and(|model| self.door_admits(decl, model, w))
+                {
+                    self.door_open(k, w);
+                }
+            } else if d.state == DoorState::Open && !d.place.inside(bx, by) {
+                self.door_close(k, w);
+            }
+        }
+    }
+
+    /// Vehicle conditions from AmiGTA1's doors_build and door_cond.
+    fn door_admits(&self, decl: &Decl, model: u8, w: &dyn ScriptWorld) -> bool {
+        match decl.kind {
+            Some(DeclKind::Barrier) => matches!(model, 4 | 5 | 15 | 16 | 32 | 44),
+            Some(DeclKind::ModelBarrier) => decl.nums.get(3) == Some(&i32::from(model)),
+            Some(DeclKind::SpecificDoor | DeclKind::SpecificBarr) => {
+                let car = decl
+                    .nums
+                    .get(3)
+                    .and_then(|label| self.decl_labels.get(label))
+                    .and_then(|&d| self.bound_car(d));
+                // AmiGTA1 applies the identity check once the named car exists.
+                car.is_none_or(|i| w.player_car() == Some(self.cars[i]))
+                    && decl
+                        .nums
+                        .get(4)
+                        .is_none_or(|&colour| colour < 0 || w.player_car_colour() == Some(colour))
+            }
+            _ => true,
+        }
+    }
+
+    /// 0x76da0: a phone (object 0x28) at the block's centre, turned by the
+    /// second number. The object routine makes nothing off the map's blocks
+    /// or heights, as for a crate.
+    fn make_phone(&mut self, d: &Decl) -> i32 {
+        let [x, y, z] = d.pos;
+        if !(1..=255).contains(&x) || !(1..=255).contains(&y) || !(1..=5).contains(&z) {
+            return -1;
+        }
+        self.phones.push(Phone {
+            block: d.pos,
+            turn: d.nums.get(1).copied().unwrap_or(0),
+            frame: 0,
+        });
+        (self.phones.len() - 1) as i32
+    }
+
+    /// The phone a `TELEPHONE`'s handle names, while it has one.
+    fn phone_mut(&mut self, d: usize) -> Option<&mut Phone> {
+        let h = usize::try_from(self.decls[d].handle).ok()?;
+        self.phones.get_mut(h)
+    }
+
+    /// Set the frame of each of these phones that still has its handle
+    /// (0xf1b10).
+    fn phones_frame(&mut self, phones: &[usize], frame: u8) {
+        for &d in phones {
+            if let Some(p) = self.phone_mut(d) {
+                p.frame = frame;
+            }
+        }
+    }
+
+    /// 0xe8340: a trigger record, armed. `TRIGGER` and `MPHONES` give it
+    /// the line to start (their first number) and the radius (their second);
+    /// `PHONE_TOGG` gives the trigger it re-arms in place of the line. The
+    /// other kinds' records are made in the same order so the numbering
+    /// matches, but none of them fires yet.
+    fn make_trigger(&mut self, kind: u8, decl: usize, d: &Decl, a: i32, b: i32) -> i32 {
+        if self.triggers.len() >= MAX_TRIGGERS {
+            return -1;
+        }
+        let index = self.triggers.len() as i32;
+        self.triggers.push(Trigger {
+            state: TriggerState::Armed,
+            kind,
+            line: a,
+            arg: -1,
+            block: d.pos,
+            radius: b,
+            delay: 0,
+            kill: -1,
+            flag: d.flag,
+            decl,
+        });
+        index
+    }
+
+    /// The declaration a label names. GTA8.EXE's label table is never
+    /// cleared, so a label the section lacks reads record 0.
+    fn decl_index(&self, label: i32) -> usize {
+        self.decl_labels.get(&label).copied().unwrap_or(0)
+    }
+
+    /// Resolve the target each time it is read, as in AmiGTA1's live_pos.
+    /// An unbound target keeps its declaration coordinates.
+    fn target_pixels(&self, label: i32, w: &dyn ScriptWorld) -> Option<[i32; 3]> {
+        let index = self.decl_index(label);
+        let d = self.decls.get(index)?;
+        if d.kind == Some(DeclKind::Ped)
+            && let Ok(slot) = usize::try_from(d.handle)
+            && let Some(pos) = w.ped_pos(slot)
+        {
+            return Some(pos.map(|px| px >> 16));
+        }
+        let [x, y, z] = original_pixels(d);
+        let live = match d.kind {
+            Some(DeclKind::Player) => Some(w.player_view().at),
+            Some(DeclKind::Ped) => self.seated_drivers.get(&d.label).and_then(|&car| {
+                w.driver_model(car)?;
+                w.car_pos(car)
+            }),
+            Some(DeclKind::Car) => self.bound_car(index).and_then(|i| w.car_pos(self.cars[i])),
+            _ => None,
+        };
+        Some(live.map_or([x, y, z], |(cx, cy)| [cx >> 16, cy >> 16, z]))
+    }
+
+    /// Older checkpoints saved alarm positions but did not store the slot on
+    /// the declaration. Before OFF was implemented, allocation was sequential.
+    pub(crate) fn restore_legacy_alarm_slots(&mut self) {
+        for d in &mut self.decls {
+            if d.kind == Some(DeclKind::Dummy) {
+                d.second = -1;
+            }
+        }
+        if self.bank_alarms.iter().all(Option::is_none) {
+            return;
+        }
+        for cmd in &self.cmds {
+            if cmd.op == Some(Op::BankAlarmOn) {
+                let index = self.decl_index(cmd.p[3]);
+                if let Some(d) = self.decls.get_mut(index) {
+                    let [x, y, z] = original_pixels(d);
+                    if let Some(i) = self
+                        .bank_alarms
+                        .iter()
+                        .rposition(|s| *s == Some([x + 32, y + 32, z]))
+                    {
+                        d.second = i as i32;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The crate declaration used by POWERUP_OFF and IS_POWERUP_DONE.
+    fn powerup(&self, label: i32) -> Option<usize> {
+        let d = self.decl_index(label);
+        (self.decls.get(d)?.kind == Some(DeclKind::Powerup)).then_some(d)
+    }
+
+    /// The command a label names; a missing label lands on command 0.
+    fn cmd_index(&self, label: i32) -> usize {
+        self.cmd_labels.get(&label).copied().unwrap_or(0)
+    }
+
+    /// The texts shown since the last call, oldest first.
+    pub fn drain_briefs(&mut self) -> Vec<Brief> {
+        std::mem::take(&mut self.briefs)
+    }
+
+    /// The log lines since the last call.
+    pub fn drain_log(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.log)
+    }
+
+    /// The running processes: slot, the label of the command each is on,
+    /// and its name.
+    pub fn running(&self) -> Vec<(usize, i32, &str)> {
+        self.procs
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.in_use)
+            .map(|(s, p)| match self.cmds.get(p.cmd) {
+                Some(c) => (s, c.label, c.name.as_str()),
+                None => (s, -1, "past the end"),
+            })
+            .collect()
+    }
+
+    /// One simulation tick: a game frame of the script when `dos_frame` is true.
+    pub fn tick(&mut self, w: &mut dyn ScriptWorld, dos_frame: bool) {
+        if dos_frame {
+            self.run_frame(w);
+        }
+    }
+
+    /// One game frame: the events due, the trigger scan, then every process
+    /// once.
+    pub fn run_frame(&mut self, w: &mut dyn ScriptWorld) {
+        self.run_events(w);
+        self.step_doors(w);
+        for (index, crane) in self.cranes.iter_mut().enumerate() {
+            crane.tick(index, w);
+        }
+        self.scan_triggers(w);
+        for slot in 0..SLOTS {
+            if !self.procs[slot].in_use {
+                continue;
+            }
+            self.step(slot, w);
+            // 0xea550 after every command: the level's target met ends every
+            // process (the slots freed, nothing re-armed).
+            if w.target_reached() {
+                for p in &mut self.procs {
+                    p.in_use = false;
+                }
+                self.log
+                    .push("mission: the points target is met; every process ends".into());
+            }
+        }
+        if self.freeze_timer > 0 {
+            self.freeze_timer -= 1;
+        }
+        self.place_arrow(w);
+    }
+
+    /// The arrow's frame (0x105f9b, which calls 0xff0e0): it points from the
+    /// player towards its target and stands a margin plus a quarter of the
+    /// camera's depth out from him. While the target is in his view it eases
+    /// further out, 8 pixels a frame, until it stands the margin short of
+    /// the target; out of view it eases back to 0.
+    ///
+    /// A car's position is read again first (0xfefe0); if it is gone from
+    /// the world, the arrow keeps pointing where it last was.
+    ///
+    /// The original leaves the arrow out while its target is exactly where
+    /// the player is, z included. That is so while he drives the car it
+    /// follows (in a car his position is the car's), and ppc-sim tests that
+    /// case. A player standing on the ground is 2 pixels above a
+    /// declaration's z, so a fixed point never passes the test.
+    fn place_arrow(&mut self, w: &dyn ScriptWorld) {
+        use ppc_fixed::dos_trig::{cos, sin, towards};
+        let Some(arrow) = &mut self.arrow else {
+            return;
+        };
+        if let Follows::Car(i) = arrow.follows {
+            let car = self.cars[i];
+            if w.player_car() == Some(car) {
+                arrow.at = None;
+                return;
+            }
+            if let Some((x, y)) = w.car_pos(car) {
+                arrow.target[0] = x;
+                arrow.target[1] = y;
+            }
+        }
+        if let Follows::Driver(car) = arrow.follows {
+            let Some((x, y)) = w.driver_model(car).and_then(|_| w.car_pos(car)) else {
+                arrow.at = None;
+                return;
+            };
+            arrow.target[0] = x;
+            arrow.target[1] = y;
+        }
+        if let Follows::Ped(slot) = arrow.follows {
+            arrow.target = w.ped_pos(slot).unwrap_or([0; 3]);
+        }
+        let v = w.player_view();
+        let (px, py) = v.at;
+        let [tx, ty, _] = arrow.target;
+        let (m, q) = (ARROW_MARGIN, v.depth >> 2);
+        let a = towards((px, py), (tx, ty));
+        if v.shows(tx >> 16, ty >> 16) {
+            let ady = ((py >> 16) - (ty >> 16)).abs() - m;
+            let adx = ((px >> 16) - (tx >> 16)).abs() - m;
+            let d = adx.max(ady).max(0) - m;
+            if d > arrow.ease + m + q {
+                arrow.ease += ARROW_EASE_STEP;
+            } else {
+                arrow.ease = d - q;
+            }
+        } else if arrow.ease > 0 {
+            arrow.ease = (arrow.ease - ARROW_EASE_STEP).max(0);
+        } else {
+            arrow.ease = 0;
+        }
+        let r = arrow.ease + m + q;
+        arrow.from = (px, py);
+        arrow.at = Some((
+            px.wrapping_sub(sin(a).wrapping_mul(r)),
+            py.wrapping_sub(cos(a).wrapping_mul(r)),
+            a,
+        ));
+    }
+
+    /// GTA8.EXE's 0x10b50: an event `frames` from now. It goes before the
+    /// first one due at the same time or later.
+    fn schedule(&mut self, frames: u32, e: Event) {
+        let due = self.clock.wrapping_add(frames);
+        let at = self.events.partition_point(|&(d, _)| d < due);
+        self.events.insert(at, (due, e));
+    }
+
+    /// 0x10ed0: the events due now, then the clock moves on.
+    fn run_events(&mut self, w: &mut dyn ScriptWorld) {
+        while self.events.first().is_some_and(|&(d, _)| d == self.clock) {
+            let (_, e) = self.events.remove(0);
+            match e {
+                Event::StartupSound => self
+                    .log
+                    .push("mission: STARTUP's sound 0 is due (sound waits for M8)".into()),
+                Event::PhoneLockOver => {
+                    self.phone_lock = false;
+                    self.log.push("mission: the phones can ring again".into());
+                }
+                Event::RemoveCar(car) => w.car_remove(car),
+            }
+        }
+        self.clock = self.clock.wrapping_add(1);
+    }
+
+    /// The script triggers of GTA8.EXE's scan (0xf3800), in record order,
+    /// for the one player. Types 4 (`TRIGGER`), 12 (`MPHONES`) and 13
+    /// (`PHONE_TOGG`) are ported; the others' records stay as they are.
+    fn scan_triggers(&mut self, w: &mut dyn ScriptWorld) {
+        // A player getting in or out of a car (his state 1) is skipped for
+        // every trigger.
+        let Some((bx, by)) = w.trigger_block() else {
+            return;
+        };
+        self.door_pass(w, (bx, by));
+        let car = w.trigger_car_model();
+        for t in 0..self.triggers.len() {
+            let (state, kind) = (self.triggers[t].state, self.triggers[t].kind);
+            if state == TriggerState::Disabled
+                || !matches!(kind, TYPE_TRIGGER | TYPE_MPHONES | TYPE_PHONE_TOGG)
+            {
+                continue;
+            }
+            // The type's own check (the switch at 0xf41cc). `MPHONES` skips
+            // a driver of model 47, and puts back a trigger still firing from
+            // the frame before (its start waited), skipping it this frame.
+            if kind == TYPE_MPHONES {
+                let mut skip = car == Some(MPHONES_IGNORES_MODEL);
+                if state == TriggerState::Firing {
+                    self.triggers[t].state = TriggerState::Armed;
+                    skip = true;
+                }
+                if skip {
+                    continue;
+                }
+            }
+            let trig = &self.triggers[t];
+            if trig.state == TriggerState::Armed && near(trig.block, trig.radius, bx, by) {
+                if trig.delay > 0 {
+                    // 0x10b50 counts the delay down; not read yet, and none
+                    // of these types has one.
+                    self.triggers[t].state = TriggerState::Waiting;
+                    continue;
+                }
+                self.triggers[t].state = TriggerState::Firing;
+            }
+            // A trigger left firing runs its case every frame, in range or
+            // not (0xf45b0).
+            if self.triggers[t].state != TriggerState::Firing {
+                continue;
+            }
+            self.fire(t, bx, by);
+            // The kill link (`SET_KILLTRIG`): that process ends too.
+            let kill = self.triggers[t].kill;
+            if kill > -1 {
+                self.kill(kill as usize);
+            }
+        }
+    }
+
+    /// A firing trigger's case (the switch at 0xf594a).
+    fn fire(&mut self, t: usize, bx: i32, by: i32) {
+        let trig = self.triggers[t].clone();
+        match trig.kind {
+            // 0xf4b63: its line starts, which marks it started.
+            TYPE_TRIGGER => self.fire_start(t),
+            // 0xf4fec: not while a phone rings or the phone lock is on; it
+            // stays firing, and the check puts it back next frame.
+            TYPE_MPHONES => {
+                if self.ringing || self.phone_lock {
+                    return;
+                }
+                self.fire_start(t);
+                self.triggers[t].state = TriggerState::Started;
+            }
+            // 0xf5053: inside its radius but outside 3 blocks, it re-arms
+            // the phone trigger it names if that has started. It never stops
+            // firing, so this runs every frame from the first time he comes
+            // near until a `DISABLE`.
+            TYPE_PHONE_TOGG => {
+                if !near(trig.block, trig.radius, bx, by)
+                    || near(trig.block, PHONE_TOGG_INNER, bx, by)
+                {
+                    return;
+                }
+                let Some(phone) = usize::try_from(trig.line)
+                    .ok()
+                    .filter(|&p| p < self.triggers.len())
+                else {
+                    return;
+                };
+                if self.triggers[phone].state == TriggerState::Started {
+                    self.triggers[phone].state = TriggerState::Armed;
+                    self.log.push(format!(
+                        "mission: trigger {} re-arms trigger {}",
+                        self.decls[trig.decl].label, self.decls[self.triggers[phone].decl].label
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Start a trigger's line with the player as parent (0x75e90).
+    fn fire_start(&mut self, t: usize) {
+        let (line, decl) = (self.triggers[t].line, self.triggers[t].decl);
+        match self.start(PLAYER_SLOT, t as i32, line) {
+            Some(slot) => self.log.push(format!(
+                "mission: trigger {} starts line {line} in slot {slot}",
+                self.decls[decl].label
+            )),
+            None => self.log.push(format!(
+                "mission: trigger {} has no free slot for line {line}",
+                self.decls[decl].label
+            )),
+        }
+    }
+
+    /// GTA8.EXE's 0x75e90: mark the trigger started, then take the first
+    /// free slot from 4. With none free the start fails and the trigger
+    /// stays used up.
+    fn start(&mut self, parent: i32, trigger: i32, label: i32) -> Option<usize> {
+        if trigger > -1 {
+            self.trigger_set(trigger, TriggerState::Started);
+        }
+        let slot = (FIRST_SCRIPT_SLOT..SLOTS).find(|&s| !self.procs[s].in_use)?;
+        // The selective child commands ignore a successor in a reused slot,
+        // but KILL_PROCESS still needs the original slot number.
+        for record in &mut self.kicks {
+            for child in record {
+                if *child == slot as i32 {
+                    *child = !*child;
+                }
+            }
+        }
+        let Proc { keep, x2, .. } = self.procs[slot];
+        self.procs[slot] = Proc {
+            in_use: true,
+            cmd: self.cmd_index(label),
+            state: 1,
+            trigger,
+            parent,
+            // The keep class and the second counter are not set here: a slot
+            // freed without clearing them hands the old ones on (0x75e90
+            // writes neither).
+            keep,
+            x2,
+        };
+        Some(slot)
+    }
+
+    /// 0xeaa40, 0xeaa60, 0xeaab0. Outside the records GTA8.EXE stops the
+    /// game (start and disable) or writes past them (arm).
+    fn trigger_set(&mut self, t: i32, state: TriggerState) -> bool {
+        match usize::try_from(t)
+            .ok()
+            .and_then(|t| self.triggers.get_mut(t))
+        {
+            Some(trig) => {
+                trig.state = state;
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn kick_record(&mut self, label: i32) -> Option<&mut [i32; KICK_SLOTS]> {
+        let cmd = &self.cmds[*self.cmd_labels.get(&label)?];
+        if cmd.op != Some(Op::Kickstart) {
+            return None;
+        }
+        self.kicks.get_mut(usize::try_from(cmd.p[3]).ok()?)
+    }
+
+    /// Take one child from the named KICKSTART. Its first child is selector 1.
+    fn take_kick_child(&mut self, label: i32, selector: i32) -> Option<usize> {
+        if !(1..=4).contains(&selector) {
+            return None;
+        }
+        let record = self.kick_record(label)?;
+        let child = std::mem::replace(&mut record[(selector - 1) as usize], -1);
+        let slot = usize::try_from(child).ok()?;
+        self.procs.get(slot)?.in_use.then_some(slot)
+    }
+
+    /// 0x7a7c0: end a process, re-arming its trigger.
+    fn kill(&mut self, slot: usize) {
+        let Some(p) = self.procs.get(slot).copied() else {
+            return;
+        };
+        if p.trigger != -1 {
+            self.trigger_set(p.trigger, TriggerState::Armed);
+        }
+        self.procs[slot] = Proc {
+            trigger: 0,
+            ..Proc::FREE
+        };
+    }
+
+    /// The loop `RESET` and an answered `MPHONE` share: every process in
+    /// slots 3 to 31 ends, re-arming its trigger, except this one, those
+    /// waiting on `MPHONE`, and keep classes 1 and 2.
+    fn end_others(&mut self, slot: usize) {
+        for s in 3..SLOTS {
+            let p = self.procs[s];
+            if s == slot || !p.in_use || matches!(p.keep, 1 | 2) {
+                continue;
+            }
+            if self.cmds.get(p.cmd).and_then(|c| c.op) == Some(Op::Mphone) {
+                continue;
+            }
+            self.kill(s);
+        }
+        if !self
+            .procs
+            .iter()
+            .any(|p| p.in_use && self.cmds.get(p.cmd).and_then(|c| c.op) == Some(Op::Park))
+        {
+            self.park_car = None;
+        }
+    }
+
+    /// Release temporary mission cars to traffic, including a car the player
+    /// has taken. Fleet serials remain stable for scheduled removal events.
+    fn clean_up(&mut self, w: &mut dyn ScriptWorld) {
+        self.bank_alarms.fill(None);
+        for serial in self.temporary_peds.drain(..) {
+            w.ped_remove(serial);
+        }
+        for d in &mut self.decls {
+            if d.flag == 0 && d.kind == Some(DeclKind::Car) && d.handle >= 0 {
+                if let Some(&car) = self.cars.get(d.handle as usize) {
+                    w.car_unmark(car);
+                }
+                d.handle = -1;
+            }
+        }
+        // TELEPHONE is the object kind the loader currently creates. Keep
+        // permanent phones addressable when a temporary one leaves the table.
+        for i in 0..self.decls.len() {
+            let d = &self.decls[i];
+            if d.kind == Some(DeclKind::Telephone) && d.flag == 0 && d.handle >= 0 {
+                let handle = d.handle;
+                self.decls[i].handle = -1;
+                self.phones.swap_remove(handle as usize);
+                let moved = self.phones.len() as i32;
+                if let Some(owner) = self
+                    .decls
+                    .iter_mut()
+                    .find(|d| d.kind == Some(DeclKind::Telephone) && d.handle == moved)
+                {
+                    owner.handle = handle;
+                }
+            }
+        }
+        // 0xe8460: every trigger without its declaration's flag is disabled.
+        for t in &mut self.triggers {
+            if t.flag == 0 {
+                t.state = TriggerState::Disabled;
+            }
+        }
+        // 0xe84a0: every door without one is shut and turned off.
+        for d in &mut self.doors {
+            if d.flag == 0 {
+                d.state = DoorState::Shut;
+                d.on = false;
+            }
+        }
+        // 0xfef50: the arrow goes out.
+        self.arrow = None;
+    }
+
+    /// The root of a process's chain: the player who is paid.
+    fn root(&self, slot: usize) -> usize {
+        let mut s = slot;
+        for _ in 0..SLOTS {
+            match usize::try_from(self.procs[s].parent) {
+                Ok(p) if p < SLOTS => s = p,
+                _ => break,
+            }
+        }
+        s
+    }
+
+    /// 0x7a980: pay `p5` to the root player.
+    fn pay(&mut self, slot: usize, w: &mut dyn ScriptWorld) {
+        let p5 = self.cmds[self.procs[slot].cmd].p[4];
+        if p5 > 0 && self.root(slot) == PLAYER_SLOT as usize {
+            w.pay(p5);
+        }
+    }
+
+    /// GTA8.EXE's 0x7a820 (success, `p2`) and 0x7a8d0 (failure, `p3`).
+    fn advance(&mut self, slot: usize, to: i32) -> Step {
+        let cur = self.procs[slot].cmd;
+        if to < 0 {
+            self.procs[slot].in_use = false;
+        }
+        self.procs[slot].state = 1;
+        if to == -1 {
+            self.kill(slot);
+            return Step::Moved;
+        }
+        self.procs[slot].cmd = if to == 0 { cur + 1 } else { self.cmd_index(to) };
+        Step::Moved
+    }
+
+    fn success(&mut self, slot: usize) -> Step {
+        let p2 = self.cmds[self.procs[slot].cmd].p[1];
+        self.advance(slot, p2)
+    }
+
+    fn failure(&mut self, slot: usize) -> Step {
+        let p3 = self.cmds[self.procs[slot].cmd].p[2];
+        self.advance(slot, p3)
+    }
+
+    /// Pay `p5`, then take `p2`: most commands' success path.
+    fn paid(&mut self, slot: usize, w: &mut dyn ScriptWorld) -> Step {
+        self.pay(slot, w);
+        self.success(slot)
+    }
+
+    /// The timeout shared by `GOTO`, `IS_POWERUP_DONE` and `STEAL`. Arriving, the
+    /// state becomes p4 + 5, or 0 when p4 is not above 0.
+    fn arm_timeout(&mut self, slot: usize, p4: i32) {
+        if self.procs[slot].state == 1 {
+            self.procs[slot].state = if p4 > 0 { (p4 + 5) as u16 } else { 0 };
+        }
+    }
+
+    /// One frame of the timeout: the state, a signed word there, counts
+    /// down while above 5. True on the frame it reaches 5, p4 frames after
+    /// arriving (that frame included); never with no p4.
+    fn timeout_over(&mut self, slot: usize) -> bool {
+        let state = self.procs[slot].state as i16;
+        if state > 5 {
+            self.procs[slot].state -= 1;
+            return state - 1 == 5;
+        }
+        false
+    }
+
+    /// Only a CAR's handle is an index into the VM's fleet. Other
+    /// declarations can store model numbers or object handles in that field.
+    fn bound_car(&self, index: usize) -> Option<usize> {
+        let d = self.decls.get(index)?;
+        if d.kind != Some(DeclKind::Car) {
+            return None;
+        }
+        usize::try_from(d.handle)
+            .ok()
+            .filter(|&i| i < self.cars.len())
+    }
+
+    /// One command for one process: GTA8.EXE's live cases (table 0xa1234).
+    fn step(&mut self, slot: usize, w: &mut dyn ScriptWorld) {
+        let ci = self.procs[slot].cmd;
+        let Some(c) = self.cmds.get(ci) else {
+            self.wait_on(ci, "a command past the last one");
+            return;
+        };
+        let (op, p) = (c.op, c.p);
+        self.cur_x2 = self.procs[slot].x2;
+        let outcome = match op {
+            None => {
+                Step::Wait("a name GTA8.EXE does not know: the original stops here (error -182)")
+            }
+            Some(op) => self.run(op, p, slot, ci, w),
+        };
+        // 0xa1568: the counter goes back to the slot after every command.
+        self.procs[slot].x2 = self.cur_x2;
+        if let Step::Wait(why) = outcome {
+            self.wait_on(ci, why);
+        }
+    }
+
+    fn wait_on(&mut self, ci: usize, why: &str) {
+        if !self.waiting.insert(ci) {
+            return;
+        }
+        let (label, name, line) = self
+            .cmds
+            .get(ci)
+            .map_or((-1, "?", 0), |c| (c.label, c.name.as_str(), c.source_line));
+        self.log.push(format!(
+            "mission: [{}] line {line}: {label} {name} waits: {why}",
+            self.section
+        ));
+    }
+
+    fn run(
+        &mut self,
+        op: Op,
+        p: [i32; 5],
+        slot: usize,
+        ci: usize,
+        w: &mut dyn ScriptWorld,
+    ) -> Step {
+        let [p1, _p2, _p3, p4, p5] = p;
+        match op {
+            // The empty case: the process stays on it.
+            Op::Donowt | Op::Driveon | Op::Unused122 | Op::Unused123 => Step::Stay,
+            Op::End => {
+                self.kill(slot);
+                w.end_chapter(p1, self.cmds[ci].label);
+                Step::Moved
+            }
+            Op::MissionEnd => {
+                w.mission_done(self.cmds[ci].label);
+                self.paid(slot, w)
+            }
+            // 0xa16d9: the count lives in the command's own p3. The first frame
+            // loads it from p4; each later one counts it down, and the one that
+            // reaches 0 pays and moves on: p4 + 1 frames in all.
+            Op::Survive => {
+                if self.procs[slot].state == 1 {
+                    self.cmds[ci].p[2] = p4;
+                    self.procs[slot].state += 1;
+                    return Step::Stay;
+                }
+                self.cmds[ci].p[2] -= 1;
+                if self.cmds[ci].p[2] > 0 {
+                    return Step::Stay;
+                }
+                self.paid(slot, w)
+            }
+            // 0xa24d4: once a game. It marks p1's trigger started, puts sound
+            // 0 on the timed queue for ten frames on (0x10b50(10, 0, 20)), and
+            // moves on by p2 without pay; a later process stays on it for good.
+            Op::Startup => {
+                if self.started {
+                    return Step::Stay;
+                }
+                let t = self.decls[self.decl_index(p1)].handle;
+                if !self.trigger_set(t, TriggerState::Started) {
+                    return Step::Wait("STARTUP names no trigger: the original stops here");
+                }
+                self.schedule(STARTUP_SOUND_FRAMES, Event::StartupSound);
+                let s = self.success(slot);
+                self.started = true;
+                s
+            }
+            // 0xa36e0: a child at p1 (at the next command when p1 is 0), its
+            // parent the root player, its keep class this one's. This process
+            // moves on by p2 without pay. Its children go in a record whose
+            // index it writes into its own p4, and its slot into its p5.
+            Op::Kickstart => {
+                let root = self.root(slot) as i32;
+                let child = self.start(root, -1, p1);
+                if let Some(ch) = child {
+                    self.procs[ch].cmd = if p1 == 0 { ci + 1 } else { self.cmd_index(p1) };
+                    self.procs[ch].keep = self.procs[slot].keep;
+                }
+                let s = self.success(slot);
+                let mut rec = [-1; KICK_SLOTS];
+                rec[0] = child.map_or(-1, |c| c as i32);
+                self.kicks.push(rec);
+                self.cmds[ci].p[3] = (self.kicks.len() - 1) as i32;
+                self.cmds[ci].p[4] = slot as i32;
+                s
+            }
+            // 0xa72af: keep class 1, then pay and move on.
+            Op::KeepThisProc => {
+                self.procs[slot].keep = 1;
+                self.paid(slot, w)
+            }
+            // 0xa413c: the KICKSTART at p1's record; each child it holds ends
+            // (re-arming its trigger) and the record empties. GTA's scripts
+            // give it no p5, so whether it pays is moot.
+            Op::KillSideProc => {
+                let ks = self.cmd_index(p1);
+                let rec = self.cmds.get(ks).map_or(-1, |c| c.p[3]);
+                if let Some(r) = usize::try_from(rec).ok().filter(|&r| r < self.kicks.len()) {
+                    for k in 0..KICK_SLOTS {
+                        let child = self.kicks[r][k];
+                        if let Ok(c) = usize::try_from(child) {
+                            self.kill(c);
+                        }
+                        self.kicks[r][k] = -1;
+                    }
+                }
+                self.success(slot)
+            }
+            Op::KillProcess => {
+                let Some(record) = self.kick_record(p1) else {
+                    return Step::Wait("KILL_PROCESS needs a KICKSTART that has run");
+                };
+                let children = std::mem::replace(record, [-1; KICK_SLOTS]);
+                self.pay(slot, w);
+                for child in children {
+                    if child == -1 {
+                        continue;
+                    }
+                    let target = if child < 0 { !child } else { child } as usize;
+                    if self.procs.get(target).is_some_and(|p| p.in_use) {
+                        self.kill(target);
+                    }
+                }
+                if self.procs[slot].in_use {
+                    self.success(slot)
+                } else {
+                    Step::Moved
+                }
+            }
+            Op::KillSpecProc => {
+                // Selectors 1–4 pick one recorded child. Liberty City's selector
+                // zero leaves the child running its failure or completion script.
+                if let Some(target) = self.take_kick_child(p1, p4) {
+                    if target == slot {
+                        self.pay(slot, w);
+                        self.kill(slot);
+                        return Step::Moved;
+                    }
+                    self.kill(target);
+                }
+                self.paid(slot, w)
+            }
+            // 0xa1a98: p1's trigger disabled, whatever the declaration's kind;
+            // this process forgets its own trigger, then pays and moves on.
+            Op::Disable => {
+                let t = self.decls[self.decl_index(p1)].handle;
+                if !self.trigger_set(t, TriggerState::Disabled) {
+                    return Step::Wait("DISABLE names no trigger: the original stops here");
+                }
+                self.procs[slot].trigger = -1;
+                self.paid(slot, w)
+            }
+            // 0x7d940: the kind's own routine (0x7aa60), then, for all but the
+            // doors and gates, p1's trigger re-armed; then pay and move on.
+            Op::Enable => {
+                let index = self.decl_index(p1);
+                if let Some(d) = self.decls.get(index) {
+                    match d.kind {
+                        // AmiGTA1 switches these gates on for the normal door scan.
+                        Some(
+                            DeclKind::Door
+                            | DeclKind::Barrier
+                            | DeclKind::SpecificBarr
+                            | DeclKind::SpecificDoor,
+                        ) => {
+                            if let Some(door) =
+                                self.doors.iter_mut().find(|door| door.decl == index)
+                            {
+                                door.on = true;
+                            }
+                        }
+                        // ENABLE skips these gates. A gate handle indexes a separate table.
+                        Some(
+                            DeclKind::BasicBarrier
+                            | DeclKind::ModelBarrier
+                            | DeclKind::ModelDoor
+                            | DeclKind::SpecificDoorBomb,
+                        ) => {}
+                        _ => {
+                            let handle = d.handle;
+                            if !self.trigger_set(handle, TriggerState::Armed) {
+                                self.log
+                                    .push(format!("mission: ENABLE {p1} names no trigger"));
+                            }
+                        }
+                    }
+                }
+                self.paid(slot, w)
+            }
+            Op::ScoreCheck => {
+                if w.score() >= i64::from(p1) {
+                    self.paid(slot, w)
+                } else {
+                    self.failure(slot)
+                }
+            }
+            Op::IncHeads => {
+                w.inc_heads(p1);
+                self.paid(slot, w)
+            }
+            Op::DropWantedLevel => {
+                w.drop_wanted_level();
+                self.paid(slot, w)
+            }
+            Op::IsPlayerOnTrain => {
+                let Some(train) = w.player_train() else {
+                    return self.failure(slot);
+                };
+                if let Some(&d) = self.decl_labels.get(&p1) {
+                    self.decls[d].handle = train as i32;
+                }
+                self.paid(slot, w)
+            }
+            Op::WreckATrain => {
+                if let Some(&d) = self.decl_labels.get(&p1)
+                    && let Ok(train) = usize::try_from(self.decls[d].handle)
+                {
+                    w.wreck_train(train);
+                }
+                self.paid(slot, w)
+            }
+            // 0xa703c: p1's value against p4.
+            Op::Compare => {
+                if self.decls[self.decl_index(p1)].handle == p4 {
+                    self.paid(slot, w)
+                } else {
+                    self.failure(slot)
+                }
+            }
+            Op::AddALife => {
+                w.add_life();
+                self.paid(slot, w)
+            }
+            // 0xa6eeb: add one; at p4 or past it (and p4 not negative) pay and
+            // take p2, otherwise p3.
+            Op::Inccount => {
+                let d = self.decl_index(p1);
+                self.decls[d].handle += 1;
+                if p4 <= -1 || self.decls[d].handle < p4 {
+                    self.failure(slot)
+                } else {
+                    self.paid(slot, w)
+                }
+            }
+            // 0xa1be6: take one; above 0 take p3, otherwise pay and take p2.
+            Op::Deccount => {
+                let d = self.decl_index(p1);
+                self.decls[d].handle -= 1;
+                if self.decls[d].handle > 0 {
+                    self.failure(slot)
+                } else {
+                    self.paid(slot, w)
+                }
+            }
+            // 0xa5d0b: text p5 on the mobile; moves on by p2 without pay.
+            Op::MobileBrief => {
+                self.briefs.push(Brief::Box {
+                    icon: BriefKind::Mobile,
+                    key: p5,
+                });
+                self.log.push(format!("mission: brief {p5} (mobile)"));
+                self.success(slot)
+            }
+            // 0xa1628: text p5 (a word) by the phone (0xf1b70, which hands
+            // 0x1023d0 kind 1, the brief box's phone icon); moves on by p2
+            // without pay. It reads p1's position and p3 into the
+            // interpreter's scratch first, and works a time out of p4, but
+            // the brief box uses none of them.
+            Op::Brief => {
+                let key = i32::from(p5 as i16);
+                if key < FIRST_BRIEF_KEY {
+                    return Step::Wait("BRIEF of a key below 1000: the original stops here");
+                }
+                self.briefs.push(Brief::Box {
+                    icon: BriefKind::Phone,
+                    key,
+                });
+                self.log.push(format!("mission: brief {key} (phone)"));
+                self.success(slot)
+            }
+            // 0xa34d4: p1's `FUTURECAR` made (0xedfd0, then 0xefd10), a car
+            // of its model (+4) turned by its +8 at its block's centre, and
+            // marked the mission's with p1. The declaration becomes a `CAR`
+            // whose handle is the car. One without a flag also goes on the
+            // mission's list of cars for cleanup between jobs. Then pay and take p2.
+            // Where no car can be made the original stops (error -78); ours: log it and take p3, the
+            // case's own path for no car.
+            Op::ParkedOn => {
+                let d = self.decl_index(p1);
+                let decl = &self.decls[d];
+                let model = match decl.kind {
+                    Some(DeclKind::Futurecar) => decl.handle,
+                    Some(DeclKind::Car) if decl.handle == -1 => {
+                        decl.nums.first().copied().unwrap_or(0)
+                    }
+                    _ => {
+                        return Step::Wait(
+                            "PARKED_ON of a declaration that is not a FUTURECAR: the original reads its numbers as one",
+                        );
+                    }
+                };
+                let block = decl.pos;
+                let turn = decl.nums.get(1).copied().unwrap_or(0);
+                let Some(car) = w.car_on(model, block, turn) else {
+                    self.log.push(format!(
+                        "mission: PARKED_ON {p1} made no car of model {model}: the original stops here"
+                    ));
+                    return self.failure(slot);
+                };
+                self.cars.push(car);
+                self.decls[d].handle = (self.cars.len() - 1) as i32;
+                self.decls[d].kind = Some(DeclKind::Car);
+                self.log.push(format!("mission: car {p1} parked"));
+                self.paid(slot, w)
+            }
+            Op::FreezeTimed => {
+                self.freeze_timer = p1;
+                self.paid(slot, w)
+            }
+            Op::BankAlarmOn => {
+                if let Some([x, y, z]) = self.target_pixels(p4, w) {
+                    let d = self.decl_index(p4);
+                    let free = self.bank_alarms.iter().position(Option::is_none);
+                    self.decls[d].second = free.map_or(-1, |i| i as i32);
+                    if let Some(i) = free {
+                        self.bank_alarms[i] = Some([x + 32, y + 32, z]);
+                        self.log.push(format!("mission: bank alarm at {p4}"));
+                    }
+                }
+                self.success(slot)
+            }
+            Op::BankAlarmOff => {
+                if let Some(d) = self.decls.get(self.decl_index(p1))
+                    && let Some(source) = self.bank_alarms.get_mut(d.second as usize)
+                {
+                    *source = None;
+                }
+                self.paid(slot, w)
+            }
+            Op::PedOn => {
+                let index = self.decl_index(p1);
+                let Some(d) = self.decls.get_mut(index) else {
+                    return self.failure(slot);
+                };
+                if !matches!(d.kind, Some(DeclKind::Futureped | DeclKind::Ped)) {
+                    return Step::Wait("PED_ON needs a pedestrian declaration");
+                }
+                let turn = d.nums.get(1).copied().unwrap_or(0);
+                let Some((ped, serial)) = w.ped_on(d.pos, turn, p4) else {
+                    return self.failure(slot);
+                };
+                d.kind = Some(DeclKind::Ped);
+                d.handle = ped as i32;
+                self.seated_drivers.remove(&d.label);
+                self.ped_serials.insert(d.label, serial);
+                if d.flag == 0 {
+                    self.temporary_peds.push(serial);
+                }
+                self.log.push(format!("mission: pedestrian {p1} spawned"));
+                self.success(slot)
+            }
+            Op::GetDriverInfo => {
+                let Some(car) = self
+                    .decl_labels
+                    .get(&p1)
+                    .and_then(|&i| self.bound_car(i))
+                    .map(|i| self.cars[i])
+                else {
+                    return self.failure(slot);
+                };
+                let Some(&dest) = self.decl_labels.get(&p4) else {
+                    return self.failure(slot);
+                };
+                if w.driver_model(car).is_none() {
+                    return self.failure(slot);
+                }
+                let d = &mut self.decls[dest];
+                d.kind = Some(DeclKind::Ped);
+                d.handle = -1; // A seated driver has no pedestrian pool slot.
+                self.ped_serials.remove(&p4);
+                self.seated_drivers.insert(p4, car);
+                self.paid(slot, w)
+            }
+            Op::PedOutOfCar => {
+                let Some(&index) = self.decl_labels.get(&p1) else {
+                    return Step::Stay;
+                };
+                let seated = self.seated_drivers.get(&p1).copied();
+                let Some(car) = seated.or_else(|| self.bound_car(index).map(|i| self.cars[i]))
+                else {
+                    return if self.decls[index].kind == Some(DeclKind::Ped)
+                        && self.decls[index].handle >= 0
+                    {
+                        self.paid(slot, w)
+                    } else {
+                        Step::Stay
+                    };
+                };
+                match w.driver_out(car) {
+                    DriverExit::NoPedSlot => Step::Stay,
+                    DriverExit::NoDriver if seated.is_some() => self.paid(slot, w),
+                    DriverExit::NoDriver => self.failure(slot),
+                    DriverExit::OnFoot { slot: ped, serial } => {
+                        let mut permanent = false;
+                        self.seated_drivers.retain(|label, vehicle| {
+                            if *vehicle != car {
+                                return true;
+                            }
+                            let d = &mut self.decls[self.decl_labels[label]];
+                            d.handle = ped as i32;
+                            permanent |= d.flag != 0;
+                            self.ped_serials.insert(*label, serial);
+                            false
+                        });
+                        if !permanent {
+                            self.temporary_peds.push(serial);
+                        }
+                        if let Some(arrow) = &mut self.arrow
+                            && arrow.follows == Follows::Driver(car)
+                        {
+                            arrow.follows = Follows::Ped(ped);
+                        }
+                        self.paid(slot, w)
+                    }
+                }
+            }
+            Op::RemapPed => {
+                if p4 >= 0
+                    && let Some(&serial) = self.ped_serials.get(&p1)
+                {
+                    w.ped_remap(serial, p4);
+                }
+                self.paid(slot, w)
+            }
+            // ARROWPED reads the raw slot even before PED_ON. A handle of
+            // -1 leaves the existing marker alone. Both setters restart the
+            // easing, pay p5 and take p2.
+            Op::Arrowcar | Op::Arrowped => {
+                let index = self.decl_index(p1);
+                let follows = if op == Op::Arrowped {
+                    self.decls.get(index).and_then(|d| {
+                        if let Some(&car) = self.seated_drivers.get(&d.label) {
+                            return Some(Follows::Driver(car));
+                        }
+                        let handle = if d.kind == Some(DeclKind::Dummy) {
+                            d.nums.get(1).copied().unwrap_or(0)
+                        } else {
+                            d.handle
+                        };
+                        let slot = handle as u16;
+                        (slot != u16::MAX).then_some(Follows::Ped(usize::from(slot)))
+                    })
+                } else {
+                    self.bound_car(index).map(Follows::Car)
+                };
+                if let Some(follows) = follows {
+                    let (target, at, from) = self
+                        .arrow
+                        .map_or(([0; 3], None, (0, 0)), |a| (a.target, a.at, a.from));
+                    self.arrow = Some(Arrow {
+                        follows,
+                        target,
+                        ease: 0,
+                        at,
+                        from,
+                    });
+                    let kind = if op == Op::Arrowped {
+                        "pedestrian"
+                    } else {
+                        "car"
+                    };
+                    self.log.push(format!("mission: arrow at {kind} {p1}"));
+                }
+                self.paid(slot, w)
+            }
+            // 0xa4c40: is p1's ped in a car (its +0x66 6 or 7), and with p4
+            // above -1, a car of model p4? Then pay and take p2; otherwise,
+            // or with a handle of -1, take p3. GTA's scripts name the PLAYER
+            // in all but 24 uses, which name `FUTUREPED`s (and once a
+            // `DUMMY`).
+            Op::IsPedInCar => {
+                let target = self.decls.get(self.decl_index(p1));
+                let model = match target.and_then(|d| d.kind) {
+                    Some(DeclKind::Player) => w.player_in_car(),
+                    Some(DeclKind::Ped) => self
+                        .seated_drivers
+                        .get(&p1)
+                        .and_then(|&car| w.driver_model(car)),
+                    _ => None,
+                };
+                match model {
+                    Some(model) if p4 < 0 || i32::from(model) == p4 => self.paid(slot, w),
+                    _ => self.failure(slot),
+                }
+            }
+            // 0xa309a: is the root player in p1's car (his state 0, his car
+            // the handle), and with p4 above -1, is its colour (+0x23b) p4?
+            // Then pay and take p2; otherwise, or with a handle of -1, p3.
+            Op::CheckCar => {
+                let target = self.bound_car(self.decl_index(p1));
+                // CHECK_CAR uses SPRAY numbers: 0 is the base paint, then
+                // 1 and up for the zero-based remap indices used by gates.
+                if target.is_some_and(|i| w.player_car() == Some(self.cars[i]))
+                    && (p4 < 0 || w.player_car_colour().map_or(0, |index| index + 1) == p4)
+                {
+                    self.paid(slot, w)
+                } else {
+                    self.failure(slot)
+                }
+            }
+            // 0xa5658: is p1 dead (0x7af40 gives it no health)? Then pay and
+            // take p2, otherwise p3. A made ped (kind 99) with p4 above 0
+            // must also have been killed by p4 (its +0x54).
+            Op::DeadArrested => {
+                let target = self.decls.get(self.decl_index(p1));
+                if target.is_some_and(|d| d.kind == Some(DeclKind::Player))
+                    && (w.player_arrested() || w.player_health() <= 0)
+                {
+                    self.success(slot)
+                } else {
+                    self.failure(slot)
+                }
+            }
+            Op::IsGoalDead => {
+                let index = self.decl_index(p1);
+                let dead = if self
+                    .decls
+                    .get(index)
+                    .is_some_and(|d| d.kind == Some(DeclKind::Player))
+                {
+                    w.player_health() == 0
+                } else {
+                    self.bound_car(index)
+                        .is_some_and(|i| w.car_health(self.cars[i]) == 0)
+                };
+                if dead {
+                    self.paid(slot, w)
+                } else {
+                    self.failure(slot)
+                }
+            }
+            // AmiGTA1's GOTO checks the target's current X/Y block. Reaching
+            // it on the last frame still succeeds.
+            Op::Goto => {
+                self.arm_timeout(slot, p4);
+                let (x, y, _) = w.player_pos(); // 16.16, 32 world pixels per block
+                if self
+                    .target_pixels(p1, w)
+                    .is_some_and(|[tx, ty, _]| (x >> 21, y >> 21) == (tx >> 6, ty >> 6))
+                {
+                    self.paid(slot, w)
+                } else if self.timeout_over(slot) {
+                    self.failure(slot)
+                } else {
+                    Step::Stay
+                }
+            }
+            // 0x7bea0. Arriving, the state becomes p4 + 5 (0 when p4 is not
+            // above 0). Once he is at the wheel of p1's car (0xee930), it
+            // plays sound 17, pays and takes p2. Until then, with p4
+            // above 0 it takes p3 p4 frames after arriving; with none it
+            // waits for good.
+            Op::Steal => {
+                self.arm_timeout(slot, p4);
+                let car = self.bound_car(self.decl_index(p1));
+                if car.is_some_and(|i| w.player_car() == Some(self.cars[i]))
+                    && w.player_health() > 0
+                {
+                    w.steal_sound();
+                    self.log.push(format!("mission: he has car {p1}"));
+                    return self.paid(slot, w);
+                }
+                if self.timeout_over(slot) {
+                    return self.failure(slot);
+                }
+                Step::Stay
+            }
+            // 0xa1c49: the arrow at p1's position (-1 puts it out), a block
+            // corner nudged to its centre; then pay and move on. 0xfee50
+            // sets the target and starts the easing again from 0; the arrow
+            // stands where it stood until the frame places it.
+            Op::Arrow => {
+                if p1 != -1
+                    && let Some([mut x, mut y, z]) = self.target_pixels(p1, w)
+                {
+                    if x % 64 == 0 && y % 64 == 0 {
+                        x += 32;
+                        y += 32;
+                    }
+                    let (at, from) = self.arrow.map_or((None, (0, 0)), |a| (a.at, a.from));
+                    self.arrow = Some(Arrow {
+                        follows: Follows::Point,
+                        target: [x << 16, y << 16, z << 16],
+                        ease: 0,
+                        at,
+                        from,
+                    });
+                    self.log.push(format!("mission: arrow at {p1}"));
+                } else {
+                    self.arrow = None;
+                }
+                self.paid(slot, w)
+            }
+            // 0xa1e8b: the arrow out; pay and move on.
+            Op::ArrowOff => {
+                self.arrow = None;
+                self.paid(slot, w)
+            }
+            // 0xa262f: a crate of the POWERUP's kind (+4) holding its amount
+            // (+8) on its block (0xd7c10). It moves on by p2 without pay,
+            // whether a crate was made or not.
+            Op::PowerupOn => {
+                let made = self.decls.get(self.decl_index(p1)).is_some_and(|d| {
+                    let block = original_pixels(d).map(|pixel| pixel >> 6);
+                    w.powerup_on(block, d.handle, d.second)
+                });
+                if !made {
+                    self.log
+                        .push(format!("mission: POWERUP_ON {p1} made no crate"));
+                }
+                self.success(slot)
+            }
+            // 0xa26ae: the first crate or item on p1's block taken away
+            // (0xd7fd0), opened or not; pay and move on whether there was one
+            // or not.
+            Op::PowerupOff => {
+                let Some(d) = self.powerup(p1) else {
+                    return Step::Wait("POWERUP_OFF of a declaration that is not a POWERUP");
+                };
+                let [bx, by, _] = self.decls[d].pos;
+                w.powerup_off(bx, by);
+                self.paid(slot, w)
+            }
+            // 0x881a0. Arriving, the state becomes p4 + 5 (0 when p4 is not
+            // above 0). Nothing left on p1's block (taken, or turned off): pay
+            // and take p2. Still there: with p4 above 0 the state counts down,
+            // and p3 is taken when it reaches 5, p4 frames after arriving
+            // (that frame included); with none, p3 at once. A kind 15 also
+            // sounds 0x16870(12) then: the sound is M8's.
+            Op::IsPowerupDone => {
+                let Some(d) = self.powerup(p1) else {
+                    return Step::Wait("IS_POWERUP_DONE of a declaration that is not a POWERUP");
+                };
+                self.arm_timeout(slot, p4);
+                let [bx, by, _] = self.decls[d].pos;
+                if !w.powerup_there(bx, by) {
+                    return self.paid(slot, w);
+                }
+                if p4 <= 0 || self.timeout_over(slot) {
+                    return self.failure(slot);
+                }
+                Step::Stay
+            }
+            // 0xa293f and 0xa298f: p1's door turned on (0xe8800) or off
+            // (0xe87a0), then pay and move on. While the door is opening or
+            // closing it is refused and the process stays on the command.
+            Op::DoorOn | Op::DoorOff => {
+                let decl = if op == Op::DoorOn {
+                    let Some(&decl) = self.decl_labels.get(&p1) else {
+                        return self.failure(slot);
+                    };
+                    decl
+                } else {
+                    self.decl_index(p1)
+                };
+                let Some(door) = self.doors.iter_mut().find(|door| door.decl == decl) else {
+                    // Liberty City [2] turns on two DUMMYs between its barriers.
+                    if op == Op::DoorOn {
+                        return self.paid(slot, w);
+                    }
+                    return Step::Wait("a door command with no door record");
+                };
+                if matches!(door.state, DoorState::Opening | DoorState::Closing) {
+                    return Step::Stay;
+                }
+                door.on = op == Op::DoorOn;
+                self.paid(slot, w)
+            }
+            Op::OpenDoor => {
+                let Some(&decl) = self.decl_labels.get(&p1) else {
+                    return Step::Wait("OPEN_DOOR names no declaration");
+                };
+                let handle = self.decls[decl].handle;
+                if handle == -1 {
+                    return self.failure(slot);
+                }
+                let k = handle as usize;
+                if k >= MAX_DOORS {
+                    return Step::Wait("OPEN_DOOR handle outside the door table");
+                }
+                // DOS also pays for an unused slot in its fixed door table.
+                if k < self.doors.len() {
+                    self.door_open(k, w);
+                }
+                self.paid(slot, w)
+            }
+            // 0xa2aa4: p1's door starts to shut, whatever it was doing
+            // (0xe8580); then pay and take p2. With no door (a handle of
+            // -1) it takes p3.
+            Op::CloseDoor => {
+                let decl = self.decl_index(p1);
+                let Some(k) = self.doors.iter().position(|door| door.decl == decl) else {
+                    return self.failure(slot);
+                };
+                self.door_close(k, w);
+                self.paid(slot, w)
+            }
+            Op::Crane => {
+                let Some(d) = self
+                    .decl_labels
+                    .get(&p1)
+                    .map(|&i| &self.decls[i])
+                    .filter(|d| d.kind == Some(DeclKind::Crane))
+                else {
+                    return self.failure(slot);
+                };
+                let Some(bay) = self.decl_labels.get(&p4).map(|&i| self.decls[i].pos) else {
+                    return self.failure(slot);
+                };
+                let Some(crane) = self.cranes.get_mut(d.handle as usize) else {
+                    return self.failure(slot);
+                };
+                if self.procs[slot].state == 1 {
+                    if !crane.offer(bay, w) {
+                        return self.failure(slot);
+                    }
+                    self.procs[slot].state = 2;
+                }
+                match crane.result.take() {
+                    Some(true) => self.paid(slot, w),
+                    Some(false) => self.failure(slot),
+                    None => Step::Stay,
+                }
+            }
+            Op::DoGta => {
+                let Some(d) = self
+                    .decl_labels
+                    .get(&p1)
+                    .map(|&i| &self.decls[i])
+                    .filter(|d| d.kind == Some(DeclKind::GtaDemand))
+                else {
+                    return self.failure(slot);
+                };
+                let [index, model, remap, need, ..] = d.nums[..] else {
+                    return self.failure(slot);
+                };
+                let Some(crane) = self.cranes.get_mut(index as usize) else {
+                    return self.failure(slot);
+                };
+                if self.procs[slot].state == 1 {
+                    if need <= 0 {
+                        return self.failure(slot);
+                    }
+                    crane.demand = Some(super::crane::Demand {
+                        model,
+                        remap,
+                        remaining: need,
+                    });
+                    self.procs[slot].state = 2;
+                }
+                if crane.demand.is_some_and(|d| d.remaining == 0) {
+                    crane.demand = None;
+                    self.paid(slot, w)
+                } else {
+                    Step::Stay
+                }
+            }
+            // 0x7f1e0.
+            Op::Park => self.park(p, slot, w),
+            // 0xa5d86: text p5 (a word) by the talk icon (0xf1d10, kind 4);
+            // moves on by p2 without pay.
+            Op::SpeechBrief => {
+                let key = i32::from(p5 as i16);
+                if key < FIRST_BRIEF_KEY {
+                    return Step::Wait("SPEECH_BRIEF of a key below 1000: the original stops here");
+                }
+                self.briefs.push(Brief::Box {
+                    icon: BriefKind::Talk,
+                    key,
+                });
+                self.log.push(format!("mission: brief {key} (speech)"));
+                self.success(slot)
+            }
+            // AmiGTA1's: text p5 on the pager, then on by p2 without pay.
+            Op::PBrief => self.pager(p5, None, slot),
+            // AmiGTA1's: text p5 on the pager with p4 seconds counting down
+            // beside it, then on by p2 without pay.
+            Op::PBriefTimed => self.pager(p5, Some(p4), slot),
+            // AmiGTA1's: the pager is taken down, then pay and take p2. GTA's
+            // scripts name the `P_BRIEF_TIMED` in p1 and give no p5.
+            Op::CancelBriefing => {
+                self.briefs.push(Brief::PagerOff);
+                self.log.push("mission: the pager is taken down".into());
+                self.paid(slot, w)
+            }
+            // AmiGTA1's: text p5 on the big card in the middle of the screen
+            // (2500 MISSION COMPLETE!, 2501 MISSION FAILED!), then on by p2
+            // without pay. Every key GTA's scripts give it is 1000 or more.
+            Op::MessageBrief => {
+                if p5 < FIRST_BRIEF_KEY {
+                    return Step::Wait("MESSAGE_BRIEF of a key below 1000: not read");
+                }
+                self.briefs.push(Brief::Big { key: p5 });
+                self.log.push(format!("mission: message {p5}"));
+                self.success(slot)
+            }
+            // 0x7b810.
+            Op::Answer => self.answer_call(p, slot, ci, w),
+            // 0x7d400.
+            Op::Mphone => self.mphone(p, slot, ci, w),
+            // 0xa7172: the loop and clean-ups above, then pay and move on.
+            Op::Reset => {
+                self.end_others(slot);
+                self.clean_up(w);
+                self.log.push("mission: RESET".into());
+                self.paid(slot, w)
+            }
+            // 0xa583b: is p1's position inside the player's view? Then pay
+            // and take p2, otherwise p3. GTA8.EXE tests it in pixels against
+            // the rectangle in his player record. Positions are in whole pixels.
+            Op::GeneralOnscreen => {
+                if self
+                    .target_pixels(p1, w)
+                    .is_some_and(|[x, y, _]| w.player_view().shows(x, y))
+                {
+                    self.paid(slot, w)
+                } else {
+                    self.failure(slot)
+                }
+            }
+            _ => Step::Wait("not ported yet"),
+        }
+    }
+
+    /// `MPHONE` (0x7d400): p3 phones, labelled from p1 on, ring until he
+    /// answers one or goes out of reach. It never pays.
+    fn mphone(&mut self, p: [i32; 5], slot: usize, ci: usize, w: &mut dyn ScriptWorld) -> Step {
+        let [first, _, count, _, _] = p;
+        if self.phone_lock {
+            return Step::Stay;
+        }
+        let last = first.saturating_add(count.saturating_sub(1));
+        let phones: Vec<usize> = self
+            .decl_labels
+            .range(first..=last.max(first))
+            .filter(|&(_, &d)| count > 0 && self.decls[d].kind == Some(DeclKind::Telephone))
+            .map(|(_, &d)| d)
+            .collect();
+        let Some(&first_phone) = phones.first() else {
+            self.procs[slot].in_use = false;
+            return Step::Moved;
+        };
+        // Arriving: the phones start ringing, unless another MPHONE's are.
+        if self.procs[slot].state == 1 {
+            self.procs[slot].state = 0;
+            if !self.ringing {
+                self.ringing = true;
+                self.cmds[ci].p[3] = RING_START;
+                self.phones_frame(&phones, 3);
+                self.log
+                    .push(format!("mission: phones {first} to {last} ring"));
+            }
+        }
+        self.cmds[ci].p[3] = self.cmds[ci].p[3].saturating_sub(1);
+        // More than 15 blocks from the first phone: they stop, and the
+        // process frees its slot without re-arming its trigger.
+        let (px, py, _) = w.player_pos();
+        let block = self.decls[first_phone].pos;
+        if !near(block, MPHONE_REACH, px >> 21, py >> 21) {
+            self.phones_frame(&phones, 1);
+            self.ringing = false;
+            self.procs[slot].in_use = false;
+            self.log
+                .push("mission: he is out of the phones' reach; they stop ringing".into());
+            return Step::Moved;
+        }
+        // Each phone in turn: a ring at 0 and at -10, which rocks it between
+        // its frames 2 and 3 (0xf1dd0), and the answer: he stands on foot
+        // within 16 of the original's pixels of it.
+        let ring = self.cmds[ci].p[3];
+        let (hx, hy) = (px >> 15, py >> 15);
+        let mut rang = None;
+        let mut ring_block = None;
+        for &d in &phones {
+            let handle = self.decls[d].handle;
+            if handle > -1 && (ring == 0 || ring == RING_SECOND) {
+                rang = Some(ring);
+                if let Some(p) = self.phone_mut(d) {
+                    if ring_block.is_none() {
+                        ring_block = Some(p.block);
+                    }
+                    p.frame = match p.frame {
+                        2 => 3,
+                        3 => 2,
+                        f => f,
+                    };
+                }
+            }
+            let [x, y, _] = original_pixels(&self.decls[d]);
+            let at = (x - hx).abs() < ANSWER_REACH_PX && (y - hy).abs() < ANSWER_REACH_PX;
+            if at && handle > -1 && !self.phone_lock && w.player_on_foot() {
+                self.phones_frame(&phones, 1);
+                let offset = (self.decls[d].label - first) as usize;
+                return self.answer(slot, ci, offset, d, w);
+            }
+        }
+        if let Some(block) = ring_block {
+            w.phone_sound(block);
+        }
+        match rang {
+            Some(0) => self.cmds[ci].p[3] = -1,
+            Some(_) => self.cmds[ci].p[3] = RING_START,
+            None => {}
+        }
+        Step::Stay
+    }
+
+    /// `PARK` (0x7f1e0): he brings a car into p1's garage and leaves it
+    /// there. The car being parked is the first one he sits in while the
+    /// command runs; until he is out of it, he must stay in it. By the
+    /// process's state:
+    /// 1. Arriving: on to 2. (For a `PARK` without p3, the original also
+    ///    runs 0xcd7f0 when the car is in its trigger's area; not read.)
+    /// 2. Once the car is inside the door's block by half its length,
+    ///    coming in from p4's side, the game takes it over and he gets out
+    ///    and walks to a point just outside the door (ppc-sim stands him
+    ///    there at once, facing away: [`ScriptWorld::park_walk_out`]).
+    /// 3. Once he is out of it, the door shuts (0xe8580), the car is no
+    ///    longer the mission's and goes 10 frames later, and the command
+    ///    pays p5 and takes p2. (The original pushes a car that rolled back
+    ///    out in again first, and runs 0xcdea0 and 0x759a0; not read.)
+    fn park(&mut self, p: [i32; 5], slot: usize, w: &mut dyn ScriptWorld) -> Step {
+        let [p1, _, _, p4, _] = p;
+        let decl = self.decl_index(p1);
+        let Some(k) = self.doors.iter().position(|door| door.decl == decl) else {
+            return Step::Stay;
+        };
+        if !(0..=3).contains(&p4) {
+            return Step::Stay;
+        }
+        let state = self.procs[slot].state;
+        let car = match self.park_car {
+            None => match w.player_car() {
+                Some(car) => {
+                    self.park_car = Some(car);
+                    car
+                }
+                None => return Step::Stay,
+            },
+            Some(car) => {
+                if state < 3 && w.player_car() != Some(car) {
+                    return Step::Stay;
+                }
+                car
+            }
+        };
+        match state {
+            1 => {
+                self.procs[slot].state = 2;
+                Step::Stay
+            }
+            2 => {
+                let (Some((x, y)), Some(length)) = (w.car_pos(car), w.car_length(car)) else {
+                    return Step::Stay;
+                };
+                let [bx, by, _] = self.doors[k].place.block;
+                let (dx, dy) = (bx * 64, by * 64);
+                if !park_inside(p4, (x >> 16, y >> 16), length, (dx, dy)) {
+                    return Step::Stay;
+                }
+                // 0x132ba8: the way he faces, for p4 0 to 3.
+                const TURN: [i32; 4] = [0, 768, 512, 256];
+                let at = match p4 {
+                    0 => (dx + 32, dy + 74),
+                    1 => (dx - 10, dy + 32),
+                    2 => (dx + 32, dy - 10),
+                    _ => (dx + 74, dy + 32),
+                };
+                if w.player_in_car().is_some() && !w.park_walk_out(at, TURN[p4 as usize]) {
+                    return Step::Stay;
+                }
+                self.log.push(format!("mission: car parked at door {p1}"));
+                self.procs[slot].state = 3;
+                Step::Stay
+            }
+            3 => {
+                if w.player_in_car().is_some() {
+                    return Step::Stay;
+                }
+                self.door_close(k, w);
+                w.car_unmark(car);
+                self.schedule(10, Event::RemoveCar(car));
+                self.park_car = None;
+                self.paid(slot, w)
+            }
+            _ => Step::Stay,
+        }
+    }
+
+    /// `P_BRIEF` and `P_BRIEF_TIMED`: text `key` on the pager, with `secs`
+    /// counting down beside it, then on by p2 without pay. A key below 1000
+    /// stops the original (0xf1c00 and 0xf1c90, error -246); what they show
+    /// (0x102ec0, 0x1031d0) is not read, so this is AmiGTA1's pager.
+    fn pager(&mut self, key: i32, secs: Option<i32>, slot: usize) -> Step {
+        if key < FIRST_BRIEF_KEY {
+            return Step::Wait("a pager text of a key below 1000: the original stops here");
+        }
+        self.briefs.push(Brief::Pager { key, secs });
+        self.log.push(match secs {
+            Some(s) => format!("mission: pager {key}, {s} seconds"),
+            None => format!("mission: pager {key}"),
+        });
+        self.success(slot)
+    }
+
+    /// `ANSWER` (0x7b810): p1's phone rings for him alone, and he has until
+    /// it has rung p4 times to pick it up. It never pays: arriving, it
+    /// writes 1 into its own p5.
+    /// - Arriving, the process's state becomes p4 + 10, its count of rings
+    ///   to go, and the phone shows frame 2 (0xf1b10).
+    /// - The process's second counter waits out the frames between rings.
+    ///   At 0 the phone rings (0xf1dd0: its frame rocks between 2 and 3 and
+    ///   the ring sounds), the counter is set to 50 and the count goes down
+    ///   by one: a ring every 51 frames. The ring that brings the count to
+    ///   10 is the last: the phone goes still (frame 1) and the process
+    ///   takes p3.
+    /// - He answers it on foot within 16 of the original's pixels of it on
+    ///   both axes (0xf17a0, and his ped's +0x66 not 6 or 7): it goes still
+    ///   and the process takes p2. Unlike `MPHONE`'s phones, it keeps its
+    ///   handle, and the phone lock is neither read nor set.
+    ///
+    /// Not read: 0xf1f80 on arriving and 0xf20a0 on stopping. For a phone
+    /// with a number (its +8 above 0) the original also asks 0xeedd0 about
+    /// him each frame, and may then take p3 for an answer; no `ANSWER` in
+    /// GTA's scripts names one, so that waits.
+    fn answer_call(
+        &mut self,
+        p: [i32; 5],
+        slot: usize,
+        ci: usize,
+        w: &mut dyn ScriptWorld,
+    ) -> Step {
+        const RING_FRAMES: i16 = 50;
+        const RUNG_OUT: u16 = 10;
+        let [p1, _, _, p4, _] = p;
+        let d = self.decl_index(p1);
+        if self.decls[d].kind != Some(DeclKind::Telephone) {
+            return Step::Wait(
+                "ANSWER of a declaration that is not a TELEPHONE: the original reads it as one",
+            );
+        }
+        if self.decls[d].second > 0 {
+            return Step::Wait(
+                "ANSWER of a phone with a number: the original's check of him (0xeedd0) is not read",
+            );
+        }
+        if self.decls[d].handle < 0 {
+            return Step::Wait(
+                "ANSWER of a phone with no handle: the original hands its routines -1",
+            );
+        }
+        if self.procs[slot].state == 1 {
+            // A word, as the original keeps it.
+            self.procs[slot].state = (p4 + 10) as u16;
+            self.phones_frame(&[d], 2);
+            self.cmds[ci].p[4] = 1;
+            self.log.push(format!("mission: phone {p1} rings for him"));
+        }
+        if self.cur_x2 != 0 {
+            self.cur_x2 -= 1;
+        } else {
+            if let Some(ph) = self.phone_mut(d) {
+                ph.frame = match ph.frame {
+                    2 => 3,
+                    3 => 2,
+                    f => f,
+                };
+                let block = ph.block;
+                w.phone_sound(block);
+            }
+            self.cur_x2 = RING_FRAMES;
+            let count = self.procs[slot].state.wrapping_sub(1);
+            self.procs[slot].state = count;
+            if count == RUNG_OUT {
+                self.phones_frame(&[d], 1);
+                self.log.push(format!("mission: phone {p1} rang out"));
+                return self.failure(slot);
+            }
+        }
+        let [x, y, _] = original_pixels(&self.decls[d]);
+        let (px, py, _) = w.player_pos();
+        let (hx, hy) = (px >> 15, py >> 15);
+        if (x - hx).abs() < ANSWER_REACH_PX
+            && (y - hy).abs() < ANSWER_REACH_PX
+            && w.player_on_foot()
+        {
+            self.phones_frame(&[d], 1);
+            self.log.push(format!("mission: phone {p1} answered"));
+            return self.success(slot);
+        }
+        Step::Stay
+    }
+
+    /// 0x7d700: he answered the `i`th phone, `d`. Every other process ends
+    /// and the clean-ups run, as for `RESET`. The process moves on by p2,
+    /// then `i` commands further, so each phone has its own line. That phone
+    /// rings no more, and the phone lock is on for 250 frames.
+    fn answer(
+        &mut self,
+        slot: usize,
+        ci: usize,
+        i: usize,
+        d: usize,
+        w: &mut dyn ScriptWorld,
+    ) -> Step {
+        self.end_others(slot);
+        self.clean_up(w);
+        self.briefs.push(Brief::Clear);
+        let s = self.advance(slot, self.cmds[ci].p[1]);
+        if self.procs[slot].in_use {
+            self.procs[slot].cmd += i;
+        }
+        self.decls[d].handle = -1;
+        self.ringing = false;
+        self.schedule(PHONE_LOCK_FRAMES, Event::PhoneLockOver);
+        self.phone_lock = true;
+        self.log
+            .push(format!("mission: phone {} answered", self.decls[d].label));
+        s
+    }
+
+    /// Everything that decides later frames.
+    pub fn sim_hash(&self, h: &mut StateHasher) {
+        h.bool(self.started);
+        for p in &self.procs {
+            h.bool(p.in_use);
+            if p.in_use {
+                h.u32(p.cmd as u32);
+                h.u32(u32::from(p.state));
+                h.i32(p.trigger);
+                h.i32(p.parent);
+            }
+            h.i32(p.keep);
+            h.i32(i32::from(p.x2));
+        }
+        for t in &self.triggers {
+            h.u8(t.state as u8);
+            h.i32(t.kill);
+        }
+        for d in &self.decls {
+            h.i32(d.handle);
+            h.i32(d.second);
+        }
+        for c in &self.cmds {
+            for v in c.p {
+                h.i32(v);
+            }
+        }
+        for r in &self.kicks {
+            for v in r {
+                h.i32(*v);
+            }
+        }
+        if self.cranes.iter().any(super::crane::Crane::active) {
+            h.bytes(b"CRN1");
+            h.bytes(&bincode::serialize(&self.cranes).expect("crane state serializes"));
+        }
+        if self.freeze_timer != 0 {
+            h.bytes(b"FRZ1");
+            h.i32(self.freeze_timer);
+        }
+        for (slot, source) in self.bank_alarms.iter().enumerate() {
+            if let Some(position) = source {
+                h.u8(slot as u8);
+                for &pixel in position {
+                    h.i32(pixel);
+                }
+            }
+        }
+        if !self.ped_serials.is_empty() {
+            h.bytes(b"RMP1");
+            for (&label, &serial) in &self.ped_serials {
+                h.i32(label);
+                h.bytes(&serial.to_le_bytes());
+            }
+        }
+        if !self.seated_drivers.is_empty() {
+            h.bytes(b"DRV1");
+            for (&label, &serial) in &self.seated_drivers {
+                h.i32(label);
+                h.bytes(&serial.to_le_bytes());
+            }
+        }
+        for &serial in &self.temporary_peds {
+            h.bytes(&serial.to_le_bytes());
+        }
+        for &c in &self.cars {
+            h.bytes(&c.to_le_bytes());
+        }
+        match self.arrow {
+            Some(a) => {
+                h.bool(true);
+                h.i32(match a.follows {
+                    Follows::Point => -1,
+                    Follows::Car(i) => i as i32,
+                    Follows::Ped(_) => -2,
+                    Follows::Driver(_) => -3,
+                });
+                if let Follows::Driver(serial) = a.follows {
+                    h.bytes(&serial.to_le_bytes());
+                }
+                if let Follows::Ped(i) = a.follows {
+                    h.u32(i as u32);
+                }
+                for v in a.target {
+                    h.i32(v);
+                }
+                h.i32(a.ease);
+                for v in a.at.map_or([0; 3], |(x, y, t)| [x, y, t]) {
+                    h.i32(v);
+                }
+            }
+            None => h.bool(false),
+        }
+        for d in &self.doors {
+            h.u8(d.state as u8);
+            h.bool(d.on);
+            h.u8(d.frame);
+            match d.anim {
+                Some(a) => {
+                    h.bool(a.opening);
+                    h.u8(a.step);
+                    h.u8(a.count);
+                }
+                None => h.u8(0xff),
+            }
+        }
+        for p in &self.phones {
+            h.u8(p.frame);
+        }
+        h.bool(self.ringing);
+        h.bool(self.phone_lock);
+        h.u32(self.clock);
+        for &(due, e) in &self.events {
+            h.u32(due);
+            match e {
+                Event::StartupSound => h.u8(0),
+                Event::PhoneLockOver => h.u8(1),
+                Event::RemoveCar(car) => {
+                    h.u8(2);
+                    h.bytes(&car.to_le_bytes());
+                }
+            }
+        }
+        h.bytes(&self.park_car.unwrap_or(0).to_le_bytes());
+    }
+}
+
+/// `PARK`'s test (0x7f4d0, 0x7f663, 0x7f7d7, 0x7f971): is the car at
+/// `(x, y)` (whole pixels) inside the door's block at `(dx, dy)` by half its
+/// length (32 pixels, or 64 for one longer than a block), coming in from
+/// p4's side, and no more than 3 blocks past it, and within 64 pixels of its
+/// line? p4 0 comes in northwards, 1 eastwards, 2 southwards, 3 westwards.
+fn park_inside(p4: i32, (x, y): (i32, i32), length: i32, (dx, dy): (i32, i32)) -> bool {
+    let half = if length > 64 { 64 } else { 32 };
+    let (bx, by) = (x >> 6, y >> 6);
+    let along_x = (dx - 64..=dx + 64).contains(&x);
+    let along_y = (dy - 64..=dy + 64).contains(&y);
+    match p4 {
+        0 => y < dy + 64 - half && by > (dy >> 6) - 3 && along_x,
+        1 => x > dx + half && bx < (dx >> 6) + 3 && along_y,
+        2 => y > dy + half && by < (dy >> 6) + 3 && along_x,
+        _ => x < dx + 64 - half && bx > (dx >> 6) - 3 && along_y,
+    }
+}
+
+/// Is block `(bx, by)` within `r` blocks of `block` on both axes, edges
+/// included?
+fn near(block: [i32; 3], r: i32, bx: i32, by: i32) -> bool {
+    let [x, y, _] = block;
+    (x - r..=x + r).contains(&bx) && (y - r..=y + r).contains(&by)
+}
+
+/// The trigger type a declaration kind's loader makes (0xe8340's `type`),
+/// read from each case of the switch at 0x798ea and the helpers it calls.
+/// `CARWAIT_TRIG` picks its type from the declaration it watches (0x79030),
+/// not read yet; it is given 0xff.
+fn trigger_type(k: DeclKind) -> Option<u8> {
+    use DeclKind as K;
+    Some(match k {
+        K::Spray => 3,
+        K::Trigger => 4,
+        K::Bombshop => 8,
+        K::Cartrigger => 9,
+        K::Onetrigger => 10,
+        K::MovingTrig => 11,
+        K::Mphones => 12,
+        K::PhoneTogg => 13,
+        K::DumMissionTrig => 14,
+        K::CorrectModTrig => 15,
+        K::CorrectCarTrig => 16,
+        K::ClockStart => 17,
+        K::ClockStop => 18,
+        K::MidpointMulti => 19,
+        K::FinalMulti => 20,
+        K::DumPedBlockTrig => 21,
+        K::MovingTrigHired => 22,
+        K::CarbombTrig => 24,
+        K::DamageTrig => 25,
+        K::GunTrig => 26,
+        K::GunScreenTrig => 27,
+        K::CardestroyTrig => 28,
+        K::PedcarTrig => 30,
+        K::CannonStart => 31,
+        K::CarstuckTrig => 32,
+        K::AltDamageTrig => 33,
+        K::CarwaitTrig => 0xff,
+        _ => return None,
+    })
+}
+
+/// A declaration's position in the original's pixels (64 to a block):
+/// most kinds are written in blocks; these few in pixels (AmiGTA1's
+/// `gta_script_is_block`). A `TELEPHONE`'s the loader moves to its block's
+/// centre (0x76da0), and the position reader (0x7acf0) returns that.
+fn original_pixels(d: &Decl) -> [i32; 3] {
+    use DeclKind as K;
+    if d.kind == Some(K::Telephone) {
+        let [x, y, z] = d.pos;
+        return [x * 64 + 32, y * 64 + 32, z * 64];
+    }
+    let pixels = matches!(
+        d.kind,
+        Some(
+            K::Crane
+                | K::Target
+                | K::Futureped
+                | K::Ped
+                | K::Object
+                | K::Future
+                | K::ParkedPixels
+                | K::ChopperEndpoint
+        )
+    );
+    if pixels { d.pos } else { d.pos.map(|v| v * 64) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A world with nothing in it but the player's block (he stands at its
+    /// centre, or at `at` in the original's pixels), his car, his score, what
+    /// is on screen and the crates: `(block, kind, amount)`.
+    #[derive(Default)]
+    struct Fake {
+        block: Option<(i32, i32)>,
+        at: Option<(i32, i32)>,
+        car: Option<u8>,
+        paid: Vec<i32>,
+        lives: i32,
+        steal_sounds: usize,
+        target: bool,
+        score: i64,
+        wanted: bool,
+        head_increments: Vec<i32>,
+        train: Option<usize>,
+        wrecks: Vec<usize>,
+        crates: Vec<([i32; 3], i32, i32)>,
+        /// The camera's depth, if not at rest (80).
+        depth: Option<i32>,
+        /// The pedestrian position from the original-game arrow probe.
+        ped: Option<[i32; 3]>,
+        /// The cars `car_on` made.
+        made: Vec<FakeCar>,
+        /// The car he is at the wheel of.
+        driving: Option<u64>,
+        colour: Option<i32>,
+        /// `car_on` makes nothing.
+        no_room: bool,
+        /// His ped is in a car of this model.
+        in_car: Option<u8>,
+        /// His health, if not 100.
+        health: Option<i32>,
+        arrested: bool,
+        /// What the doors asked of the map, in order.
+        doors: Vec<String>,
+        /// Blocks at which a payphone rang, in order.
+        phone_rings: Vec<[i32; 3]>,
+        /// What `PARK` did with the car and him.
+        parked: Vec<String>,
+    }
+
+    /// A car `car_on` made: its handle, what it was asked for, and where it
+    /// is now (the original's pixels, 16.16).
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct FakeCar {
+        handle: u64,
+        model: i32,
+        block: [i32; 3],
+        turn: i32,
+        at: (i32, i32),
+        /// 100 less its damage; 0 written off.
+        health: i32,
+    }
+
+    impl ScriptWorld for Fake {
+        fn player_pos(&self) -> (i32, i32, i32) {
+            if let Some((x, y)) = self.at {
+                return (x << 15, y << 15, 2);
+            }
+            let (x, y) = self.block.unwrap_or_default();
+            ((x << 21) + (1 << 20), (y << 21) + (1 << 20), 2)
+        }
+        fn player_on_foot(&self) -> bool {
+            self.car.is_none()
+        }
+        /// The camera on him: at rest, 522 by 390 pixels round him.
+        fn player_view(&self) -> crate::script_world::PlayerView {
+            let (x, y, _) = self.player_pos();
+            let (x, y) = (x << 1, y << 1);
+            let depth = self.depth.unwrap_or(80);
+            crate::script_world::PlayerView {
+                at: (x, y),
+                rect: crate::script_world::PlayerView::rect_round((x >> 16, y >> 16), depth, 284),
+                depth,
+            }
+        }
+        fn trigger_block(&self) -> Option<(i32, i32)> {
+            match self.at {
+                Some((x, y)) => Some((x >> 6, y >> 6)),
+                None => self.block,
+            }
+        }
+        fn trigger_car_model(&self) -> Option<u8> {
+            self.car
+        }
+        fn pay(&mut self, points: i32) {
+            self.paid.push(points);
+        }
+        fn score(&self) -> i64 {
+            self.score
+        }
+        fn add_life(&mut self) {
+            self.lives += 1;
+        }
+        fn inc_heads(&mut self, count: i32) {
+            self.head_increments.push(count);
+        }
+        fn drop_wanted_level(&mut self) {
+            self.wanted = false;
+        }
+        fn player_train(&self) -> Option<usize> {
+            self.train
+        }
+        fn wreck_train(&mut self, train: usize) {
+            self.wrecks.push(train);
+        }
+        fn target_reached(&self) -> bool {
+            self.target
+        }
+        fn powerup_on(&mut self, block: [i32; 3], kind: i32, amount: i32) -> bool {
+            self.crates.push((block, kind, amount));
+            true
+        }
+        fn powerup_off(&mut self, bx: i32, by: i32) -> bool {
+            let at = self.crates.iter().position(|c| c.0[..2] == [bx, by]);
+            at.map(|i| self.crates.remove(i)).is_some()
+        }
+        fn powerup_there(&self, bx: i32, by: i32) -> bool {
+            self.crates.iter().any(|c| c.0[..2] == [bx, by])
+        }
+        fn ped_on(&mut self, _: [i32; 3], _: i32, _: i32) -> Option<(usize, u64)> {
+            None
+        }
+        fn ped_pos(&self, slot: usize) -> Option<[i32; 3]> {
+            if slot == 0 { self.ped } else { None }
+        }
+        fn ped_remove(&mut self, _: u64) {}
+        fn ped_remap(&mut self, _: u64, _: i32) {}
+        fn car_on(&mut self, model: i32, block: [i32; 3], turn: i32) -> Option<u64> {
+            if self.no_room {
+                return None;
+            }
+            let handle = 7000 + self.made.len() as u64;
+            let [bx, by, _] = block;
+            self.made.push(FakeCar {
+                handle,
+                model,
+                block,
+                turn,
+                at: ((bx * 64 + 32) << 16, (by * 64 + 32) << 16),
+                health: 100,
+            });
+            Some(handle)
+        }
+        fn driver_out(&mut self, _: u64) -> DriverExit {
+            DriverExit::NoDriver
+        }
+        fn driver_model(&self, _: u64) -> Option<u8> {
+            None
+        }
+        fn car_pos(&self, car: u64) -> Option<(i32, i32)> {
+            self.made.iter().find(|c| c.handle == car).map(|c| c.at)
+        }
+        fn player_car_colour(&self) -> Option<i32> {
+            self.colour
+        }
+        fn player_car(&self) -> Option<u64> {
+            self.driving
+        }
+        fn car_health(&self, car: u64) -> i32 {
+            self.made
+                .iter()
+                .find(|c| c.handle == car)
+                .map_or(0, |c| c.health)
+        }
+        fn player_in_car(&self) -> Option<u8> {
+            self.in_car
+        }
+        fn player_arrested(&self) -> bool {
+            self.arrested
+        }
+
+        fn player_health(&self) -> i32 {
+            self.health.unwrap_or(100)
+        }
+        fn door_build(&mut self, d: &DoorPlace) {
+            self.doors
+                .push(format!("build {:?} {} {}", d.block, d.facing, d.lid));
+        }
+        fn door_wall(&mut self, _: &DoorPlace, solid: bool) {
+            self.doors.push(format!("wall {solid}"));
+        }
+        fn door_field(&mut self, _: &DoorPlace) {
+            self.doors.push("field".into());
+        }
+        fn steal_sound(&mut self) {
+            self.steal_sounds += 1;
+        }
+        fn door_sound(&mut self, _: &DoorPlace) {
+            self.doors.push("sound".into());
+        }
+        fn phone_sound(&mut self, block: [i32; 3]) {
+            self.phone_rings.push(block);
+        }
+        fn export_bombed(&self, _: u64) -> bool {
+            false
+        }
+        fn export_mission_car(&self, _: u64) -> bool {
+            false
+        }
+        fn crane_message(&mut self, _: &str, _: Option<i32>) {}
+        fn lift_export(&mut self, serial: u64, _: usize) -> Option<super::super::crane::Cargo> {
+            if self.driving == Some(serial) {
+                return None;
+            }
+            let index = self.made.iter().position(|c| c.handle == serial)?;
+            let car = self.made.remove(index);
+            Some(super::super::crane::Cargo {
+                model_index: 0,
+                model: car.model as u8,
+                angle: 0,
+                remap: 0,
+                damage: 100 - car.health,
+                value: 4,
+            })
+        }
+        fn car_length(&self, car: u64) -> Option<i32> {
+            self.made.iter().any(|c| c.handle == car).then_some(62)
+        }
+        /// He gets out, and the car stands where it is.
+        fn park_walk_out(&mut self, (x, y): (i32, i32), turn: i32) -> bool {
+            self.parked.push(format!("out at ({x},{y}) facing {turn}"));
+            self.driving = None;
+            self.in_car = None;
+            true
+        }
+        fn car_unmark(&mut self, car: u64) {
+            self.parked.push(format!("unmark {car}"));
+        }
+        fn car_remove(&mut self, car: u64) {
+            self.parked.push(format!("remove {car}"));
+        }
+    }
+
+    fn vm(script: &str) -> Vm {
+        let text = format!("[1]\nT, 22, nyc.cmp, 0,\n1 1\n{script}");
+        let s = ppc_formats::mission::parse(text.as_bytes()).unwrap();
+        Vm::new(&s[0])
+    }
+
+    /// Run game frames until `n` of them have passed.
+    fn frames(vm: &mut Vm, w: &mut Fake, n: usize) {
+        for _ in 0..n {
+            vm.run_frame(w);
+        }
+    }
+
+    /// The script's processes, past the player's own slot.
+    fn jobs(vm: &Vm) -> Vec<(usize, i32, &str)> {
+        let mut r = vm.running();
+        r.retain(|j| j.0 >= FIRST_SCRIPT_SLOT);
+        r
+    }
+
+    #[test]
+    fn a_trigger_starts_its_line_in_slot_four_and_survive_lasts_p4_plus_one_frames() {
+        let mut v = vm("1 1 (10,10,4) TRIGGER 100 0\n-1\n0 DONOWT 0 0 0 0 0\n\
+            100 SURVIVE 0 0 0 3 250\n101 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake {
+            block: Some((11, 10)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert!(jobs(&v).is_empty(), "radius 0 is the block itself");
+        w.block = Some((10, 10));
+        // Frame 1: fired, and SURVIVE loads its count; frames 2, 3, 4 count it
+        // down; the fourth reaches 0, pays and moves on.
+        frames(&mut v, &mut w, 3);
+        assert_eq!(jobs(&v), vec![(4, 100, "SURVIVE")]);
+        assert_eq!(v.cmds[1].p[2], 1, "the count is the command's own p3");
+        frames(&mut v, &mut w, 1);
+        assert_eq!(jobs(&v), vec![(4, 101, "DONOWT")]);
+        assert_eq!(w.paid, vec![250], "SURVIVE pays p5");
+        assert_eq!(v.triggers[0].state, TriggerState::Started);
+    }
+
+    #[test]
+    fn ending_rearms_the_trigger_unless_disable_made_the_process_forget_it() {
+        let mut v = vm(
+            "1 1 (5,5,4) TRIGGER 100 1\n2 1 (50,50,4) TRIGGER 200 0\n-1\n\
+            0 DONOWT 0 0 0 0 0\n100 SURVIVE 0 -1 0 0 0\n200 DISABLE 2 -1 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            block: Some((6, 4)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert!(jobs(&v).is_empty(), "SURVIVE 0 ends on its second frame");
+        assert_eq!(v.triggers[0].state, TriggerState::Armed, "re-armed by -1");
+        w.block = Some((50, 50));
+        frames(&mut v, &mut w, 1);
+        assert!(jobs(&v).is_empty());
+        assert_eq!(
+            v.triggers[1].state,
+            TriggerState::Disabled,
+            "and not re-armed"
+        );
+    }
+
+    #[test]
+    fn a_missing_label_lands_on_command_zero_and_an_unported_one_waits_logged() {
+        let mut v = vm("1 1 (5,5,4) TRIGGER 100 0\n-1\n0 DONOWT 0 0 0 0 0\n\
+            100 COMPARE 1 999 0 0 0\n-1\n");
+        // The trigger's handle is 0, which equals p4: success, to label 999.
+        let mut w = Fake {
+            block: Some((5, 5)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            jobs(&v),
+            vec![(4, 0, "DONOWT")],
+            "999 is no label: command 0"
+        );
+
+        let mut v = vm("1 1 (5,5,4) TRIGGER 100 0\n-1\n0 DONOWT 0 0 0 0 0\n\
+            100 SETBOMB 0 0 0 0 0\n-1\n");
+        frames(&mut v, &mut w, 3);
+        assert_eq!(jobs(&v), vec![(4, 100, "SETBOMB")], "it waits on it");
+        let log = v.drain_log();
+        assert_eq!(
+            log.iter().filter(|l| l.contains("waits")).count(),
+            1,
+            "{log:?}"
+        );
+    }
+
+    #[test]
+    fn crane_refusals_and_lost_cars_branch_without_paying() {
+        let script = "285 1 (864,14114,192) CRANE 1 512\n286 1 (13,218,3) DUMMY 0 0\n-1\n\
+            2 CRANE 285 8 9 286 10\n8 DONOWT 0 0 0 0 0\n9 DONOWT 0 0 0 0 0\n-1\n";
+        for (model, moves) in [(4, false), (22, true)] {
+            let mut v = vm(script);
+            let mut w = Fake {
+                car: Some(model),
+                ..Fake::default()
+            };
+            w.driving = w.car_on(model.into(), [13, 218, 3], 0);
+            v.run_frame(&mut w);
+            if moves {
+                assert_eq!(v.running()[0].1, 2);
+                w.made[0].at.0 += 65 << 16;
+                v.run_frame(&mut w);
+            }
+            assert_eq!(v.running()[0].1, 9);
+            assert!(w.paid.is_empty());
+            assert_eq!(w.made.len(), 1);
+        }
+    }
+
+    #[test]
+    fn counters_compare_and_pay_on_success() {
+        let mut v = vm(
+            "1 1 (5,5,4) TRIGGER 100 0\n7 (0,0,0) COUNTER 2 0\n-1\n0 DONOWT 0 0 0 0 0\n\
+            100 INCCOUNT 7 0 110 3 40\n101 DECCOUNT 7 0 120 0 0\n102 COMPARE 7 0 130 2 7\n\
+            103 DONOWT 0 0 0 0 0\n110 DONOWT 0 0 0 0 0\n120 DONOWT 0 0 0 0 0\n\
+            130 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            block: Some((5, 5)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 3);
+        // 2 + 1 = 3 reaches p4: pay 40, p2; 3 - 1 = 2 > 0: p3 (120).
+        assert_eq!(jobs(&v), vec![(4, 120, "DONOWT")]);
+        assert_eq!(w.paid, vec![40]);
+        assert_eq!(v.decls[1].handle, 2);
+    }
+
+    #[test]
+    fn inc_heads_advances_and_pays_once() {
+        let mut v = vm("-1\n6181 INC_HEADS 2 0 0 -1 0\n6190 ARROW_OFF 0 0 0 0 0\n\
+            6200 INC_HEADS 1 30 99 -1 37\n99 DONOWT 0 -1 0 0 0\n30 DONOWT 0 -1 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (6190, "ARROW_OFF"));
+        assert_eq!(w.head_increments, [2]);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (30, "DONOWT"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.head_increments, [2, 1]);
+        assert_eq!(w.paid, [37]);
+    }
+
+    #[test]
+    fn score_gate_retries_then_drops_the_wanted_level() {
+        let mut v = vm(
+            "-1\n0 SCORE_CHECK 1000000 20 10 0 0\n10 SCORE_CHECK 1000000 20 10 0 0\n\
+            20 DROP_WANTED_LEVEL 0 30 10 0 40\n30 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            score: 999_999,
+            wanted: true,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (10, "SCORE_CHECK"));
+        assert!(w.wanted);
+        assert!(w.paid.is_empty());
+        w.score += 1;
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (30, "DONOWT"));
+        assert!(!w.wanted);
+        assert_eq!(w.paid, [40]);
+    }
+
+    #[test]
+    fn wreck_uses_the_recorded_train_after_the_player_leaves() {
+        let mut v = vm(
+            "506 (0,0,0) DUMMY 0 0\n-1\n0 IS_PLAYER_ON_TRAIN 506 20 10 0 0\n\
+            10 IS_PLAYER_ON_TRAIN 506 20 10 0 25\n20 WRECK_A_TRAIN 506 30 -1 -1 50000\n\
+            30 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (10, "IS_PLAYER_ON_TRAIN"));
+        w.train = Some(1);
+        frames(&mut v, &mut w, 1);
+        w.train = None;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (30, "DONOWT"));
+        assert_eq!(w.wrecks, [1]);
+        assert_eq!(w.paid, [25, 50000]);
+    }
+
+    #[test]
+    fn kickstart_records_its_child_and_kill_side_proc_ends_it() {
+        let mut v = vm("1 1 (5,5,4) TRIGGER 100 0\n-1\n0 DONOWT 0 0 0 0 0\n\
+            100 KICKSTART 0 102 0 -1 0\n101 DONOWT 0 0 0 0 0\n102 SURVIVE 0 0 0 2 0\n\
+            103 KILL_SIDE_PROC 100 0 0 0 0\n104 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake {
+            block: Some((5, 5)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        // p1 0: the child starts at the next command (101) in slot 5, and runs
+        // in this frame because its slot comes later.
+        assert_eq!(jobs(&v), vec![(4, 102, "SURVIVE"), (5, 101, "DONOWT")]);
+        assert_eq!(
+            v.procs[5].parent, 0,
+            "the child's parent is the root player"
+        );
+        assert_eq!((v.cmds[1].p[3], v.cmds[1].p[4]), (0, 4), "record 0, slot 4");
+        frames(&mut v, &mut w, 4);
+        assert_eq!(jobs(&v), vec![(4, 104, "DONOWT")], "the child is gone");
+    }
+
+    #[test]
+    fn kill_process_ends_the_watchers_and_leaves_the_failure_sequence_running() {
+        // Restaurant failure sequence: watcher 403 starts 452, then cancels 327.
+        let mut v = vm("-1\n0 KICKSTART 327 1 0 -1 -1\n1 DONOWT 0 0 0 0 0\n\
+            327 KICKSTART 403 328 0 -1 -1\n328 DONOWT 0 0 0 0 0\n\
+            403 KICKSTART 452 405 0 -1 -1\n405 KILL_PROCESS 327 -1 -1 -1 100\n\
+            452 DONOWT 0 0 0 0 0\n400 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        // NEXT_KICK is a separate unsupported opcode. Supply its sibling slot.
+        let sibling = v.start(PLAYER_SLOT, -1, 400).unwrap();
+        v.kick_record(327).unwrap()[1] = sibling as i32;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(jobs(&v), [(4, 328, "DONOWT"), (6, 452, "DONOWT")]);
+        assert_eq!(w.paid, [100]);
+    }
+
+    #[test]
+    fn kill_process_hits_a_reused_slot_once_then_pays_and_advances_again() {
+        let mut v = vm("-1\n0 KICKSTART 100 1 0 -1 -1\n1 KICKSTART 200 2 0 -1 -1\n\
+            2 KILL_PROCESS 0 4 -1 0 10\n3 DONOWT 0 0 0 0 0\n\
+            4 KICKSTART 300 5 0 -1 -1\n5 KILL_PROCESS 0 0 -1 0 20\n\
+            6 DONOWT 0 0 0 0 0\n100 ARROW_OFF 0 -1 0 0 0\n\
+            200 DONOWT 0 0 0 0 0\n300 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        assert_eq!(jobs(&v), [(4, 200, "DONOWT")]);
+        frames(&mut v, &mut w, 1);
+        assert!(jobs(&v).is_empty());
+        frames(&mut v, &mut w, 2);
+        assert_eq!(jobs(&v), [(4, 300, "DONOWT")]);
+        assert_eq!(on(&v), (6, "DONOWT"));
+        assert_eq!(w.paid, [10, 20]);
+    }
+
+    #[test]
+    fn kill_process_waits_on_a_kickstart_that_never_ran() {
+        let mut v = vm("-1\n0 KILL_PROCESS 10 1 -1 0 100\n1 DONOWT 0 0 0 0 0\n\
+            10 KICKSTART 1 -1 0 -1 -1\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (0, "KILL_PROCESS"));
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn kill_spec_proc_self_target_pays_and_only_selector_one_ends_the_child() {
+        for selector in [-1, 0, 1, 2, 3, 4] {
+            let mut v = vm(&format!(
+                "-1\n1333 KICKSTART 1361 1500 0 0 0\n\
+                1361 KILL_SPEC_PROC 1333 1362 1399 {selector} 100\n\
+                1362 DONOWT 0 0 0 0 0\n1399 DONOWT 0 0 0 0 0\n1500 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 2);
+            assert_eq!(on(&v), (1500, "DONOWT"));
+            if selector == 1 {
+                assert!(jobs(&v).is_empty());
+            } else {
+                assert_eq!(jobs(&v), [(4, 1362, "DONOWT")]);
+            }
+            assert_eq!(w.paid, [100]);
+        }
+    }
+
+    #[test]
+    fn kill_spec_proc_leaves_unrelated_and_reused_slots_running() {
+        let mut v = vm("-1\n0 KICKSTART 100 1 0 0 0\n1 KICKSTART 101 2 0 0 0\n\
+            2 KILL_SPEC_PROC 90 3 -1 1 10\n3 KILL_SPEC_PROC 0 4 -1 1 20\n\
+            4 KICKSTART 102 5 0 -1 0\n5 KILL_SPEC_PROC 0 6 -1 1 30\n\
+            6 KILL_SPEC_PROC 4 7 -1 1 40\n7 KICKSTART 103 8 0 -1 0\n\
+            8 KICKSTART 100 9 0 -1 0\n9 KILL_SPEC_PROC 7 10 -1 1 50\n10 DONOWT 0 0 0 0 0\n\
+            90 KICKSTART 100 0 0 0 0\n100 DONOWT 0 0 0 0 0\n101 DONOWT 0 0 0 0 0\n\
+            102 DONOWT 0 0 0 0 0\n103 ARROW_OFF 0 -1 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert_eq!(jobs(&v), [(4, 100, "DONOWT"), (5, 101, "DONOWT")]);
+        frames(&mut v, &mut w, 3);
+        assert_eq!(jobs(&v), [(4, 102, "DONOWT"), (5, 101, "DONOWT")]);
+        frames(&mut v, &mut w, 4);
+        assert_eq!(on(&v), (10, "DONOWT"));
+        assert_eq!(jobs(&v), [(4, 100, "DONOWT"), (5, 101, "DONOWT")]);
+        assert_eq!(w.paid, [10, 20, 30, 40, 50]);
+    }
+
+    #[test]
+    fn startup_runs_once_and_the_target_ends_everything() {
+        let mut v = vm("1 1 (5,5,4) TRIGGER 100 0\n2 1 (9,9,4) TRIGGER 100 0\n-1\n\
+            0 DONOWT 0 0 0 0 0\n100 STARTUP 1 0 0 0 0\n101 MOBILE_BRIEF 0 0 0 0 1001\n\
+            102 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake {
+            block: Some((5, 5)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(
+            v.drain_briefs(),
+            vec![Brief::Box {
+                icon: BriefKind::Mobile,
+                key: 1001
+            }]
+        );
+        w.block = Some((9, 9));
+        frames(&mut v, &mut w, 2);
+        assert_eq!(jobs(&v), vec![(4, 102, "DONOWT"), (5, 100, "STARTUP")]);
+        w.target = true;
+        frames(&mut v, &mut w, 1);
+        assert!(v.running().is_empty(), "the player's slot too");
+    }
+    #[test]
+    fn the_players_slot_runs_from_command_zero() {
+        // As in the probe arena (`weapons_ammo`): nothing triggers these.
+        let mut v = vm(
+            "3 (126,128,4) POWERUP 2 20\n4 (125,128,4) POWERUP 4 10\n-1\n\
+            0 POWERUP_ON 3 0 0 0 0\n1 POWERUP_ON 4 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        assert_eq!(v.running(), vec![(0, 0, "POWERUP_ON")]);
+        assert_eq!((v.procs[0].trigger, v.procs[0].parent), (0, -1));
+        frames(&mut v, &mut w, 2);
+        assert_eq!(v.running(), vec![(0, 2, "DONOWT")]);
+        assert_eq!(
+            w.crates,
+            vec![([126, 128, 4], 2, 20), ([125, 128, 4], 4, 10)]
+        );
+        assert!(w.paid.is_empty(), "POWERUP_ON does not pay");
+    }
+
+    #[test]
+    fn powerup_off_takes_the_crate_away_and_pays() {
+        let mut v = vm("3 (126,128,4) POWERUP 15 1\n-1\n0 POWERUP_ON 3 0 0 0 0\n\
+            1 POWERUP_OFF 3 0 0 0 500\n2 POWERUP_OFF 3 0 0 0 500\n3 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        assert!(w.crates.is_empty());
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            w.paid,
+            vec![500, 500],
+            "it pays whether or not one was there"
+        );
+        assert_eq!(v.running(), vec![(0, 3, "DONOWT")]);
+    }
+
+    #[test]
+    fn is_powerup_done_waits_p4_frames_or_none() {
+        let script = |p4: i32| {
+            format!(
+                "3 (126,128,4) POWERUP 2 20\n-1\n0 POWERUP_ON 3 0 0 0 0\n\
+                 1 IS_POWERUP_DONE 3 10 20 {p4} 90\n2 DONOWT 0 0 0 0 0\n\
+                 10 DONOWT 0 0 0 0 0\n20 DONOWT 0 0 0 0 0\n-1\n"
+            )
+        };
+        // Still there: p3 on the third frame on it.
+        let mut v = vm(&script(3));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert_eq!(v.running(), vec![(0, 1, "IS_POWERUP_DONE")]);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.running(), vec![(0, 20, "DONOWT")]);
+        assert!(w.paid.is_empty());
+
+        // With p4 0 it looks once.
+        let mut v = vm(&script(0));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        assert_eq!(v.running(), vec![(0, 20, "DONOWT")]);
+
+        // Taken while it waits: pay p5 and take p2.
+        let mut v = vm(&script(3));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        w.crates.clear();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.running(), vec![(0, 10, "DONOWT")]);
+        assert_eq!(w.paid, vec![90]);
+    }
+
+    #[test]
+    fn enable_switches_on_a_door_and_rearms_a_watch_trigger_independently() {
+        let mut v = vm(
+            "5 (10,10,3) DOOR 0 11 7\n232 (183,35,4) DUM_MISSION_TRIG 1065 3 230\n\
+            6 (20,20,3) MODEL_BARRIER 0 8 4 18\n-1\n\
+            0 DISABLE 232 1 0 0 0\n1 ENABLE 5 3 -1 0 30\n\
+            3 ENABLE 6 1063 -1 0 0\n1063 ENABLE 232 0 -1 0 0\n1064 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        assert!(v.doors[0].on);
+        assert_eq!(v.triggers[0].state, TriggerState::Disabled);
+        assert_eq!(on(&v), (3, "ENABLE"));
+        assert_eq!(w.paid, [30]);
+        frames(&mut v, &mut w, 2);
+        assert!(!v.doors[1].on);
+        assert_eq!(v.triggers[0].state, TriggerState::Armed);
+        assert_eq!(on(&v), (1064, "DONOWT"));
+    }
+
+    #[test]
+    fn door_on_turns_the_door_on_and_reset_puts_out_what_has_no_flag() {
+        let mut v = vm("5 1 (10,10,3) DOOR 0 11 7\n6 (20,20,3) DOOR 0 11 7\n\
+            7 (5,5,4) TRIGGER 100 0\n8 1 (6,6,4) TRIGGER 100 0\n9 (30,30,3) BARRIER 0 0\n-1\n\
+            0 DOOR_ON 5 0 0 0 30\n1 DOOR_ON 6 0 0 0 0\n2 RESET 0 0 0 0 0\n\
+            3 DOOR_ON 9 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        assert_eq!(v.doors.len(), 3);
+        assert!(v.doors.iter().all(|d| d.state == DoorState::Shut && !d.on));
+        frames(&mut v, &mut w, 2);
+        assert!(v.doors[0].on && v.doors[1].on);
+        assert_eq!(w.paid, vec![30], "DOOR_ON pays p5");
+        frames(&mut v, &mut w, 1);
+        assert!(v.doors[0].on, "a door with its flag stays on");
+        assert!(!v.doors[1].on, "one without is turned off");
+        assert_eq!(v.triggers[0].state, TriggerState::Disabled);
+        assert_eq!(v.triggers[1].state, TriggerState::Armed);
+        frames(&mut v, &mut w, 2);
+        assert!(v.doors[2].on);
+    }
+
+    #[test]
+    fn door_on_opens_barriers_only_for_matching_vehicles_in_range() {
+        for (gate, model) in [
+            ("BASIC_BARRIER 0 4 8", 18),
+            ("BARRIER 0 4 8", 44),
+            ("MODEL_BARRIER 0 8 4 18", 18),
+        ] {
+            let mut v = vm(&format!(
+                "5 (10,10,3) {gate}\n-1\n0 DOOR_ON 5 2 0 0 30\n2 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 1);
+            assert!(v.doors[0].on);
+            assert_eq!(on(&v), (2, "DONOWT"));
+            assert_eq!(w.paid, [30]);
+            if !gate.starts_with("BASIC_BARRIER") {
+                w.car = Some(7);
+            }
+            v.door_pass(&mut w, (11, 11));
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            w.car = Some(model);
+            v.door_pass(&mut w, (12, 11));
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            v.door_pass(&mut w, (11, 11));
+            assert_eq!(v.doors[0].state, DoorState::Opening);
+        }
+    }
+
+    #[test]
+    fn door_on_advances_past_a_dummy_and_branches_on_an_absent_label() {
+        let mut v = vm("154 (4,4,3) BARRIER 0 4 8\n158 (0,0,0) DUMMY 0 0\n-1\n\
+            0 DOOR_ON 158 1 3 0 30\n1 DOOR_ON 999 2 3 0 40\n\
+            2 END 0 0 0 0 0\n3 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (3, "DONOWT"));
+        assert_eq!(w.paid, [30]);
+        assert!(!v.doors[0].on);
+    }
+
+    #[test]
+    fn specific_gates_check_the_named_car_and_its_current_paint() {
+        for (gate, radius) in [("SPECIFIC_DOOR", 3), ("SPECIFIC_BARR", 2)] {
+            let mut v = vm(&format!(
+                "5 (10,10,3) {gate} 2 4 8 6 3\n6 (4,4,3) FUTURECAR 18 0\n-1\n\
+                 0 PARKED_ON 6 0 0 0 0\n1 DOOR_ON 5 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 2);
+            w.car = Some(18);
+            w.colour = Some(3);
+            w.driving = Some(w.made[0].handle + 1);
+            v.door_pass(&mut w, (10, 10));
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            w.driving = Some(w.made[0].handle);
+            w.colour = Some(2);
+            v.door_pass(&mut w, (10, 10));
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            w.colour = Some(3);
+            v.door_pass(&mut w, (11 + radius, 10));
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            v.door_pass(&mut w, (10 + radius, 10));
+            assert_eq!(v.doors[0].state, DoorState::Opening);
+        }
+    }
+
+    #[test]
+    fn door_off_disables_specific_doors_and_barriers_without_closing_them() {
+        for kind in ["SPECIFIC_DOOR", "MODEL_BARRIER", "SPECIFIC_BARR"] {
+            let mut v = vm(&format!(
+                "5 (10,10,3) DOOR 0 11 7\n6 (20,20,3) {kind} 2 4 8 5 -1\n-1\n\
+                0 DOOR_OFF 6 2 -1 0 30\n1 END 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            v.doors[0].on = true;
+            v.doors[1].on = true;
+            v.doors[1].state = DoorState::Open;
+            frames(&mut v, &mut w, 1);
+            assert!(v.doors[0].on);
+            assert!(!v.doors[1].on);
+            assert_eq!(v.doors[1].state, DoorState::Open);
+            assert_eq!(w.paid, vec![30]);
+            assert_eq!(on(&v), (2, "DONOWT"));
+        }
+    }
+
+    #[test]
+    fn door_off_waits_while_the_door_moves() {
+        let mut v = vm("5 1 (10,10,3) DOOR 0 11 7\n-1\n\
+            0 DOOR_OFF 5 0 0 0 0\n1 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        v.doors[0].state = DoorState::Closing;
+        v.doors[0].on = true;
+        frames(&mut v, &mut w, 3);
+        assert_eq!(v.running(), vec![(0, 0, "DOOR_OFF")]);
+        v.doors[0].state = DoorState::Open;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.running(), vec![(0, 1, "DONOWT")]);
+        assert!(!v.doors[0].on);
+    }
+
+    /// Two phones on (50,50) and (51,50), their MPHONES trigger (radius 3)
+    /// and its PHONE_TOGG (radius 5); a side process from a TRIGGER.
+    const PHONES: &str = "10 1 (50,50,4) TELEPHONE 0 0\n11 1 (51,50,4) TELEPHONE 0 256\n\
+        20 1 (50,50,4) MPHONES 100 3\n21 1 (50,50,4) PHONE_TOGG 20 5\n\
+        22 1 (53,50,4) TRIGGER 200 0\n-1\n\
+        0 DONOWT 0 0 0 0 0\n100 MPHONE 10 0 2 30 100\n101 SURVIVE 0 0 0 1000 0\n\
+        102 SURVIVE 0 0 0 1000 0\n200 DONOWT 0 0 0 0 0\n-1\n";
+
+    #[test]
+    fn the_phone_rings_and_answering_takes_that_phones_line() {
+        let mut v = vm(PHONES);
+        assert_eq!(
+            v.decls[1].second, -1,
+            "a TELEPHONE's first number, if above 0"
+        );
+        assert_eq!(v.triggers[1].line, 0, "the PHONE_TOGG names trigger 0");
+        let mut w = Fake {
+            block: Some((53, 50)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        assert_eq!(jobs(&v), vec![(4, 100, "MPHONE"), (5, 200, "DONOWT")]);
+        assert!(v.ringing);
+        assert_eq!(v.triggers[0].state, TriggerState::Started);
+        // He walks onto the second phone, within 16 pixels of its centre.
+        w.at = Some((51 * 64 + 32 + 15, 50 * 64 + 32 - 15));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(jobs(&v), vec![(4, 102, "SURVIVE")], "its line; 200 ended");
+        assert_eq!(
+            v.triggers[2].state,
+            TriggerState::Armed,
+            "re-armed by the end"
+        );
+        assert!(!v.ringing && v.phone_lock);
+        assert_eq!(v.decls[1].handle, -1, "that phone rings no more");
+        assert!(w.paid.is_empty(), "MPHONE never pays");
+        // The lock lasts 250 frames.
+        frames(&mut v, &mut w, 250);
+        assert!(v.phone_lock);
+        frames(&mut v, &mut w, 1);
+        assert!(!v.phone_lock);
+    }
+
+    #[test]
+    fn mphone_skips_gaps_and_cleans_up_on_the_selected_handler() {
+        let mut v = vm("10 (50,50,4) COUNTER 0 0\n12 1 (50,50,4) TELEPHONE 0 0\n\
+            5 (10,10,4) PARKED 18 0\n-1\n0 MPHONE 10 20 3 0 40\n\
+            20 DONOWT 0 0 0 0 0\n21 DONOWT 0 0 0 0 0\n22 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake {
+            block: Some((50, 50)),
+            ..Fake::default()
+        };
+        v.place_parked(&mut w);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (22, "DONOWT"));
+        assert_eq!(w.parked, ["unmark 7000"]);
+        assert_eq!(v.drain_briefs(), [Brief::Clear]);
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn reset_removes_temporary_phone_objects_and_preserves_permanent_handles() {
+        let mut v = vm(
+            "10 (50,50,4) TELEPHONE 0 0\n11 1 (51,50,4) TELEPHONE 0 0\n-1\n\
+            0 RESET 0 0 0 0 0\n1 MPHONE 10 20 2 0 0\n\
+            20 DONOWT 0 0 0 0 0\n21 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            block: Some((51, 50)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(v.phones.len(), 1);
+        assert_eq!(v.phones[0].block, [51, 50, 4]);
+        assert_eq!(on(&v), (21, "DONOWT"));
+    }
+
+    #[test]
+    fn mphone_with_no_phones_ends_without_claiming_the_ring() {
+        let mut v = vm("10 (50,50,4) COUNTER 0 0\n-1\n0 MPHONE 10 0 2 0 40\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert!(v.running().is_empty());
+        assert!(!v.ringing && !v.phone_lock);
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn reset_releases_each_temporary_car_once_and_allows_another_job_to_spawn_it() {
+        let mut v = vm(
+            "5 1 (12,10,4) PARKED 31 0\n6 (10,10,4) FUTURECAR 18 256\n-1\n\
+            0 PARKED_ON 6 0 0 0 0\n1 RESET 0 0 0 0 10\n2 RESET 0 0 0 0 0\n\
+            3 PARKED_ON 6 0 0 0 0\n4 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        v.place_parked(&mut w);
+        frames(&mut v, &mut w, 4);
+        assert_eq!(on(&v), (4, "DONOWT"));
+        assert_eq!(w.parked, ["unmark 7001"]);
+        assert_eq!(v.bound_car(0), Some(0));
+        assert_eq!(v.bound_car(1), Some(2));
+        assert_eq!((w.made[2].model, w.made[2].turn), (18, 256));
+        assert_eq!(w.paid, [10]);
+        assert!(v.drain_briefs().is_empty());
+    }
+
+    #[test]
+    fn the_phone_rings_twice_every_36_frames_and_stops_out_of_reach() {
+        let mut v = vm(PHONES);
+        let mut w = Fake {
+            block: Some((50, 53)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 25);
+        assert_eq!(v.cmds[1].p[3], -1, "the first ring, at 0");
+        assert_eq!(w.phone_rings, vec![[50, 50, 4]]);
+        frames(&mut v, &mut w, 9);
+        assert_eq!(v.cmds[1].p[3], 25, "the second, at -10");
+        assert_eq!(w.phone_rings, vec![[50, 50, 4], [50, 50, 4]]);
+        w.block = Some((66, 50));
+        frames(&mut v, &mut w, 1);
+        assert!(jobs(&v).iter().all(|j| j.2 != "MPHONE"), "the slot is free");
+        assert!(!v.ringing);
+        assert_eq!(
+            v.triggers[0].state,
+            TriggerState::Started,
+            "and its trigger is not re-armed"
+        );
+        // The PHONE_TOGG re-arms it between 3 and 5 blocks out.
+        w.block = Some((54, 50));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.triggers[0].state, TriggerState::Armed);
+    }
+
+    #[test]
+    fn mphones_waits_out_the_lock_and_a_driver_of_model_47() {
+        let mut v = vm(PHONES);
+        // Near the phones, but not on one.
+        let mut w = Fake {
+            block: Some((50, 52)),
+            car: Some(47),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert!(jobs(&v).iter().all(|j| j.1 != 100));
+        w.car = None;
+        v.phone_lock = true;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.triggers[0].state, TriggerState::Firing, "it waits firing");
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.triggers[0].state, TriggerState::Armed, "put back");
+        v.phone_lock = false;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.triggers[0].state, TriggerState::Started);
+        assert!(jobs(&v).iter().any(|j| j.1 == 100));
+    }
+
+    #[test]
+    fn goto_waits_outside_either_edge_and_pays_once_on_arrival() {
+        let mut v = vm("3 (191,255,320) FUTUREPED 0 0\n-1\n\
+            1 GOTO 3 8 -1 0 40\n8 DONOWT 0 -1 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        for pos in [(127, 192), (128, 191)] {
+            w.at = Some(pos);
+            frames(&mut v, &mut w, 50);
+            assert_eq!(on(&v), (1, "GOTO"));
+            assert!(w.paid.is_empty());
+        }
+        w.at = Some((128, 192));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (8, "DONOWT"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.paid, [40]);
+    }
+
+    #[test]
+    fn goto_rechecks_a_moving_target_on_the_expiry_frame_while_driving() {
+        let mut v = vm("3 (100,100,4) FUTURECAR 18 0\n-1\n\
+            1 PARKED_ON 3 0 0 0 0\n2 GOTO 3 8 -1 2 60\n8 DONOWT 0 -1 0 0 0\n-1\n");
+        let mut w = Fake {
+            block: Some((10, 10)),
+            car: Some(7),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (2, "GOTO"));
+        let mut missed = v.clone();
+        frames(&mut missed, &mut w, 1);
+        assert!(missed.running().is_empty());
+        assert!(w.paid.is_empty());
+        w.made[0].at = (672 << 16, 672 << 16);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (8, "DONOWT"));
+        assert_eq!(w.paid, [60]);
+    }
+
+    #[test]
+    fn goto_section_102_takes_the_timeout_branch_on_frame_1500() {
+        let mut v = vm("200 (195,137,4) CORRECT_CAR_TRIG 3170 0 190\n-1\n\
+            3165 GOTO 200 -1 3220 1500 0\n3220 DONOWT 0 -1 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1499);
+        assert_eq!(on(&v), (3165, "GOTO"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (3220, "DONOWT"));
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn general_onscreen_takes_p2_with_pay_or_p3() {
+        // As Liberty City's opening has it: p3 is its own label.
+        let mut v = vm("3 (100,100,4) TELEPHONE 0 0\n-1\n\
+            5 GENERAL_ONSCREEN 3 0 5 0 40\n6 DONOWT 0 0 0 0 0\n-1\n");
+        // The view at rest reaches 261 pixels either side, edges in.
+        let phone = 100 * 64 + 32;
+        let mut w = Fake {
+            at: Some((phone - 262, phone)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 3);
+        assert_eq!(v.running(), vec![(0, 5, "GENERAL_ONSCREEN")]);
+        assert!(w.paid.is_empty());
+        w.at = Some((phone - 261, phone));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.running(), vec![(0, 6, "DONOWT")]);
+        assert_eq!(w.paid, vec![40]);
+    }
+
+    #[test]
+    fn general_onscreen_rechecks_a_moving_car_and_an_unspawned_ped() {
+        let mut v = vm(
+            "3 (100,100,4) FUTURECAR 18 0\n4 (672,672,256) FUTUREPED 0 0\n-1\n\
+            1 PARKED_ON 3 0 0 0 0\n2 GENERAL_ONSCREEN 3 3 2 0 20\n\
+            3 GENERAL_ONSCREEN 4 4 3 0 30\n4 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            block: Some((10, 10)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (2, "GENERAL_ONSCREEN"));
+        assert!(w.paid.is_empty());
+        w.made[0].at = (672 << 16, 672 << 16);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (4, "DONOWT"));
+        assert_eq!(w.paid, [20, 30]);
+    }
+
+    #[test]
+    fn powerup_on_reads_the_fallback_record_and_jumps_without_paying() {
+        let mut v = vm(
+            "7 (352,703,256) TARGET 2 30\n-1\n0 POWERUP_ON 9 2 0 0 500\n\
+            1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.crates, vec![([5, 10, 4], 2, 30)]);
+        assert_eq!(v.running(), vec![(0, 2, "DONOWT")]);
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn powerup_on_without_any_declarations_still_advances() {
+        let mut v = vm("-1\n0 POWERUP_ON 9 0 0 0 100\n1 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert!(w.crates.is_empty());
+        assert!(w.paid.is_empty());
+        assert_eq!(v.running(), vec![(0, 1, "DONOWT")]);
+    }
+
+    const ARROW_137: &str = "137 (7935,8736,256) TARGET 0 0\n-1\n\
+        0 ARROW 137 0 0 0 0\n1 DONOWT 0 0 0 0 0\n-1\n";
+
+    /// Liberty City's opening, as GTA8.EXE had it in mission_arrow.probe's
+    /// RAM dump: the player at (6752, 7648) on foot (depth 78), the arrow on
+    /// `137 TARGET` far off and out of view, so 32 + 78/4 = 51 pixels out.
+    #[test]
+    fn the_arrow_stands_where_the_original_put_it() {
+        let mut v = vm(ARROW_137);
+        let mut w = Fake {
+            at: Some((6752, 7648)),
+            depth: Some(78),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        let a = v.arrow.unwrap();
+        assert_eq!(a.target, [7935 << 16, 8736 << 16, 256 << 16]);
+        assert_eq!(a.ease, 0);
+        assert_eq!(a.at, Some((444_947_837, 503_494_081, 646)));
+        w.at = Some((6792, 7648));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.arrow.unwrap().at, Some((447_541_176, 503_523_967, 644)));
+    }
+
+    #[test]
+    fn the_arrow_eases_out_to_a_target_in_view_and_back() {
+        let mut v = vm(ARROW_137);
+        // 200 pixels west of it, in view: the arrow points east (768).
+        let mut w = Fake {
+            at: Some((7735, 8736)),
+            ..Fake::default()
+        };
+        let ease = |v: &Vm| v.arrow.unwrap().ease;
+        frames(&mut v, &mut w, 11);
+        assert_eq!(ease(&v), 88, "8 a frame");
+        frames(&mut v, &mut w, 1);
+        // d = 200 - 32 - 32 = 136 is within 88 + 32 + 20: it stops 32 short.
+        assert_eq!(ease(&v), 116);
+        let (x, y, a) = v.arrow.unwrap().at.unwrap();
+        assert_eq!((x >> 16, y >> 16, a), (7735 + 168, 8736, 768));
+        frames(&mut v, &mut w, 3);
+        assert_eq!(ease(&v), 116, "it stays");
+        // Out of view, it comes back 8 a frame, down to 0.
+        w.at = Some((7935 - 600, 8736));
+        frames(&mut v, &mut w, 14);
+        assert_eq!(ease(&v), 4);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(ease(&v), 0);
+        let (x, _, _) = v.arrow.unwrap().at.unwrap();
+        assert_eq!(x >> 16, 7935 - 600 + 52);
+    }
+
+    #[test]
+    fn arrow_off_and_reset_take_the_arrow_away() {
+        let mut v = vm("137 (7935,8736,256) TARGET 0 0\n-1\n\
+            0 ARROW 137 0 0 0 0\n1 ARROW_OFF 0 0 0 0 0\n2 ARROW 137 0 0 0 0\n\
+            3 RESET 0 0 0 0 0\n4 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert!(v.arrow.unwrap().at.is_some());
+        frames(&mut v, &mut w, 1);
+        assert!(v.arrow.is_none());
+        frames(&mut v, &mut w, 2);
+        assert!(v.arrow.is_none(), "RESET puts it out (0xfef50)");
+    }
+
+    /// The commands run in the player's own slot, from command 0.
+    fn on(vm: &Vm) -> (i32, &str) {
+        let (_, label, name) = vm.running()[0];
+        (label, name)
+    }
+
+    #[test]
+    fn brief_shows_its_text_by_the_phone_and_moves_on_without_pay() {
+        let mut v = vm("-1\n0 BRIEF 0 0 0 0 1002\n1 BRIEF 0 0 -5 40 999\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert_eq!(
+            v.drain_briefs(),
+            vec![Brief::Box {
+                icon: BriefKind::Phone,
+                key: 1002
+            }]
+        );
+        assert!(w.paid.is_empty(), "p5 is the text, not pay");
+        assert_eq!(on(&v), (1, "BRIEF"), "a key below 1000 stops the original");
+        assert!(v.drain_log().iter().any(|l| l.contains("1 BRIEF waits")));
+    }
+
+    #[test]
+    fn the_pager_and_the_big_card_show_and_cancel_briefing_takes_the_pager_down() {
+        let mut v = vm(
+            "-1\n0 P_BRIEF_TIMED 0 0 0 18 1500\n1 P_BRIEF 0 0 0 0 1400\n\
+            2 MESSAGE_BRIEF 0 0 0 0 2501\n3 CANCEL_BRIEFING 0 0 0 0 40\n\
+            4 P_BRIEF_TIMED 0 0 0 18 999\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 5);
+        assert_eq!(
+            v.drain_briefs(),
+            vec![
+                Brief::Pager {
+                    key: 1500,
+                    secs: Some(18)
+                },
+                Brief::Pager {
+                    key: 1400,
+                    secs: None
+                },
+                Brief::Big { key: 2501 },
+                Brief::PagerOff,
+            ]
+        );
+        assert_eq!(w.paid, vec![40], "CANCEL_BRIEFING alone pays");
+        assert_eq!(
+            on(&v),
+            (4, "P_BRIEF_TIMED"),
+            "a key below 1000 stops the original"
+        );
+    }
+
+    /// Liberty City's second job's call: `72 TELEPHONE` and `210 ANSWER`.
+    const CALL: &str = "72 1 (109,121,4) TELEPHONE 0 0\n-1\n\
+        0 ANSWER 72 0 420 10 2500\n1 DONOWT 0 0 0 0 0\n420 DONOWT 0 0 0 0 0\n-1\n";
+
+    #[test]
+    fn answer_rings_every_51_frames_and_takes_p3_after_p4_rings() {
+        let mut v = vm(CALL);
+        let mut w = Fake {
+            block: Some((100, 121)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.phone_rings, vec![[109, 121, 4]], "it rings at once");
+        assert_eq!(v.phones[0].frame, 3, "frame 2 arriving, rocked by the ring");
+        assert_eq!(v.procs[0].state, 19, "p4 + 10, less a ring");
+        assert_eq!(v.cmds[0].p[4], 1, "its p5 is a flag now");
+        frames(&mut v, &mut w, 50);
+        assert_eq!(w.phone_rings.len(), 1);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.phone_rings.len(), 2, "a ring every 51 frames");
+        assert_eq!(v.phones[0].frame, 2);
+        // The tenth ring is the last.
+        frames(&mut v, &mut w, 8 * 51 - 1);
+        assert_eq!(on(&v), (0, "ANSWER"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.phone_rings.len(), 10);
+        assert_eq!(on(&v), (420, "DONOWT"), "rung out: p3");
+        assert_eq!(v.phones[0].frame, 1, "still");
+        assert!(w.paid.is_empty(), "ANSWER never pays");
+    }
+
+    #[test]
+    fn answer_takes_p2_once_he_picks_it_up_on_foot() {
+        let mut v = vm(CALL);
+        let (x, y) = (109 * 64 + 32, 121 * 64 + 32);
+        let mut w = Fake {
+            at: Some((x + 16, y)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (0, "ANSWER"), "16 pixels off is too far");
+        w.at = Some((x + 15, y - 15));
+        w.car = Some(10);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (0, "ANSWER"), "not from a car");
+        w.car = None;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "DONOWT"));
+        assert_eq!(v.phones[0].frame, 1, "still");
+        assert_eq!(v.decls[0].handle, 0, "unlike MPHONE's, it keeps its handle");
+        assert!(!v.phone_lock && !v.ringing);
+        assert!(w.paid.is_empty());
+        assert_eq!(v.procs[0].x2, 47, "the counter stays where it was");
+    }
+
+    #[test]
+    fn the_ring_counter_carries_on_to_the_next_answer_in_the_slot() {
+        let mut v = vm(
+            "72 1 (109,121,4) TELEPHONE 0 0\n73 1 (120,121,4) TELEPHONE 0 0\n-1\n\
+            0 ANSWER 72 0 420 10 0\n1 ANSWER 73 0 420 10 0\n420 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            at: Some((109 * 64 + 32, 121 * 64 + 32)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "ANSWER"), "answered as it first rang");
+        w.at = None;
+        w.block = Some((100, 100));
+        w.phone_rings.clear();
+        frames(&mut v, &mut w, 50);
+        assert!(
+            w.phone_rings.is_empty(),
+            "the first phone's 50 frames run out"
+        );
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.phone_rings, vec![[120, 121, 4]]);
+    }
+
+    #[test]
+    fn answer_waits_on_a_phone_with_a_number_or_anything_else() {
+        let mut v = vm(
+            "72 1 (109,121,4) TELEPHONE 3 0\n73 (1,1,4) TARGET 0 0\n-1\n\
+            0 ANSWER 72 0 420 10 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (0, "ANSWER"));
+        assert!(w.phone_rings.is_empty());
+        assert!(
+            v.drain_log()
+                .iter()
+                .any(|l| l.contains("a phone with a number"))
+        );
+        let mut v = vm("73 (1,1,4) TARGET 0 0\n-1\n0 ANSWER 73 0 420 10 0\n-1\n");
+        frames(&mut v, &mut w, 1);
+        assert!(v.drain_log().iter().any(|l| l.contains("not a TELEPHONE")));
+    }
+
+    /// Liberty City's first job's car: `189 FUTURECAR`, model 18, turned 256.
+    const CAR_189: &str = "189 (167,97,4) FUTURECAR 18 256\n-1\n";
+
+    #[test]
+    fn parked_on_makes_the_futurecar_a_car_and_pays() {
+        let mut v = vm(&format!(
+            "{CAR_189}0 PARKED_ON 189 0 0 0 30\n1 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            w.made,
+            vec![FakeCar {
+                handle: 7000,
+                model: 18,
+                block: [167, 97, 4],
+                turn: 256,
+                at: ((167 * 64 + 32) << 16, (97 * 64 + 32) << 16),
+                health: 100,
+            }]
+        );
+        assert_eq!(v.cars, vec![7000]);
+        let d = &v.decls[0];
+        assert_eq!((d.kind, d.handle), (Some(DeclKind::Car), 0), "now a CAR");
+        assert_eq!(w.paid, vec![30]);
+        assert_eq!(on(&v), (1, "DONOWT"));
+    }
+
+    #[test]
+    fn parked_on_with_no_car_made_takes_p3_and_waits_on_other_kinds() {
+        let mut v = vm(&format!(
+            "{CAR_189}0 PARKED_ON 189 0 2 0 30\n1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake {
+            no_room: true,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "DONOWT"), "p3, unpaid");
+        assert!(w.paid.is_empty());
+        assert_eq!(v.decls[0].kind, Some(DeclKind::Futurecar), "still to make");
+        let mut v = vm("1 1 (10,10,4) TRIGGER 100 0\n-1\n0 PARKED_ON 1 0 0 0 0\n-1\n");
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (0, "PARKED_ON"), "a TRIGGER is no FUTURECAR");
+    }
+
+    #[test]
+    fn arrow_marks_unspawned_targets_in_their_declared_units() {
+        for (declaration, target) in [
+            ("(385,703,256) FUTUREPED 0 0", [385, 703, 256]),
+            ("(384,704,256) FUTUREPED 0 0", [416, 736, 256]),
+            ("(6,11,4) DUMMY 0 0", [416, 736, 256]),
+            ("(6,11,4) FUTURECAR 18 256", [416, 736, 256]),
+        ] {
+            let mut v = vm(&format!(
+                "12 {declaration}\n-1\n0 ARROW 12 2 0 0 30\n1 END 0 0 0 0 0\n\
+                 2 ARROW -1 3 0 0 10\n3 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 1);
+            let arrow = v.arrow.unwrap();
+            assert_eq!(arrow.follows, Follows::Point);
+            assert_eq!(arrow.target, target.map(|p| p << 16));
+            assert_eq!(on(&v), (2, "ARROW"));
+            frames(&mut v, &mut w, 1);
+            assert!(v.arrow.is_none());
+            assert_eq!(w.paid, [30, 10]);
+        }
+    }
+
+    #[test]
+    fn arrow_at_mission_tanker_uses_its_position_and_continues() {
+        let mut v = vm("230 (159,133,4) FUTURECAR 44 512\n-1\n\
+            0 PARKED_ON 230 0 0 0 0\n1 ARROW 230 0 0 0 0\n\
+            2 STEAL 230 0 0 0 5000\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        w.made[0].at = (10001 << 16, 8501 << 16);
+        frames(&mut v, &mut w, 1);
+        let a = v.arrow.unwrap();
+        assert_eq!(a.follows, Follows::Point);
+        assert_eq!(a.target, [10001 << 16, 8501 << 16, 256 << 16]);
+        assert!(a.at.is_some());
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "STEAL"));
+        w.made[0].at = (0, 0);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            v.arrow.unwrap().target,
+            a.target,
+            "ARROW records a fixed position"
+        );
+    }
+
+    #[test]
+    fn arrowcar_follows_the_car_and_is_not_drawn_while_he_drives_it() {
+        // He stands at block (10, 10)'s centre, (672, 672); the car is two
+        // blocks east.
+        let mut v = vm("189 (12,10,4) FUTURECAR 18 256\n-1\n\
+            0 PARKED_ON 189 0 0 0 0\n1 ARROWCAR 189 0 0 0 20\n2 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake {
+            block: Some((10, 10)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(w.paid, vec![20], "ARROWCAR pays p5");
+        let a = v.arrow.unwrap();
+        assert_eq!(a.follows, Follows::Car(0));
+        assert_eq!([a.target[0] >> 16, a.target[1] >> 16], [800, 672]);
+        assert_eq!(a.at.unwrap().2, 768, "east");
+        // The car moves north of him: the arrow turns to it.
+        w.made[0].at = (672 << 16, 400 << 16);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.arrow.unwrap().at.unwrap().2, 0, "north");
+        // At its wheel his position is the car's: the original skips it.
+        w.driving = Some(7000);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.arrow.unwrap().at, None);
+        w.driving = None;
+        frames(&mut v, &mut w, 1);
+        assert!(v.arrow.unwrap().at.is_some());
+    }
+
+    #[test]
+    fn steal_waits_for_him_at_the_wheel_then_pays() {
+        let mut v = vm(&format!(
+            "{CAR_189}0 PARKED_ON 189 0 0 0 0\n1 STEAL 189 0 -1 0 5000\n2 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 50);
+        assert_eq!(on(&v), (1, "STEAL"), "with no p4 it waits for good");
+        w.driving = Some(1);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "STEAL"), "some other car");
+        w.driving = Some(7000);
+        w.health = Some(0);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "STEAL"));
+        assert!(w.paid.is_empty());
+        assert_eq!(w.steal_sounds, 0);
+        w.health = Some(100);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert_eq!(w.steal_sounds, 1);
+        assert_eq!(w.paid, vec![5000]);
+    }
+
+    #[test]
+    fn steal_with_p4_takes_p3_p4_frames_after_arriving() {
+        let mut v = vm(&format!(
+            "{CAR_189}0 PARKED_ON 189 0 0 0 0\n1 STEAL 189 0 3 3 5000\n\
+             2 DONOWT 0 0 0 0 0\n3 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        // Frame 1 makes the car; STEAL runs on frames 2, 3 and 4.
+        frames(&mut v, &mut w, 3);
+        assert_eq!(on(&v), (1, "STEAL"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (3, "DONOWT"), "p3, unpaid");
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn bank_alarm_uses_p4_and_advances_without_pay_even_when_full() {
+        let mut v = vm("241 (128,141,3) DUMMY 0 0\n242 (35,61,4) DUMMY 0 0\n-1\n\
+             0 BANK_ALARM_ON 242 20 99 241 37\n10 DONOWT 0 0 0 0 0\n\
+             20 BANK_ALARM_ON 0 0 99 241 51\n21 BANK_ALARM_ON 0 0 99 242 73\n\
+             22 BANK_ALARM_ON 0 0 99 242 73\n23 BANK_ALARM_ON 0 0 99 242 73\n\
+             24 BANK_ALARM_ON 0 -1 99 241 37\n99 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (20, "BANK_ALARM_ON"));
+        assert_eq!(v.bank_alarms[0], Some([8224, 9056, 192]));
+        frames(&mut v, &mut w, 5);
+        let first = Some([8224, 9056, 192]);
+        let second = Some([2272, 3936, 256]);
+        assert_eq!(v.bank_alarms, [first, first, second, second, second]);
+        assert_eq!(v.decls[v.decl_index(241)].second, -1);
+        assert!(!v.procs[0].in_use);
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn liberty_city_freeze_timed_runs_the_mobile_brief_on_the_next_frame() {
+        let mut v = vm(
+            "-1\n4100 FREEZE_TIMED 25 0 0 0 0\n4102 MOBILE_BRIEF 0 0 0 0 1097\n\
+            4103 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (4102, "MOBILE_BRIEF"));
+        assert_eq!(v.freeze_timer, 24);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            v.drain_briefs(),
+            [Brief::Box {
+                icon: BriefKind::Mobile,
+                key: 1097
+            }]
+        );
+        frames(&mut v, &mut w, 22);
+        assert_eq!(v.freeze_timer, 1);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(v.freeze_timer, 0);
+    }
+
+    #[test]
+    fn freeze_timed_replaces_the_signed_timer_and_pays_on_the_success_branch() {
+        let mut v = vm("-1\n1 FREEZE_TIMED 500 10 99 0 37\n99 DONOWT 0 -1 0 0 0\n\
+            10 FREEZE_TIMED 3 11 99 0 13\n11 FREEZE_TIMED 0 12 99 0 7\n\
+            12 FREEZE_TIMED -7 -1 99 0 0\n-1\n");
+        let mut w = Fake::default();
+        for expected in [499, 2, 0, -7, -7] {
+            frames(&mut v, &mut w, 1);
+            assert_eq!(v.freeze_timer, expected);
+        }
+        assert_eq!(w.paid, [37, 13, 7]);
+    }
+
+    #[test]
+    fn bank_alarm_off_uses_the_remembered_slot_and_pays_even_when_silent() {
+        let mut v = vm("241 (128,141,3) DUMMY 0 0\n242 (35,61,4) DUMMY 0 0\n\
+            243 (128,141,3) DUMMY 0 0\n-1\n0 BANK_ALARM_ON 0 0 0 241 0\n\
+            1 BANK_ALARM_ON 0 0 0 242 0\n2 BANK_ALARM_ON 0 0 0 241 0\n\
+            3 BANK_ALARM_OFF 243 365 99 242 37\n99 DONOWT 0 0 0 0 0\n\
+            365 BANK_ALARM_OFF 241 0 0 0 0\n370 BANK_ALARM_OFF 241 0 99 0 53\n\
+            371 BANK_ALARM_ON 0 0 0 242 0\n372 BANK_ALARM_OFF 241 -1 99 0 7\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 4);
+        let first = Some([8224, 9056, 192]);
+        let second = Some([2272, 3936, 256]);
+        assert_eq!(on(&v), (365, "BANK_ALARM_OFF"));
+        assert_eq!(v.bank_alarms, [first, second, first, None, None]);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (370, "BANK_ALARM_OFF"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.bank_alarms, [first, second, None, None, None]);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.bank_alarms[2], second);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.bank_alarms, [first, second, None, None, None]);
+        assert!(!v.procs[0].in_use);
+        assert_eq!(w.paid, [37, 53, 7]);
+    }
+
+    #[test]
+    fn arrowped_placement_after_the_ped_boards_matches_the_dos_capture() {
+        let mut v = vm(
+            "252 (6800,7790,256) FUTUREPED 0 512\n-1\n0 ARROWPED 252 0 -1 0 0\n1 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            at: Some((6816, 7840)),
+            depth: Some(78),
+            ped: Some([6800 << 16, 7790 << 16, 254 << 16]),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        // In the probe CHANGE_PED_TYPE 2 sent him to a car. At state 7
+        // his slot still held this position, just beyond the view rectangle.
+        w.ped = Some([6818 << 16, 7641 << 16, 254 << 16]);
+        frames(&mut v, &mut w, 20);
+        let (x, y, _) = v.arrow.unwrap().at.unwrap();
+        assert_eq!((x, y), (446_713_878, 510_460_006));
+    }
+
+    #[test]
+    fn arrowped_reads_the_raw_slot_and_only_minus_one_preserves_the_marker() {
+        for (kind, nums, expected) in [
+            ("FUTUREPED", "-1 0", Follows::Point),
+            ("FUTUREPED", "0 512", Follows::Ped(0)),
+            ("FUTUREPED", "99 0", Follows::Ped(99)),
+            ("DUMMY", "0 12", Follows::Ped(12)),
+            ("FUTURECAR", "18 256", Follows::Ped(18)),
+        ] {
+            let mut v = vm(&format!(
+                "250 (6900,7800,256) TARGET 0 0\n252 (6800,7790,256) {kind} {nums}\n-1\n\
+                 0 ARROW 250 0 -1 0 0\n10 ARROWPED 252 20 99 0 37\n\
+                 99 DONOWT 0 0 0 0 0\n20 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 2);
+            assert_eq!(v.arrow.unwrap().follows, expected);
+            assert_eq!(on(&v), (20, "DONOWT"));
+            assert_eq!(w.paid, [37]);
+        }
+    }
+
+    #[test]
+    fn arrowcar_without_a_bound_car_preserves_the_marker_and_advances() {
+        for kind in ["FUTURECAR", "DUMMY", "TARGET", "HELLS"] {
+            let mut v = vm(&format!(
+                "10 (12,10,4) FUTURECAR 18 0\n11 (20,10,4) {kind} 0 0\n-1\n\
+                 0 PARKED_ON 10 0 0 0 0\n1 ARROW 10 0 0 0 0\n2 ARROWCAR 11 4 0 0 20\n\
+                 3 END 0 0 0 0 0\n4 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 2);
+            let before = v.arrow.unwrap();
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (4, "DONOWT"));
+            assert_eq!(w.paid, [20]);
+            assert_eq!(v.arrow.unwrap().follows, Follows::Point);
+            assert_eq!(v.arrow.unwrap().target, before.target);
+        }
+    }
+
+    #[test]
+    fn steal_times_out_on_an_unbound_target_while_driving_another_car() {
+        for kind in ["FUTURECAR", "HELLS", "DUMMY", "TARGET"] {
+            let mut v = vm(&format!(
+                "189 (12,10,4) FUTURECAR 18 0\n293 (106,119,4) {kind} 0 0\n-1\n\
+                 0 PARKED_ON 189 0 0 0 0\n1 STEAL 293 2 3 2 5000\n\
+                 2 END 0 0 0 0 0\n3 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake {
+                driving: Some(7000),
+                ..Fake::default()
+            };
+            frames(&mut v, &mut w, 2);
+            assert_eq!(on(&v), (1, "STEAL"));
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (3, "DONOWT"), "{kind}");
+            assert!(w.paid.is_empty());
+            assert_eq!(w.steal_sounds, 0);
+        }
+    }
+
+    /// Liberty City's player: `294 PLAYER`, beside car 293.
+    const PLAYER_294: &str = "294 1 (105,119,4) PLAYER 293 256\n";
+
+    #[test]
+    fn is_ped_in_car_asks_after_his_ped_and_its_cars_model() {
+        let script = format!(
+            "{PLAYER_294}-1\n0 IS_PED_IN_CAR 294 0 3 -1 10\n1 IS_PED_IN_CAR 294 0 3 18 10\n\
+             2 DONOWT 0 0 0 0 0\n3 DONOWT 0 0 0 0 0\n-1\n"
+        );
+        let mut v = vm(&script);
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (3, "DONOWT"), "on foot: p3");
+        let mut v = vm(&script);
+        w.in_car = Some(18);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (2, "DONOWT"), "any car, then model 18");
+        assert_eq!(w.paid, vec![10, 10]);
+        let mut v = vm(&script);
+        w.in_car = Some(5);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (3, "DONOWT"), "not model 18: p3");
+    }
+
+    #[test]
+    fn is_ped_in_car_takes_failure_for_an_unbound_target() {
+        for kind in ["FUTUREPED", "DUMMY"] {
+            let mut v = vm(&format!(
+                "{PLAYER_294}252 1 (8224,9056,256) {kind} 0 512\n-1\n\
+                 341 IS_PED_IN_CAR 252 342 340 -1 10\n\
+                 342 DONOWT 0 0 0 0 0\n340 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake {
+                in_car: Some(18),
+                ..Fake::default()
+            };
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (340, "DONOWT"), "{kind}");
+            assert!(w.paid.is_empty());
+        }
+    }
+
+    #[test]
+    fn check_car_asks_whether_he_is_in_the_car() {
+        let script = format!(
+            "{CAR_189}0 PARKED_ON 189 0 0 0 0\n1 CHECK_CAR 189 0 3 -1 7\n\
+             2 DONOWT 0 0 0 0 0\n3 DONOWT 0 0 0 0 0\n-1\n"
+        );
+        let mut v = vm(&script);
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (3, "DONOWT"), "not in it: p3");
+        let mut v = vm(&script);
+        w.made.clear();
+        w.driving = Some(7000);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert_eq!(w.paid, vec![7]);
+    }
+
+    #[test]
+    fn check_car_reads_the_named_parked_car_and_its_current_paint() {
+        let mut v = vm(
+            "293 1 (106,119,4) PARKED 31 256\n294 (107,119,4) PARKED 31 0\n\
+            -1\n0 CHECK_CAR 293 2 1 3 7\n1 CHECK_CAR 293 2 1 3 7\n\
+            2 CHECK_CAR 293 3 2 0 9\n3 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        v.place_parked(&mut w);
+        v.place_parked(&mut w);
+        assert_eq!(v.cars, vec![7000, 7001]);
+        assert_eq!(
+            (w.made[0].block, w.made[0].model, w.made[0].turn),
+            ([106, 119, 4], 31, 256)
+        );
+        w.driving = Some(7001);
+        w.colour = Some(2);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "CHECK_CAR"));
+        w.driving = Some(7000);
+        w.colour = Some(1);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "CHECK_CAR"));
+        assert!(w.paid.is_empty());
+        w.colour = Some(2);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "CHECK_CAR"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "CHECK_CAR"));
+        assert_eq!(w.paid, vec![7]);
+        w.colour = None;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (3, "DONOWT"));
+        assert_eq!(w.paid, vec![7, 9]);
+    }
+
+    #[test]
+    fn check_car_takes_failure_when_the_target_has_no_car() {
+        for kind in ["FUTURECAR", "HELLS", "PARKED"] {
+            let mut v = vm(&format!(
+                "189 (10,10,4) {kind} 0 0\n-1\n\
+                0 CHECK_CAR 189 1 2 -1 7\n1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake {
+                no_room: true,
+                ..Fake::default()
+            };
+            v.place_parked(&mut w);
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (2, "DONOWT"), "{kind}");
+            assert!(w.paid.is_empty());
+        }
+    }
+
+    #[test]
+    fn dead_arrested_polls_until_death_or_arrest_without_paying() {
+        for arrested in [false, true] {
+            let mut v = vm(&format!(
+                "{PLAYER_294}-1\n6840 DEAD_ARRESTED 294 0 6840 -1 40\n6841 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 3);
+            assert_eq!(on(&v), (6840, "DEAD_ARRESTED"));
+            if arrested {
+                w.arrested = true;
+            } else {
+                w.health = Some(0);
+            }
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (6841, "DONOWT"));
+            assert!(w.paid.is_empty());
+        }
+    }
+
+    #[test]
+    fn dead_arrested_requires_a_player_target() {
+        let mut v = vm(&format!(
+            "{CAR_189}0 DEAD_ARRESTED 189 1 2 0 40\n1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake {
+            health: Some(0),
+            arrested: true,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn is_goal_dead_waits_for_the_car_or_him_to_go() {
+        // A FUTURECAR not yet made has the default health, 100: p3.
+        let mut v = vm(&format!(
+            "{CAR_189}0 IS_GOAL_DEAD 189 0 0 0 0\n1 PARKED_ON 189 0 0 0 0\n\
+             2 IS_GOAL_DEAD 189 0 2 0 40\n3 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 5);
+        assert_eq!(on(&v), (2, "IS_GOAL_DEAD"), "the car is whole");
+        w.made[0].health = 0;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (3, "DONOWT"), "written off");
+        assert_eq!(w.paid, vec![40]);
+        let mut v = vm(&format!(
+            "{PLAYER_294}-1\n0 IS_GOAL_DEAD 294 0 0 0 0\n1 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        w.health = Some(0);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (1, "DONOWT"), "he is dead");
+    }
+
+    #[test]
+    fn is_goal_dead_distinguishes_unspawned_targets_from_removed_cars() {
+        for kind in ["MODEL", "PED", "HELLS", "PARKED"] {
+            let mut v = vm(&format!(
+                "293 (106,119,4) {kind} 31 0\n-1\n\
+                 150 IS_GOAL_DEAD 293 151 152 0 40\n\
+                 151 DONOWT 0 0 0 0 0\n152 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            v.place_parked(&mut w);
+            // The parked car had a fleet serial before it disappeared.
+            w.made.clear();
+            frames(&mut v, &mut w, 1);
+            if kind == "PARKED" {
+                assert_eq!(on(&v), (151, "DONOWT"));
+                assert_eq!(w.paid, vec![40]);
+            } else {
+                assert_eq!(on(&v), (152, "DONOWT"), "{kind}");
+                assert!(w.paid.is_empty());
+            }
+        }
+    }
+
+    /// Liberty City's first garage: door 191, on the east edge of
+    /// (114,104) at the original's height 3.
+    const DOOR_191: &str = "191 (114,104,3) DOOR 1 11 7\n-1\n";
+
+    #[test]
+    fn a_door_is_made_in_the_map_shut_and_off() {
+        let mut v = vm(&format!("{DOOR_191}0 DONOWT 0 0 0 0 0\n-1\n"));
+        let mut w = Fake::default();
+        v.place_doors(&mut w);
+        assert_eq!(w.doors, vec!["build [114, 104, 2] 1 7"]);
+        let d = &v.doors[0];
+        assert_eq!(
+            (d.state, d.on, d.first, d.frame),
+            (DoorState::Shut, false, 11, 0)
+        );
+        assert_eq!(
+            d.place.face(),
+            (115, 104, 2, false),
+            "the next block's west edge"
+        );
+    }
+
+    #[test]
+    fn garage_camera_selects_nearby_enabled_doors_on_the_same_layer() {
+        let mut v = vm(&format!("{DOOR_191}0 DONOWT 0 0 0 0 0\n-1\n"));
+        let pos = ((116_i64 * 32) << 16, (104_i64 * 32) << 16);
+        assert_eq!(v.garage_camera_target(pos.0, pos.1, 2), None);
+        v.doors[0].on = true;
+        for (facing, target) in [
+            (0, (114 * 32 - 5, 104 * 32 + 16)),
+            (1, (114 * 32 + 37, 104 * 32 + 16)),
+            (2, (114 * 32 + 16, 104 * 32 - 5)),
+            (3, (114 * 32 + 16, 104 * 32 + 37)),
+        ] {
+            v.doors[0].place.facing = facing;
+            v.doors[0].state = DoorState::Opening;
+            assert_eq!(
+                v.garage_camera_target(pos.0, pos.1, 2),
+                Some((target.0 << 16, target.1 << 16))
+            );
+        }
+        assert_eq!(v.garage_camera_target(pos.0, pos.1, 1), None);
+        assert_eq!(v.garage_camera_target((117_i64 * 32) << 16, pos.1, 2), None);
+    }
+
+    #[test]
+    fn the_door_opens_for_him_in_a_car_and_shuts_behind_him() {
+        let mut v = vm(&format!(
+            "{DOOR_191}0 DOOR_ON 191 0 0 0 0\n1 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        // On foot beside it: it stays shut.
+        let mut w = Fake {
+            block: Some((115, 104)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 3);
+        assert!(v.doors[0].on);
+        assert_eq!(v.doors[0].state, DoorState::Shut, "only for a car");
+        // In a car, two blocks off: it opens, a frame every 15.
+        w.car = Some(18);
+        w.block = Some((116, 104));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.doors[0].state, DoorState::Opening);
+        assert_eq!(w.doors, vec!["field", "wall false"]);
+        frames(&mut v, &mut w, 15);
+        assert_eq!(v.doors[0].frame, 1);
+        frames(&mut v, &mut w, 15 * 6 - 1);
+        assert_eq!(v.doors[0].state, DoorState::Opening);
+        frames(&mut v, &mut w, 1);
+        assert_eq!((v.doors[0].state, v.doors[0].frame), (DoorState::Open, 7));
+        assert_eq!(w.doors.last().map(String::as_str), Some("sound"));
+        // Three blocks in, out of its range but in the doorway: it stays.
+        w.block = Some((111, 104));
+        frames(&mut v, &mut w, 5);
+        assert_eq!(v.doors[0].state, DoorState::Open);
+        // Gone: it shuts, the wall back at once, the frames run backwards.
+        w.block = Some((120, 104));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            (v.doors[0].state, v.doors[0].frame),
+            (DoorState::Closing, 7)
+        );
+        assert_eq!(w.doors.last().map(String::as_str), Some("wall true"));
+        frames(&mut v, &mut w, 15 * 7);
+        assert_eq!((v.doors[0].state, v.doors[0].frame), (DoorState::Shut, 0));
+    }
+
+    #[test]
+    fn add_a_life_advances_from_11022_to_reset_kf() {
+        let mut v = vm("-1\n11022 ADD_A_LIFE 0 0 -1 -1 0\n11023 RESET_KF 0 0 -1 -1 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.lives, 1);
+        assert_eq!(on(&v), (11023, "RESET_KF"));
+    }
+
+    #[test]
+    fn liberty_city_opens_door_267_and_starts_survive_while_it_moves() {
+        let mut v = vm("267 (40,76,3) DOOR 0 11 7\n-1\n\
+            2548 DOOR_ON 267 0 0 0 0\n2549 OPEN_DOOR 267 0 0 0 0\n\
+            2550 SURVIVE 0 0 0 5 0\n2551 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert!(v.doors[0].on);
+        assert!(w.doors.is_empty());
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.doors, ["field", "wall false"]);
+        assert_eq!(on(&v), (2550, "SURVIVE"));
+        frames(&mut v, &mut w, 6);
+        assert_eq!(on(&v), (2551, "DONOWT"));
+        assert_eq!(v.doors[0].state, DoorState::Opening);
+    }
+
+    #[test]
+    fn open_door_restarts_from_every_state_and_leaves_automatic_operation_off() {
+        for state in [
+            DoorState::Shut,
+            DoorState::Opening,
+            DoorState::Open,
+            DoorState::Closing,
+        ] {
+            let mut v = vm("1 (40,76,3) DOOR 0 11 7\n2 (10,10,3) BARRIER 2 4 0\n\
+                3 (0,0,0) COUNTER 1 0\n-1\n0 OPEN_DOOR 3 2 -1 0 30\n\
+                1 END 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n");
+            let mut w = Fake::default();
+            v.doors[1].state = state;
+            v.doors[1].frame = 2;
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v), (2, "DONOWT"));
+            assert_eq!(w.paid, [30]);
+            assert_eq!(w.doors, ["field", "wall false"]);
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            assert!(!v.doors[1].on);
+            assert_eq!(
+                (v.doors[1].state, v.doors[1].frame),
+                (DoorState::Opening, 0)
+            );
+            frames(&mut v, &mut w, 3 * usize::from(DOOR_FRAME_DELAY));
+            assert_eq!((v.doors[1].state, v.doors[1].frame), (DoorState::Open, 3));
+            assert_eq!(w.paid, [30]);
+        }
+    }
+
+    #[test]
+    fn open_door_branches_on_the_handle_and_stops_at_an_absent_label() {
+        let mut v = vm("267 (40,76,3) DOOR 0 11 7\n1 (0,0,0) COUNTER -1 0\n\
+            2 (0,0,0) COUNTER 18 0\n-1\n0 OPEN_DOOR 1 -1 2 0 10\n\
+            2 OPEN_DOOR 2 3 -1 0 20\n3 OPEN_DOOR 999 -1 -1 0 40\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "OPEN_DOOR"));
+        assert!(w.paid.is_empty());
+        frames(&mut v, &mut w, 3);
+        assert_eq!(on(&v), (3, "OPEN_DOOR"));
+        assert_eq!(w.paid, [20]);
+        assert!(w.doors.is_empty());
+    }
+
+    #[test]
+    fn close_door_shuts_it_whatever_it_was_doing_and_pays() {
+        let mut v = vm(&format!(
+            "{DOOR_191}0 CLOSE_DOOR 191 0 0 0 5\n1 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.doors[0].state, DoorState::Closing, "even from shut");
+        assert_eq!(w.paid, vec![5]);
+        assert_eq!(on(&v), (1, "DONOWT"));
+        frames(&mut v, &mut w, 15 * 7);
+        assert_eq!(v.doors[0].state, DoorState::Shut);
+    }
+
+    #[test]
+    fn older_checkpoint_adds_its_gate_once_and_keeps_the_existing_door_handle() {
+        let mut v = vm("1 (10,10,3) DOOR 0 11 7\n2 (30,30,3) BARRIER 0 4 0\n-1\n\
+            0 CLOSE_DOOR 2 0 -1 0 5\n1 DONOWT 0 0 0 0 0\n-1\n");
+        v.doors.truncate(1);
+        v.decls[1].handle = -1;
+        let mut w = Fake::default();
+        v.restore_gate_records(&mut w);
+        let builds = w.doors.clone();
+        v.restore_gate_records(&mut w);
+        assert_eq!(w.doors, builds);
+        assert_eq!(v.doors.len(), 2);
+        assert_eq!((v.decls[0].handle, v.decls[1].handle), (0, 1));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.doors[1].state, DoorState::Closing);
+        assert_eq!(v.doors[0].state, DoorState::Shut);
+        assert_eq!(w.paid, vec![5]);
+    }
+
+    #[test]
+    fn close_door_uses_the_gate_animation_and_branches_on_a_missing_door() {
+        let mut v = vm("3872 1 (61,195,3) BARRIER 2 4 0\n\
+            117 1 (65,155,3) SPECIFIC_DOOR 2 4 8 116 -1\n\
+            50 (10,10,3) COUNTER 0 0\n-1\n\
+            0 CLOSE_DOOR 3872 1 -1 0 10\n1 CLOSE_DOOR 117 2 -1 0 20\n\
+            2 CLOSE_DOOR 50 -1 3 0 40\n3 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        let gate = &v.doors[0];
+        assert_eq!((gate.first, gate.frame, gate.place.lid), (0, 3, 0));
+        let garage = &v.doors[1];
+        assert_eq!((garage.first, garage.frame, garage.place.lid), (4, 7, 8));
+        assert_eq!(w.paid, vec![10, 20]);
+        assert_eq!(on(&v), (3, "DONOWT"));
+        frames(&mut v, &mut w, 3 * usize::from(DOOR_FRAME_DELAY));
+        assert_eq!((v.doors[0].state, v.doors[0].frame), (DoorState::Shut, 0));
+        assert_eq!(v.doors[1].state, DoorState::Closing);
+    }
+
+    #[test]
+    fn speech_brief_shows_its_text_by_the_talk_icon() {
+        let mut v = vm("-1\n0 SPEECH_BRIEF 0 0 0 0 1004\n1 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            v.drain_briefs(),
+            vec![Brief::Box {
+                icon: BriefKind::Talk,
+                key: 1004
+            }]
+        );
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn park_takes_the_car_in_and_pays_once_he_is_out() {
+        let mut v = vm(&format!(
+            "{}189 (167,97,4) FUTURECAR 18 256\n-1\n\
+             0 PARKED_ON 189 0 0 0 0\n1 PARK 191 0 0 3 20000\n2 DONOWT 0 0 0 0 0\n-1\n",
+            DOOR_191.trim_end_matches("-1\n")
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert_eq!(on(&v), (1, "PARK"), "not in a car: it waits");
+        // At the wheel of car 189, still out by the car park.
+        w.driving = Some(7000);
+        w.in_car = Some(18);
+        frames(&mut v, &mut w, 3);
+        assert!(w.parked.is_empty());
+        // Into the door's block, coming in westwards: x below 114 * 64 + 32.
+        w.made[0].at = (7330 << 16, 6688 << 16);
+        frames(&mut v, &mut w, 1);
+        assert!(w.parked.is_empty(), "not far enough in");
+        w.made[0].at = (7327 << 16, 6688 << 16);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.parked, vec!["out at (7370,6688) facing 256"]);
+        assert!(w.paid.is_empty());
+        frames(&mut v, &mut w, 1);
+        assert_eq!(v.doors[0].state, DoorState::Closing);
+        assert_eq!(w.paid, vec![20000]);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert_eq!(w.parked.last().map(String::as_str), Some("unmark 7000"));
+        // The queue's clock has moved on past this frame: 11 frames.
+        frames(&mut v, &mut w, 10);
+        assert_eq!(w.parked.last().map(String::as_str), Some("unmark 7000"));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.parked.last().map(String::as_str), Some("remove 7000"));
+    }
+
+    #[test]
+    fn park_delivers_to_the_named_specific_door_or_barrier() {
+        for (gate, last_frame) in [("SPECIFIC_DOOR 1 11 7 189 -1", 7), ("BARRIER 1 4 0", 3)] {
+            let mut v = vm(&format!(
+                "1 (10,10,3) DOOR 0 11 7\n2 (114,104,3) {gate}\n\
+                 189 (114,104,4) FUTURECAR 18 0\n-1\n\
+                 0 PARKED_ON 189 0 0 0 0\n1 PARK 2 3 0 3 25\n\
+                 2 DONOWT 0 0 0 0 0\n3 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 1);
+            w.driving = Some(w.made[0].handle);
+            w.in_car = Some(18);
+            w.made[0].at = (7327 << 16, 6688 << 16);
+            frames(&mut v, &mut w, 3);
+            assert_eq!(on(&v), (3, "DONOWT"));
+            assert_eq!(v.doors[0].state, DoorState::Shut);
+            assert_eq!(
+                (v.doors[1].state, v.doors[1].frame),
+                (DoorState::Closing, last_frame)
+            );
+            assert_eq!(w.parked, ["out at (7370,6688) facing 256", "unmark 7000"]);
+            assert_eq!(w.paid, [25]);
+        }
+    }
+
+    #[test]
+    fn park_inside_reads_each_side() {
+        let door = (114 * 64, 104 * 64);
+        let mid = (114 * 64 + 32, 104 * 64 + 32);
+        // Westwards (3): past the door's line by half a car.
+        assert!(park_inside(3, (door.0 + 31, mid.1), 62, door));
+        assert!(!park_inside(3, (door.0 + 32, mid.1), 62, door));
+        assert!(
+            !park_inside(3, (door.0 + 31, mid.1), 130, door),
+            "a long car needs 64"
+        );
+        assert!(
+            !park_inside(3, (door.0 - 3 * 64, mid.1), 62, door),
+            "3 blocks past"
+        );
+        assert!(
+            !park_inside(3, (door.0 + 31, door.1 + 65), 62, door),
+            "off its line"
+        );
+        // Eastwards (1), northwards (0), southwards (2).
+        assert!(park_inside(1, (door.0 + 33, mid.1), 62, door));
+        assert!(park_inside(0, (mid.0, door.1 + 31), 62, door));
+        assert!(park_inside(2, (mid.0, door.1 + 33), 62, door));
+    }
+}

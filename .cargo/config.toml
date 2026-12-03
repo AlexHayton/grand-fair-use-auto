@@ -1,6 +1,6 @@
 [alias]
 # Every crate except the native binaries must build for the browser.
-wasm-check = "check --target wasm32-unknown-unknown --workspace --exclude gfa-native --exclude gfa-tool"
+wasm-check = "check --target wasm32-unknown-unknown --workspace --exclude ppc-native --exclude ppc-tool"
 # Plain `cargo test` needs nothing: unit tests and the simulation on small
 # maps built in memory. The rest are #[ignore]d and run with these:
 #

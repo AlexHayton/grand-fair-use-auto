@@ -1,4 +1,4 @@
-# gfa-tool probe-overlay camera_runway. Board from the driver's side,
+# ppc-tool probe-overlay camera_runway. Board from the driver's side,
 # accelerate east, coast, then brake and reverse on the same level road.
 # RAM sample addresses apply to the pinned GTA8.EXE/macOS DOSBox-X run.
 3500 tap esc 80

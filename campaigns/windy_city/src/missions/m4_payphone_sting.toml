@@ -1,5 +1,5 @@
 # Mission 4: The Precinct Payphone Sting (18th District -> Rush & Division -> Wells/18th -> Pilsen Alley)
-# Compiled by `gfa-tool pack` into GTADATA/MISSION.INI ([4]) and GTADATA/ENGLISH.FXT.
+# Compiled by `ppc-tool pack` into GTADATA/MISSION.INI ([4]) and GTADATA/ENGLISH.FXT.
 
 [section]
 id = 4
