@@ -411,7 +411,7 @@
       <div class="dl-links">
         <a id="dl-mac-arm" class="dl-btn" data-os="mac" rel="noopener noreferrer">macOS (Apple Silicon) .dmg</a>
         <a id="dl-mac-x64" class="dl-btn" data-os="mac" rel="noopener noreferrer">macOS (Intel) .dmg</a>
-        <a id="dl-win-exe" class="dl-btn" data-os="windows" rel="noopener noreferrer">Windows .exe</a>
+        <a id="dl-win-exe" class="dl-btn" data-os="windows" rel="noopener noreferrer">Windows installer (.exe)</a>
       </div>
       <details id="linux-install">
         <summary>Linux installation instructions</summary>
@@ -1062,7 +1062,7 @@
         const linuxUrl = `${dlBase}/${linuxArchive}`;
         $("dl-mac-arm").href = `${dlBase}/ppc-aarch64-apple-darwin.dmg`;
         $("dl-mac-x64").href = `${dlBase}/ppc-x86_64-apple-darwin.dmg`;
-        $("dl-win-exe").href = `${dlBase}/ppc-x86_64-pc-windows-msvc.exe`;
+        $("dl-win-exe").href = `${dlBase}/ppc-x86_64-pc-windows-msvc-setup.exe`;
         $("dl-linux-tar").href = linuxUrl;
 
         const cmd = `curl -fLO ${linuxUrl}\ntar -xzf ${linuxArchive}\n./payphone-city`;

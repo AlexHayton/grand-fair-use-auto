@@ -67,6 +67,12 @@ jobs:
           fi
           cargo build --release --target "${{ matrix.target }}" -p ppc-native -p ppc-tool
 
+      - name: Pack bundled Windy City assets
+        shell: bash
+        run: |
+          cargo run --release -p ppc-tool -- pack campaigns/windy_city
+          test -f campaigns/windy_city/dist/GTADATA/WINDY.CMP
+
       - name: Package archive (Unix)
         if: matrix.archive_ext == 'tar.gz'
         shell: bash
@@ -75,7 +81,9 @@ jobs:
           cp "target/${{ matrix.target }}/release/payphone-city" dist/stage/
           cp "target/${{ matrix.target }}/release/ppc-tool" dist/stage/
           cp LICENSE THIRD-PARTY.md dist/stage/
-          tar -C dist/stage -czf "dist/ppc-${{ matrix.target }}.tar.gz" payphone-city ppc-tool LICENSE THIRD-PARTY.md
+          cp -R campaigns/windy_city/dist dist/stage/windy_city
+          tar -C dist/stage -czf "dist/ppc-${{ matrix.target }}.tar.gz" \
+            payphone-city ppc-tool LICENSE THIRD-PARTY.md windy_city
 
       - name: Package DMG (macOS)
         if: matrix.os == 'macos-latest'
@@ -88,6 +96,7 @@ jobs:
           chmod +x "$APP/Contents/MacOS/payphone-city"
           cp LICENSE THIRD-PARTY.md "$APP/Contents/Resources/"
           cp assets/icon/payphone-city.icns "$APP/Contents/Resources/payphone-city.icns"
+          cp -R campaigns/windy_city/dist "$APP/Contents/MacOS/windy_city"
           cat > "$APP/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -131,8 +140,17 @@ jobs:
           Copy-Item "target/${{ matrix.target }}/release/payphone-city.exe" dist/stage/
           Copy-Item "target/${{ matrix.target }}/release/ppc-tool.exe" dist/stage/
           Copy-Item LICENSE, THIRD-PARTY.md dist/stage/
+          Copy-Item campaigns/windy_city/dist dist/stage/windy_city -Recurse
           Compress-Archive -Path dist/stage/* -DestinationPath "dist/ppc-${{ matrix.target }}.zip" -Force
           Copy-Item "target/${{ matrix.target }}/release/payphone-city.exe" "dist/ppc-${{ matrix.target }}.exe"
+
+      - name: Build Windows installer
+        if: matrix.archive_ext == 'zip'
+        shell: pwsh
+        run: |
+          choco install nsis --no-progress -y
+          $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          & $makensis /DAPP_OUT="dist/stage" /DOUT_FILE="$PWD\dist\ppc-${{ matrix.target }}-setup.exe" .github\installer\payphone-city.nsi
 
       - uses: actions/upload-artifact@v4
         with:
