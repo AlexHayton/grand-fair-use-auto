@@ -3299,6 +3299,59 @@ fn weapon_fire_rates_projectile_speed_and_splat_lifetime_match_original() {
 }
 
 #[test]
+fn a_right_hand_drive_car_is_got_into_and_out_of_on_its_right() {
+    use ppc_sim::cars::{door_point, door_side};
+
+    // London's G24 door records have a negative `rpx`: the door, its art and
+    // the get-in frames are all on the right.
+    let mut rhd = saloon();
+    rhd.doors[0].rpx = -24;
+    assert_eq!(door_side(&saloon()), -1);
+    assert_eq!(door_side(&rhd), 1);
+    // Facing south, the right flank is west.
+    let (dx, dy) = door_point(&rhd, 0, 0, 128);
+    assert_eq!((dx >> 16, dy >> 16), (-12, -3));
+
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    let mut w = world(&b, south(15, 15));
+    w.cars[0] = rhd;
+    // Parked south 20 px east of him: its door (west) faces him.
+    w.park(0, 20, 0, 128);
+    let car_x = standing(&w, 0).x;
+    w.step(press(Buttons::ENTER));
+    assert!(matches!(w.doing, Doing::Entering(e) if e.over.is_none()));
+    let mut saw_pull_angle = false;
+    for _ in 0..100 {
+        w.step(press(Buttons::NONE));
+        if w.doing == Doing::Driving {
+            break;
+        }
+        if let Doing::Entering(e) = w.doing
+            && e.walk_t >= e.walk_len
+        {
+            assert!(i64::from(w.player.x) < car_x, "at the west (right) door");
+            if w.player_frame() == Some(27) {
+                saw_pull_angle |= w.player.angle == 160;
+            }
+        }
+    }
+    assert_eq!(w.doing, Doing::Driving);
+    assert!(saw_pull_angle, "angle turns face + 32 at door pull (27)");
+
+    w.step(press(Buttons::ENTER));
+    assert!(matches!(w.doing, Doing::Exiting(_)));
+    run(&mut w, Buttons::NONE, 60);
+    assert_eq!(w.doing, Doing::OnFoot);
+    let car = standing(&w, 0);
+    assert!(
+        i64::from(w.player.x) < car.x - (8 << 16),
+        "out on the west (right) flank"
+    );
+    assert_eq!(w.player.angle, 160, "stands turned face + 32");
+}
+
+#[test]
 fn door_geometry_and_enter_exit_sequences() {
     use ppc_sim::cars::{ENTER_SEQ, PED_CAR_MARGIN, door_point};
     use ppc_sim::vehicle::CLASS_BIKE;

@@ -215,10 +215,20 @@ pub fn panel_delta(ci: &CarInfo, cx: i64, cy: i64, face: i32, hx: i64, hy: i64) 
     PANEL[side * 3 + third]
 }
 
-/// Which flank the door is on: -1 when the model has a door record (the
-/// side its door art opens on), +1 for a bike.
+/// Which flank the door is on, -1 for the body's left and +1 for its right:
+/// the sign of the first door record's `rpx` (lateral, `+` the driver's
+/// left). Every base-game record is positive, so its cars are left-hand
+/// drive; every record in London's G24 styles is negative, and their door
+/// deltas and get-in/get-out frames are mirrored to match (right-hand
+/// drive). `gta8_uk.exe`, whose GRY carries the base car table, gets in on
+/// the left, so the side comes from the table, not the build. A model with
+/// no door record gets +1.
 pub fn door_side(ci: &CarInfo) -> i64 {
-    if ci.doors.is_empty() { 1 } else { -1 }
+    match ci.doors.first() {
+        Some(d) if d.rpx < 0 => 1,
+        Some(_) => -1,
+        None => 1,
+    }
 }
 
 /// A body's half length and half width in world px.

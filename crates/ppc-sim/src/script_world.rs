@@ -608,7 +608,8 @@ impl ScriptWorld for World {
         let Some(car) = self.traffic.car_mut(serial) else {
             return DriverExit::NoDriver;
         };
-        let Some((x, y, layer, face, _)) = car.driver_exit_position() else {
+        let side = self.cars.get(car.model).map_or(-1, crate::cars::door_side);
+        let Some((x, y, layer, face, _)) = car.driver_exit_position(side) else {
             return DriverExit::NoDriver;
         };
         let Some(slot) = self.peds.spawn_mission_slot(x, y, layer, face, -1) else {
