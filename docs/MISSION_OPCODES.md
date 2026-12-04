@@ -242,7 +242,7 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 85 of them, 19010 of the 20130 lines (94.4%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 86 of them, 19174 of the 20130 lines (95.2%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 30 of them, 4270 of the 4568 lines (93.4%).
 
@@ -275,7 +275,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  98 | `KILL_SIDE_PROC`           |   179 |  79 | 100 |     0 |     0 |     0 |     0 | yes     |
 |  51 | `ARROWPED`                 |   170 |  19 |  12 |    32 |    36 |    35 |    36 | yes     |
 |  65 | `PLAIN_EXPL_BUILDING`      |   167 |  40 |   0 |     0 |    17 |    48 |    62 | yes     |
-| 114 | `PED_WEAPON`               |   164 |   0 |   1 |     4 |    39 |    21 |    99 |         |
+| 114 | `PED_WEAPON`               |   164 |   0 |   1 |     4 |    39 |    21 |    99 | yes     |
 | 133 | `IS_POWERUP_DONE`          |   158 |  18 |  18 |    20 |    22 |    38 |    42 | yes     |
 | 127 | `INCCOUNT`                 |   150 |  24 |  26 |    18 |    19 |    32 |    31 | yes     |
 | 135 | `FRENZY_BRIEF`             |   140 |   7 |   7 |    13 |    13 |    47 |    53 | yes     |

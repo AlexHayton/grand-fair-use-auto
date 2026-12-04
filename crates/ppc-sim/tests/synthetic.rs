@@ -658,6 +658,209 @@ fn change_ped_type_makes_gunmen_and_fleers_and_keeps_them_across_a_checkpoint() 
     }
 }
 
+/// A world on `ped_arena` running `[1]` with the player at (27,29) and
+/// the declarations and commands given, its script started.
+fn ped_scene(decls: &str, cmds: &str) -> World {
+    let text =
+        format!("[1]\nT, 22, nyc.cmp, 0,\n1 1\n2 1 (27,29,4) PLAYER 1 256\n{decls}-1\n{cmds}-1\n");
+    let section = &ppc_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut w = world(&ped_arena(), south(27, 29));
+    w.load_section(section);
+    assert!(w.start_mission());
+    w
+}
+
+/// Step `ticks`, counting the gunmen's shots by the log.
+fn count_shots(w: &mut World, ticks: u32) -> usize {
+    let mut n = 0;
+    for _ in 0..ticks {
+        w.step(TickInput::default());
+        n += w
+            .drain_log()
+            .iter()
+            .filter(|l| l.text.contains("ped: gunman"))
+            .count();
+    }
+    n
+}
+
+#[test]
+fn a_flamethrower_guard_puffs_from_afar_and_a_closing_one_burns_the_player() {
+    use ppc_sim::weapons::Kind;
+    // `ped_weapon.probe`: a type 21 and a type 24, each three blocks east
+    // of the player and given `PED_WEAPON 4` after his type, as the stock
+    // scripts order it.
+    let scene = |ty: i32| {
+        let mut w = ped_scene(
+            &format!("300 1 ({},{},256) FUTUREPED 0 0\n", px(30), px(29)),
+            &format!(
+                "10 PED_ON 300 0 -1 0 0\n11 CHANGE_PED_TYPE 300 0 -1 {ty} 2\n\
+                 12 PED_WEAPON 300 0 -1 4 0\n13 DONOWT 0 0 0 0 0\n"
+            ),
+        );
+        run(&mut w, Buttons::NONE, 20);
+        assert_eq!(w.peds.p[ped_slot(&w, 300)].weapon, 4);
+        w.drain_log();
+        w
+    };
+    let flames = |w: &World| {
+        w.weapons
+            .shots
+            .iter()
+            .filter(|s| s.alive && s.kind == Kind::Flame && s.owner.is_some())
+            .count()
+    };
+
+    // Standing, he puffs once about every 2.2 s, and from three blocks the
+    // puff goes out before it reaches the player.
+    let mut w = scene(21);
+    let health = w.health;
+    let mut seen = 0;
+    let mut shots = 0;
+    for _ in 0..600 {
+        shots += count_shots(&mut w, 1);
+        seen = seen.max(flames(&w));
+    }
+    assert!(
+        (5..=6).contains(&shots),
+        "one puff every 110 ticks: {shots}"
+    );
+    assert!(seen > 0, "he fires flames");
+    assert_eq!((w.burning, w.health), (0, health), "out of reach");
+    assert!((ped_block(&w, 300).0 - 30.5).abs() < 0.1, "he stands");
+
+    // Closing in, he stops half a block off and streams; the player burns.
+    let mut w = scene(24);
+    let health = w.health;
+    let mut burnt = false;
+    for _ in 0..400 {
+        count_shots(&mut w, 1);
+        burnt |= w.burning > 0;
+    }
+    let gx = ped_block(&w, 300).0;
+    let sx = f64::from(w.player.x) / f64::from(1 << 21);
+    assert!(gx - sx <= 0.5 + 0.05, "half a block off: {gx} vs {sx}");
+    assert!(burnt, "the stream sets him alight");
+    assert!(w.health < health);
+    let stream = count_shots(&mut w, 100);
+    assert!(stream >= 40, "a puff every other tick close in: {stream}");
+}
+
+#[test]
+fn a_friends_bullets_pass_through_the_player_to_kill_his_goal() {
+    use ppc_sim::peds::Killer;
+    // A guard two blocks east of the player fires west at a man two blocks
+    // west of him, through him. A friend's guard (43, excellent) does not
+    // hurt the player and kills the man; the enemy's (23) hits the player.
+    let scene = |ty: i32| {
+        let mut w = ped_scene(
+            &format!(
+                "300 1 ({},{},256) FUTUREPED 0 0\n301 1 ({},{},256) FUTUREPED 0 0\n",
+                px(29),
+                px(29),
+                px(25),
+                px(29)
+            ),
+            &format!(
+                "10 PED_ON 300 0 -1 0 0\n11 PED_ON 301 0 -1 0 0\n\
+                 12 CHANGE_PED_TYPE 301 0 -1 0 0\n13 CHANGE_PED_TYPE 300 0 -1 {ty} 301\n\
+                 14 DONOWT 0 0 0 0 0\n"
+            ),
+        );
+        run(&mut w, Buttons::NONE, 20);
+        w
+    };
+    let mut w = scene(43);
+    let (guard, man) = (
+        w.peds.p[ped_slot(&w, 300)].serial,
+        w.peds.p[ped_slot(&w, 301)].serial,
+    );
+    assert_eq!(w.peds.aims.get(&guard), Some(&ppc_sim::peds::Aim::Ped(man)));
+    let health = w.health;
+    let shots = count_shots(&mut w, 400);
+    assert!(shots > 0);
+    assert_eq!(w.health, health, "a friend's bullets pass through him");
+    assert_eq!(w.peds.killers.get(&man), Some(&Killer::Ped(guard)));
+    assert!(w.peds.aims.is_empty(), "his goal dead, he lowers his gun");
+
+    let mut w = scene(23);
+    let health = w.health;
+    count_shots(&mut w, 400);
+    assert!(w.health < health, "the enemy's bullets hit him");
+}
+
+#[test]
+fn a_type_12_guard_shoots_at_his_car_across_a_checkpoint() {
+    // `CHANGE_PED_TYPE <ped> 0 -1 12 <car>`: "Enemy Guard, shoots at
+    // vehicle TARGET" (Carnage3D's `docs/ped.txt`). He stands two blocks
+    // west of the car, with the player behind him.
+    let decls = format!(
+        "20 1 (33,29,4) PARKED 0 0\n300 1 ({},{},256) FUTUREPED 0 0\n",
+        px(31),
+        px(29)
+    );
+    let cmds = "10 PED_ON 300 0 -1 0 0\n11 CHANGE_PED_TYPE 300 0 -1 12 20\n\
+                12 DONOWT 0 0 0 0 0\n";
+    let mut w = ped_scene(&decls, cmds);
+    run(&mut w, Buttons::NONE, 20);
+    let guard = w.peds.p[ped_slot(&w, 300)].serial;
+    let Some(&ppc_sim::peds::Aim::Car(car)) = w.peds.aims.get(&guard) else {
+        panic!("he aims at the car: {:?}", w.peds.aims);
+    };
+    assert!(w.traffic.find_car(car).is_some());
+    let saved = w.checkpoint().unwrap();
+    let hash = w.hash();
+    for restored in [false, true] {
+        let mut w = if restored {
+            let mut fresh = ped_scene(&decls, cmds);
+            fresh.restore_checkpoint(&saved).unwrap();
+            assert_eq!(
+                fresh.peds.aims.get(&guard),
+                Some(&ppc_sim::peds::Aim::Car(car)),
+                "AIM1"
+            );
+            assert_eq!(fresh.hash(), hash, "the aim is in the hash");
+            fresh
+        } else {
+            w.clone()
+        };
+        let health = w.health;
+        let hits = w.weapons.stats.car;
+        assert!(count_shots(&mut w, 300) > 0, "restored: {restored}");
+        assert!(w.weapons.stats.car > hits, "his bullets hit the car");
+        assert_eq!(w.health, health, "and not the player behind him");
+    }
+}
+
+#[test]
+fn a_flame_gunman_after_the_players_car_burns_its_bodywork_not_him() {
+    use ppc_sim::peds::Goal;
+    // A type 13 ("will chase the TARGET") whose goal is the car the player
+    // sits in: he closes in on it as it is now, and his flames stop on the
+    // bodywork.
+    let mut w = world(&ped_arena(), south(27, 29));
+    w.put_in_car(0, 27, 29, 128);
+    let d = w.driven.as_ref().unwrap();
+    let (car, x, y, layer) = (d.serial, d.veh.ox, d.veh.oy, w.player.layer);
+    let g = w.peds.spawn_mission(x + (80 << 16), y, layer, 0).unwrap();
+    assert!(w.peds.change_type(g, 13, Goal::Car { serial: car, x, y }));
+    assert!(w.peds.set_weapon(g, 4));
+    let damage = w.driven.as_ref().unwrap().veh.damage;
+    let (mut shots, mut hurt, mut closest) = (0, false, i64::MAX);
+    for _ in 0..300 {
+        shots += count_shots(&mut w, 1);
+        let Some(d) = w.driven.as_ref() else { break };
+        hurt |= d.veh.damage > damage;
+        assert_eq!(w.burning, 0, "the car keeps the flames off him");
+        if let Some(p) = w.peds.p.iter().find(|p| p.alive && p.serial == g) {
+            closest = closest.min((p.x - d.veh.ox).abs() >> 16);
+        }
+    }
+    assert!(shots > 20, "he streams at the car: {shots}");
+    assert!(closest < 48, "he closed in on the car: {closest} px");
+    assert!(hurt, "the flames burn its bodywork");
+}
+
 /// A taxi: the style's model 22, which has a back door (a second door).
 fn taxi() -> CarInfo {
     let door = |rpy, rpx| CarDoor {
@@ -3190,13 +3393,13 @@ fn friendly_fire_groups_and_gouranga_bonus() {
     let c1 = w.peds.last.unwrap();
     assert_eq!(
         w.peds
-            .hit_segment(px, py + (10 << 16), 128, 20, 2, pl, Some(c0)),
+            .hit_segment(px, py + (10 << 16), 128, 20, 2, pl, Some(c0), true),
         None,
         "cops do not hit other cops"
     );
     assert_eq!(
         w.peds
-            .hit_segment(px, py + (10 << 16), 128, 20, 2, pl, None),
+            .hit_segment(px, py + (10 << 16), 128, 20, 2, pl, None, true),
         Some(c0),
         "player shots still hit cops"
     );
@@ -4388,5 +4591,811 @@ fn player_footsteps_emit_walk_and_run_sfx() {
     assert_eq!(
         ts_walk,
         vec![(7, snd::FOOTSTEP_WALK), (42, snd::FOOTSTEP_WALK)]
+    );
+}
+
+// ---- Police, traffic, services, trains and tracing on a small city ----
+
+/// The style's police car: model 4, as the traffic looks for.
+fn cop_car() -> CarInfo {
+    CarInfo {
+        model: ppc_sim::traffic::COP_MODEL,
+        ..saloon()
+    }
+}
+
+/// A grid of two-lane roads every 8 blocks over 4..=61 (blocks 4 and 5 of
+/// each 8, driving on the right: south at x % 8 = 4, north at 5, west at
+/// y % 8 = 4, east at 5), layer 2 on a floor, pavement between, junctions
+/// open every way. One patrol route (kind 0xff) starts at the west end of
+/// the y = 13 lane; the police station sits at `station`; district 0 covers
+/// the whole grid and its roadblock route (kind 0) has nodes on the four
+/// roads eighteen blocks out from (28, 28): off the screen, inside the fleet's
+/// square.
+fn grid_city(station: (u8, u8)) -> Cmp {
+    use ppc_formats::cmp::{BlockPos, District, Route};
+    let mut b = CmpBuilder::new(1);
+    let floor = Block {
+        faces: [0, 0, 0, 0, 1],
+        ..Block::default()
+    };
+    for x in 4..=61u8 {
+        for y in 4..=61u8 {
+            let lane = |v: u8| matches!(v % 8, 4 | 5);
+            let top = match (lane(x), lane(y)) {
+                (true, true) => block(ROAD | 0x0f),
+                (true, false) => block(ROAD | if x % 8 == 4 { 0x02 } else { 0x01 }),
+                (false, true) => block(ROAD | if y % 8 == 5 { 0x08 } else { 0x04 }),
+                _ => block(PAVEMENT),
+            };
+            b.set(x, y, 1, floor).set(x, y, 2, top);
+        }
+    }
+    let mut cmp = Cmp::parse(&b.build()).unwrap();
+    let at = |x, y| BlockPos { x, y, z: 2 };
+    cmp.routes.push(Route {
+        kind: 0xff,
+        nodes: vec![at(6, 13), at(20, 13)],
+    });
+    cmp.routes.push(Route {
+        kind: 0,
+        nodes: vec![at(28, 46), at(29, 10), at(46, 28), at(10, 29)],
+    });
+    cmp.locations[0][0] = at(station.0, station.1);
+    cmp.districts.push(District {
+        x: 4,
+        y: 4,
+        w: 58,
+        h: 58,
+        sample: 0,
+        name: "grid".into(),
+    });
+    cmp
+}
+
+fn city_world(station: (u8, u8), start: Start) -> World {
+    let mut w = World::new(
+        SimMap::new(grid_city(station), WallTiles::gta(1)),
+        vec![saloon(), bus(), cop_car()],
+        SimView::GAME,
+        start,
+    );
+    w.drain_log();
+    w
+}
+
+fn cops(w: &World, kind: u8) -> usize {
+    w.traffic.cars[..w.traffic.n]
+        .iter()
+        .filter(|c| !c.done && c.cop == kind)
+        .count()
+}
+
+/// Too far (more than 40 blocks) from (28, 28) to send reinforcements.
+const FAR_STATION: (u8, u8) = (60, 60);
+
+#[test]
+fn patrol_cars_give_chase_at_a_wanted_level_and_go_back_on_patrol_when_it_drops() {
+    let mut w = city_world(FAR_STATION, south(28, 28));
+    let patrol = cops(&w, 1);
+    assert!(patrol >= 1, "the 0xff route put a patrol car out");
+    assert_eq!(cops(&w, 2), 0);
+
+    w.score.force_level(2);
+    w.step(TickInput::default());
+    assert_eq!(w.traffic.wanted, 2);
+    assert_eq!(cops(&w, 2), patrol, "every patrol car is sent");
+    assert_eq!(w.traffic.stat_cops_sent, patrol as u64);
+
+    // They close in over the grid's roads.
+    let dist = |w: &World| {
+        let (px, py) = w.player.block();
+        w.traffic.cars[..w.traffic.n]
+            .iter()
+            .filter(|c| !c.done && c.cop == 2)
+            .map(|c| (c.block().0 - px).abs() + (c.block().1 - py).abs())
+            .min()
+            .unwrap()
+    };
+    let start = dist(&w);
+    run(&mut w, Buttons::NONE, 700);
+    assert!(
+        dist(&w) < start,
+        "a chaser came closer: {start} -> {}",
+        dist(&w)
+    );
+
+    // The heat gone, the chasers drop back to patrol at cruising speed.
+    w.score.heat = 0;
+    w.score.level = 0;
+    w.step(TickInput::default());
+    assert_eq!(cops(&w, 2), 0);
+    assert_eq!(cops(&w, 1), patrol);
+    assert_eq!(w.traffic.stat_cops_released, patrol as u64);
+    assert_eq!(w.traffic.n_cop_chasing, 0);
+}
+
+#[test]
+fn a_reinforcement_leaves_the_police_station_once_the_countdown_runs_out() {
+    use ppc_sim::traffic::COP_COUNTDOWN_FOOT;
+    let station = (44, 44);
+    let mut w = city_world(station, south(28, 28));
+    w.score.force_level(4);
+    let mut made_at = None;
+    for t in 0..COP_COUNTDOWN_FOOT + 20 {
+        w.step(TickInput::default());
+        if w.traffic.stat_cops_made > 0 {
+            made_at = Some(t);
+            break;
+        }
+    }
+    let t = made_at.expect("a reinforcement was made");
+    assert!(
+        t >= COP_COUNTDOWN_FOOT - 2,
+        "on foot the countdown is {COP_COUNTDOWN_FOOT} ticks: made at {t}"
+    );
+    // The new car chases from a road within six blocks of the station.
+    let new = w.traffic.cars[..w.traffic.n]
+        .iter()
+        .filter(|c| !c.done && c.cop == 2)
+        .max_by_key(|c| c.serial)
+        .unwrap();
+    let (bx, by) = new.block();
+    let (sx, sy) = (i32::from(station.0), i32::from(station.1));
+    assert!(
+        (bx - sx).abs() <= 6 && (by - sy).abs() <= 6,
+        "placed at ({bx},{by}), station ({sx},{sy})"
+    );
+    assert_eq!(w.traffic.n_cop_chasing, cops(&w, 2) as i32);
+}
+
+#[test]
+fn with_no_station_near_a_reinforcement_comes_from_just_outside_the_view() {
+    use ppc_sim::traffic::COP_COUNTDOWN_FOOT;
+    let mut w = city_world(FAR_STATION, south(28, 28));
+    w.score.force_level(4);
+    for _ in 0..COP_COUNTDOWN_FOOT + 5 {
+        w.step(TickInput::default());
+        if w.traffic.stat_cops_made > 0 {
+            break;
+        }
+    }
+    assert_eq!(w.traffic.stat_cops_made, 1, "a reinforcement was made");
+    let new = w.traffic.cars[..w.traffic.n]
+        .iter()
+        .filter(|c| !c.done && c.cop == 2)
+        .max_by_key(|c| c.serial)
+        .unwrap();
+    let serial = new.serial;
+    let (bx, by) = new.block();
+    let ring = (bx - 28).abs().max((by - 28).abs());
+    assert_eq!(ring, w.traffic.view_blocks + 6, "placed at ({bx},{by})");
+    // The same reinforcement stays in the chase.
+    run(&mut w, Buttons::NONE, 200);
+    let still = w.traffic.cars[..w.traffic.n]
+        .iter()
+        .any(|c| !c.done && c.cop == 2 && c.serial == serial);
+    assert!(still, "the reinforcement is still chasing");
+}
+
+#[test]
+fn wanted_level_three_puts_up_roadblocks_with_posted_cops_until_the_heat_is_dropped() {
+    use ppc_sim::script_world::ScriptWorld;
+    use ppc_sim::traffic::ROADBLOCK_TICKS;
+    let mut w = city_world(FAR_STATION, south(28, 28));
+    w.peds.clear();
+    w.score.force_level(2);
+    run(&mut w, Buttons::NONE, 50);
+    assert_eq!(w.traffic.stat_roadblocks, 0, "none below level 3");
+    assert_eq!(w.traffic.rb_zone, -1);
+
+    w.score.force_level(3);
+    w.step(TickInput::default());
+    assert_eq!(w.traffic.stat_roadblocks, 1);
+    assert_eq!(w.traffic.rb_zone, 0, "the district holding the player");
+    assert!(w.peds.cops_out() >= 1, "cops are posted at the roadblock");
+    let blocks = cops(&w, 4);
+    assert!(blocks >= 2, "cars across the exits: {blocks}");
+
+    // The cars stand across the road, eighteen blocks out, and stay there.
+    let across = |w: &World| -> Vec<(i32, i32)> {
+        w.traffic.cars[..w.traffic.n]
+            .iter()
+            .filter(|c| !c.done && c.cop == 4)
+            .map(|c| c.block())
+            .collect()
+    };
+    let placed = across(&w);
+    for &(bx, by) in &placed {
+        assert_eq!((bx - 28).abs().max((by - 28).abs()), 18, "({bx},{by})");
+    }
+    run(&mut w, Buttons::NONE, 100);
+    assert_eq!(across(&w), placed, "a roadblock does not drive off");
+
+    // Renewed every ROADBLOCK_TICKS while the player stays in the
+    // district, the old cars making way for the new.
+    run(&mut w, Buttons::NONE, ROADBLOCK_TICKS as u32 - 99);
+    assert_eq!(w.traffic.stat_roadblocks, 2);
+    assert!(cops(&w, 4) <= 4, "no pile-up: {}", cops(&w, 4));
+
+    // DROP_WANTED_LEVEL: the heat, the chase and the roadblocks go.
+    w.drop_wanted_level();
+    assert_eq!(w.traffic.rb_zone, -1);
+    assert_eq!(w.traffic.wanted, 0);
+    assert_eq!(cops(&w, 4), 0, "the roadblock cars are gone");
+    assert_eq!(cops(&w, 2), 0, "the chasers are recalled or dropped");
+    w.step(TickInput::default());
+    assert_eq!(w.score.level, 0);
+    assert_eq!(cops(&w, 2), 0);
+}
+
+#[test]
+fn city_traffic_keeps_to_the_grid_roads_and_replays_the_same() {
+    use ppc_sim::map::ground;
+    let run_city = || {
+        let mut w = city_world(FAR_STATION, south(28, 28));
+        let mut hashes = Vec::new();
+        for t in 0..3000u32 {
+            w.step(TickInput::default());
+            if t % 250 == 0 {
+                hashes.push(w.hash());
+                for c in w.traffic.cars[..w.traffic.n].iter().filter(|c| !c.done) {
+                    let (bx, by) = c.block();
+                    assert_eq!(
+                        w.map.ground_type(bx, by, c.layer),
+                        ground::ROAD,
+                        "car {} off the road at ({bx},{by}) tick {t}",
+                        c.serial
+                    );
+                }
+            }
+        }
+        let odo: i64 = w.traffic.cars[..w.traffic.n].iter().map(|c| c.odo).sum();
+        (hashes, odo, w.traffic.n)
+    };
+    let (a, odo, n) = run_city();
+    assert!(n >= 4, "the city has traffic: {n} cars");
+    assert!(odo > 2_000, "the fleet drove: {odo} px");
+    assert_eq!(a, run_city().0, "the same run gives the same hashes");
+}
+
+/// The fire engine scene of `fire_engine_dispatches_and_extinguishes_burning_wreck`,
+/// with a fire base at (12, 6), and the engine parked by the fire.
+fn fire_scene() -> World {
+    use ppc_formats::cmp::BlockPos;
+    let mut b = CmpBuilder::new(1);
+    let floor = Block {
+        faces: [0, 0, 0, 0, 1],
+        ..Block::default()
+    };
+    let mut road_s = block(ROAD);
+    road_s.type_map |= 0x03;
+    for x in 10..25 {
+        for y in 5..40 {
+            b.set(x, y, 1, floor).set(x, y, 2, road_s);
+        }
+    }
+    let mut cmp = Cmp::parse(&b.build()).unwrap();
+    cmp.locations[4][0] = BlockPos { x: 12, y: 6, z: 2 };
+    let mut w = World::new(
+        SimMap::new(cmp, WallTiles::gta(1)),
+        vec![
+            saloon(),
+            CarInfo {
+                model: 42,
+                ..saloon()
+            },
+        ],
+        SimView::GAME,
+        south(15, 20),
+    );
+    w.traffic.clear();
+    w.wreck_car_decl(999);
+    run(&mut w, Buttons::NONE, 10);
+    assert_eq!(w.service.stat_fire_sent, 1);
+    w
+}
+
+#[test]
+fn a_fire_engine_hoses_the_fire_knocks_down_a_ped_in_the_jet_and_goes_home() {
+    use ppc_sim::service::{FireState, HOSE_REACH_PX, SPRAY_FRAMES};
+    let mut w = fire_scene();
+    let ser = w.service.eng[0].car_serial;
+    let (fx, fy) = (w.service.eng[0].fire_x, w.service.eng[0].fire_y);
+    {
+        let c = w.traffic.car_mut(ser).unwrap();
+        c.x = fx;
+        c.y = fy - (3 << 21);
+        c.arrived = true;
+    }
+    w.step(TickInput::default());
+    assert_eq!(w.service.eng[0].state, FireState::Spraying);
+    let target = w.service.eng[0].target_serial;
+    let burning = |w: &mut World| w.traffic.car_mut(target).unwrap().fire_ticks;
+    let left = burning(&mut w);
+    assert!(
+        left > SPRAY_FRAMES,
+        "it would burn longer than the hose sprays: {left}"
+    );
+
+    // The jet: a puff every 18 px from the engine towards the fire, the
+    // last one its end.
+    let jets = w.service.water_jets(&w.traffic);
+    assert!(jets.len() >= 2, "{jets:?}");
+    assert!(jets.last().unwrap().end);
+    assert!(jets[..jets.len() - 1].iter().all(|j| !j.end));
+    let (cx, cy, cl, _, _) = w.traffic.find_car(ser).unwrap();
+    for j in &jets {
+        assert_eq!(j.layer, cl);
+        assert!(j.y > cy, "it sprays south, at the fire");
+        assert!(((j.x - cx).abs() + (j.y - cy).abs()) >> 16 <= HOSE_REACH_PX);
+    }
+
+    // A ped 48 px down the jet is knocked off his feet.
+    let g = w.peds.spawn_mission(cx, cy + (48 << 16), cl, 0).unwrap();
+    // Fleet aging takes one tick, then the hose takes four. The final
+    // tick of this fire must still be credited to the engine.
+    w.traffic.car_mut(target).unwrap().fire_ticks = 6;
+    w.step(TickInput::default());
+    let p = w.peds.p.iter().find(|p| p.serial == g).unwrap();
+    assert!(p.fall > 0, "the water knocked him down");
+
+    // Done spraying, it drives for its base; once out of sight it is gone.
+    run(&mut w, Buttons::NONE, SPRAY_FRAMES as u32);
+    assert_eq!(w.service.eng[0].state, FireState::Leaving);
+    assert_eq!(burning(&mut w), 0, "the hose put the fire out");
+    assert_eq!(w.service.stat_fires_out, 1, "the engine gets credit once");
+    assert!(w.service.water_jets(&w.traffic).is_empty());
+    w.traffic.car_mut(ser).unwrap().y += 60 << 21;
+    run(&mut w, Buttons::NONE, 2);
+    assert_eq!(w.service.eng[0].state, FireState::Idle);
+    assert!(w.traffic.find_car(ser).is_none());
+}
+
+#[test]
+fn a_wrecked_fire_engine_is_called_off_and_the_fire_is_not_sent_for_again() {
+    use ppc_sim::service::FireState;
+    let mut w = fire_scene();
+    let ser = w.service.eng[0].car_serial;
+    let target = w.service.eng[0].target_serial;
+    assert!(w.traffic.write_off(ser));
+    run(&mut w, Buttons::NONE, 30);
+    assert!(w.traffic.find_car(ser).is_none_or(|c| c.4), "wrecked");
+    assert_eq!(w.service.eng[0].state, FireState::Idle);
+    assert!(w.service.seen_fires.contains(&target), "remembered");
+    // The burning engine is a fire of its own, and the next engine is sent
+    // to it, not to the first fire again.
+    run(&mut w, Buttons::NONE, 60);
+    let sent: Vec<u64> = w
+        .service
+        .eng
+        .iter()
+        .filter(|e| e.state != FireState::Idle)
+        .map(|e| e.target_serial)
+        .collect();
+    assert_eq!(sent, [ser], "{sent:?}");
+    assert_eq!(w.service.stat_fire_sent, 2);
+}
+
+#[test]
+fn an_ambulance_is_called_off_when_wrecked_or_when_its_body_is_gone() {
+    use ppc_sim::service::AmbState;
+    let mut b = CmpBuilder::new(1);
+    let floor = Block {
+        faces: [0, 0, 0, 0, 1],
+        ..Block::default()
+    };
+    let mut road_s = block(ROAD);
+    road_s.type_map |= 0x03;
+    for x in 10..25 {
+        for y in 5..40 {
+            b.set(x, y, 1, floor).set(x, y, 2, road_s);
+        }
+    }
+    let mut cmp = Cmp::parse(&b.build()).unwrap();
+    // The hospital at the far end of the street, so the ambulance is a
+    // while on its way.
+    cmp.locations[1][0] = ppc_formats::cmp::BlockPos { x: 20, y: 38, z: 2 };
+    let mut w = World::new(
+        SimMap::new(cmp, WallTiles::gta(1)),
+        vec![
+            saloon(),
+            CarInfo {
+                model: 5,
+                ..saloon()
+            },
+        ],
+        SimView::GAME,
+        south(15, 12),
+    );
+    w.peds.clear();
+    let dispatch = |w: &mut World| {
+        let sent = w.service.stat_amb_sent;
+        for _ in 0..20 {
+            w.step(TickInput::default());
+            if w.service.stat_amb_sent > sent {
+                break;
+            }
+        }
+        let a = w
+            .service
+            .amb
+            .iter()
+            .position(|a| a.state == AmbState::ToScene);
+        a.expect("an ambulance on its way")
+    };
+    w.kill_ped_decl(999);
+    let a = dispatch(&mut w);
+    let ser = w.service.amb[a].car_serial;
+    assert!(w.traffic.write_off(ser));
+    run(&mut w, Buttons::NONE, 30);
+    // Called off once it blew up, and a fresh one sent for the same body.
+    assert!(w.traffic.find_car(ser).is_none_or(|c| c.4), "wrecked");
+    assert_eq!(w.service.stat_amb_sent, 2);
+    let a = w
+        .service
+        .amb
+        .iter()
+        .position(|a| a.state == AmbState::ToScene)
+        .unwrap();
+    assert_ne!(w.service.amb[a].car_serial, ser);
+
+    // Its body is cleared away before it gets there.
+    let body = w.service.amb[a].body_slot as usize;
+    w.peds.p[body] = Default::default();
+    run(&mut w, Buttons::NONE, 2);
+    assert_eq!(
+        w.service.amb[a].state,
+        AmbState::Idle,
+        "no body: called off"
+    );
+}
+
+/// `rail_loop` with pavement (on a floor) along the outside of both
+/// station rows, so a rider can get off there.
+fn rail_loop_with_platforms() -> CmpBuilder {
+    let mut b = rail_loop();
+    let floor = Block {
+        faces: [0, 0, 0, 0, 1],
+        ..Block::default()
+    };
+    for x in 15..=35 {
+        for y in [9, 21] {
+            b.set(x, y, 1, floor).set(x, y, 2, block(PAVEMENT));
+        }
+    }
+    b
+}
+
+fn wait_for_stop(w: &mut World, ticks: u32) -> bool {
+    for _ in 0..ticks {
+        w.step(TickInput::default());
+        if w.drain_log().iter().any(|l| l.text.contains("stops at")) {
+            return true;
+        }
+    }
+    false
+}
+
+#[test]
+fn the_player_boards_hijacks_drives_hands_back_and_gets_off_a_train() {
+    let b = rail_loop_with_platforms();
+    let mut w = world(&b, south(25, 9));
+    // Wait at the platform's edge for the train to stop beside him.
+    w.player.y = (9 * 32 + 30) << 16;
+    let mut boarded = false;
+    for _ in 0..30 {
+        if !wait_for_stop(&mut w, 2_000) {
+            break;
+        }
+        w.step(press(Buttons::ENTER));
+        if matches!(w.doing, Doing::Riding(_)) {
+            boarded = true;
+            break;
+        }
+    }
+    assert!(boarded, "he boarded a stopped train");
+    let Doing::Riding(t) = w.doing else {
+        unreachable!()
+    };
+    assert_eq!(w.trains.rider, Some(t));
+    let carried = |w: &World| {
+        let (x, y, l) = w.trains.rider_spot(t);
+        let d = ((i64::from(w.player.x) - x).abs() + (i64::from(w.player.y) - y).abs()) >> 16;
+        assert!(
+            d <= 8 && w.player.layer == l,
+            "carried: {d} px from the rider's spot"
+        );
+    };
+    carried(&w);
+
+    // FIRE takes the controls; up drives it forward.
+    w.step(press(Buttons::FIRE));
+    run(&mut w, Buttons::NONE, 2);
+    assert!(w.trains.trains[t].driven);
+    assert!(w.score.level > 0 || w.drain_log().iter().any(|l| l.text.contains("hijacked")));
+    let s0 = w.trains.trains[t].s;
+    run(&mut w, Buttons::UP, 200);
+    assert!(w.trains.trains[t].speed > 0);
+    assert_ne!(w.trains.trains[t].s, s0, "it moved");
+    carried(&w);
+
+    // Down brakes it to a stop.
+    let mut stopped = false;
+    for _ in 0..600 {
+        w.step(press(Buttons::DOWN));
+        if w.trains.trains[t].speed == 0 {
+            stopped = true;
+            break;
+        }
+    }
+    assert!(stopped, "it braked to a stop");
+
+    // FIRE again hands it back; it runs on to a station, where he steps
+    // off onto the platform.
+    w.step(press(Buttons::FIRE));
+    run(&mut w, Buttons::NONE, 2);
+    assert!(!w.trains.trains[t].driven);
+    let mut off = false;
+    for _ in 0..4 {
+        assert!(wait_for_stop(&mut w, 6_000), "it stopped at a station");
+        w.step(press(Buttons::ENTER));
+        if w.doing == Doing::OnFoot {
+            off = true;
+            break;
+        }
+    }
+    assert!(off, "he got off at a platform");
+    assert_eq!(w.trains.rider, None);
+    // 14 px to the platform's side of where he rode.
+    let (x, y, _) = w.trains.rider_spot(t);
+    let d = ((i64::from(w.player.x) - x).abs() + (i64::from(w.player.y) - y).abs()) >> 16;
+    assert!((13..=15).contains(&d), "{d} px from his seat");
+}
+
+#[test]
+fn a_train_runs_down_the_player_a_ped_and_dents_a_car_on_its_line() {
+    let b = rail_loop();
+    // A ped then a car ahead of the train on the north line (it sets off
+    // east from (27, 10)), the player on the south one.
+    let mut w = world(&b, south(30, 20));
+    let rail_y = (10 * 32 + 16) << 16;
+    let ped = w
+        .peds
+        .spawn_mission((31 * 32 + 16) << 16, rail_y, 2, 0)
+        .unwrap();
+    let car = w
+        .traffic
+        .abandon(&w.cars, 0, (36 * 32 + 16) << 16, rail_y, 64, 2, -1, 0)
+        .unwrap();
+    let (mut hit_car, mut ped_dead, mut ran_over, mut wasted) = (false, false, false, false);
+    for _ in 0..12_000 {
+        w.step(TickInput::default());
+        for l in w.drain_log() {
+            hit_car |= l.text.starts_with("train: hit a car");
+            ped_dead |= l.text.starts_with("train: ran over ped");
+            ran_over |= l.text == "train: ran the player over";
+            wasted |= l.text == "player: wasted";
+        }
+        if ran_over {
+            break;
+        }
+    }
+    assert!(hit_car, "it hit the car");
+    let (_, _, _, damage, _) = w.traffic.find_car(car).unwrap_or((0, 0, 0, 100, true));
+    assert!(damage >= 20, "dented by 20 a hit: {damage}");
+    assert!(ped_dead, "it ran the ped over");
+    assert!(
+        w.peds.p.iter().any(|p| p.serial == ped && p.corpse),
+        "the ped lies dead"
+    );
+    assert!(ran_over, "it ran the player over");
+    assert!(wasted, "and wasted him");
+}
+
+#[test]
+fn wreck_a_train_leaves_burnt_carriages_and_puts_the_rider_on_foot() {
+    use ppc_sim::script_world::ScriptWorld;
+    let b = rail_loop_with_platforms();
+    let train_car = CarInfo { model: 11, ..bus() };
+    let cmp = Cmp::parse(&b.build()).unwrap();
+    let mut w = World::new(
+        SimMap::new(cmp, WallTiles::gta(1)),
+        vec![saloon(), bus(), train_car],
+        SimView::GAME,
+        south(25, 9),
+    );
+    w.traffic.clear();
+    run(&mut w, Buttons::NONE, 100);
+    // He is put aboard, as a boarding would.
+    w.trains.rider = Some(0);
+    w.doing = Doing::Riding(0);
+    assert_eq!(w.player_train(), Some(0));
+    let n = w.trains.trains[0].carriages();
+    w.wreck_train(0);
+    let t = &w.trains.trains[0];
+    assert!(t.wrecked && !t.driven && t.speed == 0);
+    assert_eq!(w.trains.rider, None);
+    assert_eq!(w.doing, Doing::OnFoot);
+    let wrecks = |w: &World| {
+        w.traffic.cars[..w.traffic.n]
+            .iter()
+            .filter(|c| !c.done && c.model == 2 && c.damage >= ppc_sim::cars::WRECKED)
+            .count()
+    };
+    assert_eq!(wrecks(&w), n, "a write-off for each carriage");
+    assert!(w.carriages().is_empty(), "nothing left to draw as a train");
+    // Wrecked trains neither move nor take riders, and a second wreck is a
+    // no-op.
+    let s = w.trains.trains[0].s;
+    run(&mut w, Buttons::NONE, 100);
+    assert_eq!(w.trains.trains[0].s, s);
+    let burnt = w.traffic.cars[..w.traffic.n]
+        .iter()
+        .filter(|c| !c.done && c.model == 2 && c.wrecked)
+        .count();
+    assert_eq!(burnt, n, "the write-offs burn out");
+    let (x, y, l) = w.trains.rider_spot(0);
+    assert_eq!(w.trains.board(x, y, l, 64), None);
+    assert!(!w.trains.hijack(0));
+    w.wreck_train(0);
+    assert_eq!(wrecks(&w), n, "a second wreck adds nothing");
+}
+
+#[test]
+fn trace_lines_follow_the_oracle_formats() {
+    // On foot: AmiGTA1's walktrace.c.
+    let b = rail_loop();
+    let mut w = world(&b, south(5, 5));
+    w.step(TickInput::default());
+    let line = replay::trace_line(&w);
+    let f: Vec<&str> = line.split(' ').collect();
+    assert_eq!(f[0], "t");
+    assert_eq!(f[1], w.tick.to_string());
+    assert_eq!(f[2..4], ["x", &format!("{:08x}", w.player.x as u32)[..]]);
+    assert_eq!(f[4..6], ["y", &format!("{:08x}", w.player.y as u32)[..]]);
+    assert_eq!(f[6..8], ["z", &w.player.layer.to_string()[..]]);
+    assert_eq!(f[f.len() - 2], "g");
+    // The trains: one `| s speed state sub door lead` group each.
+    let r = ppc_sim::trains::trace_line(7, &w.trains);
+    assert!(r.starts_with("r 7 | "), "{r}");
+    assert_eq!(r.matches(" | ").count(), w.trains.trains.len());
+    let t = &w.trains.trains[0];
+    let group = format!(" | {} {} {} {} {} ", t.s, t.speed, t.state, t.sub, t.door);
+    assert!(r.contains(&group), "{r}");
+
+    // At the wheel: drivetrace.c.
+    let mut s = CmpBuilder::new(1);
+    street(&mut s, 5..20, 5..20);
+    let mut w = world(&s, south(10, 10));
+    w.put_in_car(0, 10, 10, 128);
+    w.step(press(Buttons::UP));
+    let line = replay::trace_line(&w);
+    let d = w.driven.as_ref().unwrap();
+    assert!(
+        line.starts_with(&format!("c {} x {} y {} v ", w.tick, d.veh.x, d.veh.y)),
+        "{line}"
+    );
+    assert!(line.ends_with(&format!(" d {}", d.veh.damage)), "{line}");
+    assert_eq!(line.split(' ').count(), 24);
+
+    // The fleet and the ped pool.
+    let mut w = city_world(FAR_STATION, south(28, 28));
+    w.step(TickInput::default());
+    let fleet: Vec<String> = w.traffic.trace_lines(9).collect();
+    assert_eq!(fleet.len(), w.traffic.n);
+    let c = &w.traffic.cars[0];
+    assert_eq!(
+        fleet[0],
+        format!(
+            "f 9 0 {} {} {} {} {} {} {} {} {} {}",
+            c.serial,
+            c.x,
+            c.y,
+            c.layer,
+            c.face,
+            c.angle,
+            c.speed,
+            c.model,
+            c.damage,
+            u8::from(c.wrecked)
+        )
+    );
+    let peds = w.peds.trace_lines(9);
+    assert_eq!(peds.len(), w.peds.p.iter().filter(|p| p.alive).count());
+    assert!(
+        peds.iter()
+            .all(|l| l.starts_with("p 9 ") && l.split(' ').count() == 17)
+    );
+}
+
+#[test]
+fn a_report_prints_its_log_then_its_hashes() {
+    use ppc_sim::world::LogLine;
+    let report = replay::Report {
+        ticks: 60,
+        hashes: vec![(25, 0xab), (50, 0x0123_4567_89ab_cdef)],
+        log: vec![
+            LogLine {
+                tick: 5,
+                text: "hello".into(),
+            },
+            LogLine {
+                tick: 123_456,
+                text: "world".into(),
+            },
+        ],
+        failures: vec![],
+    };
+    assert_eq!(
+        report.to_text(),
+        "[     5] hello\n[123456] world\nhash 25 00000000000000ab\nhash 50 0123456789abcdef\n"
+    );
+    assert_eq!(replay::Report::default().to_text(), "");
+}
+
+#[test]
+fn run_bytes_plays_a_script_from_file_contents_and_names_what_is_wrong() {
+    use ppc_formats::style::StyleBuilder;
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..30, 5..30);
+    let cmp = b.build();
+    let mut sb = StyleBuilder::new();
+    sb.add_car(saloon());
+    let style = sb.build().unwrap();
+    let ini = b"[1]\nT, 22, nyc.cmp, 0,\n1 1\n2 1 (15,15,2) PLAYER 1 256\n-1\n-1\n";
+    let opts = RunOptions {
+        ticks: Some(60),
+        hash_every: Some(20),
+    };
+    let script = "0 1 0 30\n";
+    let a = replay::run_bytes(&cmp, &style, ini, 1, true, script, opts).unwrap();
+    assert_eq!(a.ticks, 60);
+    let ticks: Vec<u32> = a.hashes.iter().map(|h| h.0).collect();
+    assert_eq!(ticks, [0, 20, 40, 60]);
+    assert!(a.failures.is_empty());
+    let b2 = replay::run_bytes(&cmp, &style, ini, 1, true, script, opts).unwrap();
+    assert_eq!(a, b2, "the same bytes, the same run");
+    assert_eq!(a.to_text(), b2.to_text());
+
+    let err = |r: Result<replay::Report, String>| r.unwrap_err();
+    assert!(
+        err(replay::run_bytes(&cmp, &style, ini, 2, true, script, opts)).contains("no section [2]")
+    );
+    assert!(
+        !err(replay::run_bytes(
+            &cmp,
+            &style,
+            ini,
+            1,
+            true,
+            "bogus words\n",
+            opts
+        ))
+        .is_empty()
+    );
+    assert!(
+        !err(replay::run_bytes(
+            b"not a map",
+            &style,
+            ini,
+            1,
+            true,
+            script,
+            opts
+        ))
+        .is_empty()
+    );
+    assert!(
+        !err(replay::run_bytes(
+            &cmp,
+            b"not a style",
+            ini,
+            1,
+            true,
+            script,
+            opts
+        ))
+        .is_empty()
     );
 }

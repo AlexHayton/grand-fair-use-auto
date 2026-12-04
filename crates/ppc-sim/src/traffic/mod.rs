@@ -2707,31 +2707,35 @@ impl Traffic {
             }
         }
 
-        let r0 = self.view_blocks + 3;
-        let r1 = self.view_blocks + 7;
-        for ring in r0..=r1 {
-            for side in 0..4 {
-                for step in -ring..=ring {
-                    let (cx, cy) = match side {
-                        0 => (pbx + step, pby - ring),
-                        1 => (pbx + step, pby + ring),
-                        2 => (pbx - ring, pby + step),
-                        _ => (pbx + ring, pby + step),
-                    };
-                    if self.in_view(cx, cy) {
-                        continue;
-                    }
-                    let Some(z) = roads::road_layer(map, cx, cy) else {
-                        continue;
-                    };
-                    let Some(ang) = self.road_heading(map, cx, cy, z) else {
-                        continue;
-                    };
-                    if let Some(idx) = self.cop_place(map, cars, cx, cy, z, ang, 2) {
-                        self.stat_cops_made += 1;
-                        self.stat_cops_sent += 1;
-                        return Some(idx);
-                    }
+        // Else the ring just outside the view (AmiGTA1's
+        // `gta_traffic_ring_hi`, view + 6), every other block, from a random
+        // side: inside the square the fleet keeps, so the car lives to chase.
+        let ring = self.view_blocks + 6;
+        let start = (self.next_rand() & 3) as i32;
+        for side in 0..4 {
+            for step in (-ring..=ring).step_by(2) {
+                let (cx, cy) = match (start + side) & 3 {
+                    0 => (pbx + step, pby - ring),
+                    1 => (pbx + ring, pby + step),
+                    2 => (pbx + step, pby + ring),
+                    _ => (pbx - ring, pby + step),
+                };
+                if cx < 1 || cy < 1 || cx >= 255 || cy >= 255 {
+                    continue;
+                }
+                let Some(z) = roads::road_layer(map, cx, cy) else {
+                    continue;
+                };
+                if self.is_junction(cx, cy, z) {
+                    continue;
+                }
+                let Some(ang) = self.road_heading(map, cx, cy, z) else {
+                    continue;
+                };
+                if let Some(idx) = self.cop_place(map, cars, cx, cy, z, ang, 2) {
+                    self.stat_cops_made += 1;
+                    self.stat_cops_sent += 1;
+                    return Some(idx);
                 }
             }
         }
@@ -2831,13 +2835,21 @@ impl Traffic {
         }
     }
 
+    /// Is block `(bx, by)` on the player's screen (AmiGTA1's roadblock
+    /// test, view + 2 blocks either side of him)?
+    fn on_screen(&self, bx: i32, by: i32) -> bool {
+        let r = self.view_blocks + 2;
+        let (px, py) = ((self.pl_x >> BS) as i32, (self.pl_y >> BS) as i32);
+        (bx - px).abs() <= r && (by - py).abs() <= r
+    }
+
     pub fn roadblock_clear(&mut self, offscreen_only: bool) {
         for i in 0..self.n {
             if self.cars[i].done || self.cars[i].cop != 4 {
                 continue;
             }
             let (bx, by) = self.cars[i].block();
-            if self.in_view(bx, by) {
+            if self.on_screen(bx, by) {
                 if !offscreen_only {
                     self.cars[i].cop = 0;
                     self.cars[i].abandoned = true;
@@ -2920,7 +2932,10 @@ impl Traffic {
         let nodes = rt.nodes.clone();
         for nd in &nodes {
             let (bx, by) = (i32::from(nd.x), i32::from(nd.y));
-            if self.in_view(bx, by) {
+            // Off the player's screen (AmiGTA1: not in front of him), but
+            // inside the square the fleet keeps: a car beyond it would be
+            // dropped before he ever got there, its cops left posted alone.
+            if self.on_screen(bx, by) || !self.in_view(bx, by) {
                 continue;
             }
             let Some(z) = roads::road_layer(map, bx, by) else {

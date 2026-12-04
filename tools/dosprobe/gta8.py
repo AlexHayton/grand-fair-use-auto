@@ -184,7 +184,7 @@ def krishna(data_obj: tuple[int, bytearray], dumps):
 
 def peds(data_obj: tuple[int, bytearray], dumps, raw: bool):
     """Every ped record in use: its AI type (+0x62) and mode (+0x66), its
-    remap (+0x58), where it is (+0x83, +0x87, +0x8b: x, y and height, the
+    remap (+0x58), its weapon (+0x59, PED_WEAPON's number), where it is (+0x83, +0x87, +0x8b: x, y and height, the
     height counted down from the map's top), and the score. With `raw`, each
     record's bytes too, to find fields not yet named (docs/M6B_PROBES.md,
     PED declarations)."""
@@ -203,6 +203,7 @@ def peds(data_obj: tuple[int, bytearray], dumps, raw: bool):
             print(
                 f"    slot {i:3} ped {r.read(p, '<h'):5} type {r.read(p + 0x62, '<B'):3} "
                 f"mode {r.read(p + 0x66, '<B'):3} remap {r.read(p + 0x58, '<B'):3} "
+                f"weapon {r.read(p + 0x59, '<B')} "
                 f"at block ({x:7.2f}, {y:7.2f}), z {z:5.1f} px"
             )
             if raw:

@@ -791,7 +791,13 @@ impl Vm {
             Ok(slot) if d.kind == Some(DeclKind::Ped) && w.ped_pos(slot).is_some() => {
                 PedGoal::Ped { slot, at }
             }
-            _ => PedGoal::Point(at),
+            _ => match self.bound_car(index) {
+                Some(car) => PedGoal::Car {
+                    car: self.cars[car],
+                    at,
+                },
+                None => PedGoal::Point(at),
+            },
         }
     }
 
@@ -2629,6 +2635,20 @@ impl Vm {
                 }
                 self.paid(slot, w)
             }
+            // PED_WEAPON who _ _ gun: p1's pedestrian carries gun p4 from
+            // now on, by the crates' numbering (1 pistol, 2 machine gun, 3
+            // rocket, 4 flamethrower; `ped_weapon.probe`), whatever his
+            // type; a gunman fires it. One not made, seated or dead is left
+            // alone. Pays p5 and takes p2, as AmiGTA1's does: it never
+            // takes p3 (the stock scripts give 0 or -1 there).
+            Op::PedWeapon => {
+                if let Some(serial) = self.ped_on_foot(p1, w) {
+                    w.ped_weapon(serial, p4);
+                    self.log
+                        .push(format!("mission: pedestrian {p1} carries weapon {p4}"));
+                }
+                self.paid(slot, w)
+            }
             // The arrow at p1's position (-1 puts it out), a block
             // corner nudged to its centre; then pay and move on. It
             // sets the target and starts the easing again from 0; the arrow
@@ -3564,6 +3584,7 @@ mod tests {
         arrived: Vec<u64>,
         /// What `ped_speed` was asked, in order.
         speeds: Vec<(u64, i32)>,
+        weapons: Vec<(u64, i32)>,
         robberies: usize,
         /// What `car_lock` was asked, in order.
         locks: Vec<(u64, bool)>,
@@ -3690,6 +3711,9 @@ mod tests {
         }
         fn ped_at(&self, serial: u64, _: [i32; 3]) -> bool {
             self.arrived.contains(&serial)
+        }
+        fn ped_weapon(&mut self, serial: u64, weapon: i32) {
+            self.weapons.push((serial, weapon));
         }
         fn ped_speed(&mut self, serial: u64, speed: i32) {
             self.speeds.push((serial, speed));
@@ -5109,6 +5133,43 @@ mod tests {
     }
 
     #[test]
+    fn ped_weapon_arms_the_made_ped_pays_p5_and_takes_p2_and_never_p3() {
+        // [102]'s `1919 PED_WEAPON 3026 0 0 4 0`; [203] gives -1 for p3. 253
+        // is never made; then 252 is, and is armed twice.
+        let script = "252 (8224,9056,256) FUTUREPED 0 512\n\
+             253 (8300,9056,256) FUTUREPED 0 512\n-1\n\
+             0 PED_WEAPON 253 0 -1 2 0\n1 PED_ON 252 0 0 0 0\n\
+             2 PED_WEAPON 252 4 -1 4 30\n3 DONOWT 0 0 0 0 0\n\
+             4 PED_WEAPON 252 0 -1 3 0\n5 DONOWT 0 0 0 0 0\n-1\n";
+        let mut v = vm(script);
+        let mut w = Fake {
+            spawns_peds: true,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 10);
+        assert_eq!(w.weapons, vec![(9001, 4), (9001, 3)]);
+        assert_eq!(w.paid, vec![30]);
+        assert_eq!(on(&v), (5, "DONOWT"), "p2 each time, never p3");
+        assert!(
+            v.log
+                .iter()
+                .any(|l| l == "mission: pedestrian 252 carries weapon 4")
+        );
+
+        // A dead one is left alone, and the script goes on all the same.
+        let mut v = vm(script);
+        let mut w = Fake {
+            spawns_peds: true,
+            dead_peds: vec![9001],
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 10);
+        assert!(w.weapons.is_empty());
+        assert_eq!(w.paid, vec![30]);
+        assert_eq!(on(&v), (5, "DONOWT"));
+    }
+
+    #[test]
     fn ped_sendto_sends_him_and_wait_for_ped_waits_until_he_is_there() {
         // [1]'s jogger: `1251 SET_PED_SPEED 237 0 0 3 0`, `1252 PED_SENDTO
         // 389 0 -1 237 0`, `1254 WAIT_FOR_PED 389 0 -1 237 0`. A block
@@ -5662,7 +5723,7 @@ mod tests {
     fn change_ped_type_sends_the_made_ped_after_his_goal_and_takes_p2_unpaid() {
         // [102]'s shape: `CHANGE_PED_TYPE <ped> 0 -1 22 <PLAYER>`. 2 is the
         // PLAYER, 267 the ped PED_ON makes (serial 9001), 268 one never
-        // made, 20 a car.
+        // made, 20 a car (serial 7000), followed where it goes.
         let decls = "2 1 (6,9,1) PLAYER 84 256\n\
              20 1 (7,9,4) PARKED 31 0\n\
              267 1 (2915,2395,256) FUTUREPED 0 0\n\
@@ -5681,7 +5742,10 @@ mod tests {
             ),
             (
                 "267 0 -1 2 20",
-                PedGoal::Point([7 * 64 + 32, 9 * 64 + 32, 256]),
+                PedGoal::Car {
+                    car: 7000,
+                    at: [7 * 64 + 32, 9 * 64 + 32, 256],
+                },
             ),
         ];
         for (args, goal) in cases {

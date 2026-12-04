@@ -409,6 +409,11 @@ macro_rules! checkpoint_fields {
                     bytes.extend_from_slice(b"TYP1");
                     bincode::options().serialize_into(&mut bytes, &self.peds.script_types)?;
                 }
+                // What the gunmen aim at, a ped or a car.
+                if !self.peds.aims.is_empty() {
+                    bytes.extend_from_slice(b"AIM1");
+                    bincode::options().serialize_into(&mut bytes, &self.peds.aims)?;
+                }
                 // The kill frenzy's clocks, while one is up.
                 if self.kf_clock != [-1; 2] {
                     bytes.extend_from_slice(b"KFC1");
@@ -480,6 +485,10 @@ macro_rules! checkpoint_fields {
                 if let Some(mut types) = input.strip_prefix(b"TYP1") {
                     self.peds.script_types = codec.deserialize_from(&mut types)?;
                     input = types;
+                }
+                if let Some(mut aims) = input.strip_prefix(b"AIM1") {
+                    self.peds.aims = codec.deserialize_from(&mut aims)?;
+                    input = aims;
                 }
                 self.kf_clock = [-1; 2];
                 if let Some(mut clocks) = input.strip_prefix(b"KFC1") {
@@ -1297,12 +1306,7 @@ impl World {
         };
         self.peds.set_cop_shoot(shoot_mode);
         while let Some((si, sx, sy, sl, sa)) = self.peds.cop_shot() {
-            let w = match self.peds.p[si].weapon {
-                1 => weapons::weapon::MACHINE_GUN,
-                2 => weapons::weapon::ROCKET,
-                3 => weapons::weapon::FLAME,
-                _ => weapons::weapon::PISTOL,
-            };
+            let w = weapons::ped_gun(self.peds.p[si].weapon);
             if self.weapons.fire(w, sx, sy, sl, sa, false, Some(si))
                 && let Some(id) = crate::audio::snd::for_weapon(w)
             {
@@ -1476,6 +1480,24 @@ impl World {
 
     /// The peds' tick, with the view where the fleet's was.
     fn run_peds(&mut self, centre: (i64, i64)) {
+        if !self.peds.aims.is_empty() {
+            // The gunmen's goals where they are now: his car while he
+            // drives it or gets in, else the fleet's, until it is wrecked.
+            let mut his: Option<(u64, i64, i64)> =
+                self.driven.as_ref().map(|d| (d.serial, d.veh.ox, d.veh.oy));
+            if let Doing::Entering(e) = &self.doing {
+                his = Some((e.serial, e.car.x.into(), e.car.y.into()));
+            }
+            let traffic = &self.traffic;
+            let car_at = |serial: u64| match his {
+                Some((s, x, y)) if s == serial => Some((x, y)),
+                _ => traffic
+                    .find_car(serial)
+                    .filter(|&(.., wrecked)| !wrecked)
+                    .map(|(x, y, ..)| (x, y)),
+            };
+            self.peds.refresh_aims(&car_at);
+        }
         let traffic = &self.traffic;
         let green = |along_x| traffic.light_green(along_x);
         let ctx = TickCtx {

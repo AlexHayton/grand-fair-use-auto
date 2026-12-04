@@ -61,6 +61,19 @@ pub mod weapon {
 
 /// What a crate of each weapon holds: the original's numbers. (AmiGTA1
 /// triples them because it has no crates; ours come with the pickups.)
+/// The gun a ped fires for `PED_WEAPON`'s number, which is the crates':
+/// 1 pistol, 2 machine gun, 3 rocket, 4 flamethrower; 0 (none given) is
+/// the gunmen's and the police's pistol (`ped_weapon.probe`,
+/// docs/M6B_PROBES.md, PED_WEAPON).
+pub fn ped_gun(n: u8) -> usize {
+    match n {
+        2 => weapon::MACHINE_GUN,
+        3 => weapon::ROCKET,
+        4 => weapon::FLAME,
+        _ => weapon::PISTOL,
+    }
+}
+
 pub const CRATE_AMMO: [i32; weapon::COUNT] = [0, 20, 20, 5, 10];
 /// The machine gun and the flamethrower fire five shots on one unit.
 pub const AMMO_PER_UNIT: i32 = 5;
@@ -1113,9 +1126,27 @@ impl Weapons {
             self.shots[i].grace = 0;
         }
         let s = self.shots[i];
+        let friends_bullet = s.kind == Kind::Bullet && st.peds.friend_shot(s.owner);
         if s.grace > 0 {
             self.shots[i].grace -= 1;
-        } else if s.owner.is_some() && s.kind != Kind::Flame && self.hits_target(&s, ox, oy) {
+        } else if s.owner.is_some() && s.kind == Kind::Flame && self.hits_target(&s, ox, oy) {
+            // Somebody else's flame on the player: on foot he catches and
+            // it goes on through him (`ped_weapon.probe`); a car stops it.
+            if self.target.is_some_and(|t| t.car.is_some()) {
+                self.hurt.car_hits += 1;
+                self.shots[i].alive = false;
+                self.stats.car += 1;
+                return;
+            }
+            self.hurt.burn += 1;
+            if self.flame_hits(st, i, ox, oy) {
+                return;
+            }
+        } else if s.owner.is_some()
+            && s.kind != Kind::Flame
+            && !friends_bullet
+            && self.hits_target(&s, ox, oy)
+        {
             // Somebody else's shot on the player: on foot it hits him, in
             // a car the car.
             if self.target.is_some_and(|t| t.car.is_some()) {
@@ -1229,7 +1260,7 @@ impl Weapons {
         for _ in 0..st.peds.p.len() {
             let Some(pi) = st
                 .peds
-                .hit_segment(ox, oy, s.heading, len, 2, s.layer, s.owner)
+                .hit_segment(ox, oy, s.heading, len, 2, s.layer, s.owner, false)
             else {
                 break;
             };
@@ -1278,10 +1309,16 @@ impl Weapons {
         let s = self.shots[i];
         let by_player = s.owner.is_none();
         let len = i64::from(s.speed / 2 + 2);
-        if let Some(pi) = st
-            .peds
-            .hit_segment(ox, oy, s.heading, len, 1, s.layer, s.owner)
-        {
+        if let Some(pi) = st.peds.hit_segment(
+            ox,
+            oy,
+            s.heading,
+            len,
+            1,
+            s.layer,
+            s.owner,
+            s.kind == Kind::Bullet,
+        ) {
             if s.kind.bursts() {
                 self.explode(st, s.x, s.y, s.layer, by_player);
                 (st.say)(format!(
@@ -1422,6 +1459,21 @@ impl Weapons {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ped_weapons_number_their_guns_as_the_crates_do() {
+        // `ped_weapon.probe`: 3 fires rockets, 4 flames; none given, a pistol.
+        let want = [
+            weapon::PISTOL,
+            weapon::PISTOL,
+            weapon::MACHINE_GUN,
+            weapon::ROCKET,
+            weapon::FLAME,
+        ];
+        for (n, w) in want.into_iter().enumerate() {
+            assert_eq!(ped_gun(n as u8), w, "PED_WEAPON {n}");
+        }
+    }
 
     #[test]
     fn the_cycle_skips_empty_guns_both_ways() {

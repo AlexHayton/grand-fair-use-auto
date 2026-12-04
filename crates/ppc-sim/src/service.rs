@@ -617,7 +617,9 @@ impl Service {
                     if (c.x - cx).abs() + (c.y - cy).abs() <= (HOSE_REACH_PX << FP) {
                         if c.fire_ticks > 0 {
                             c.fire_ticks -= 4;
-                            if c.fire_ticks <= 0 {
+                            // One tick left and it burns out by itself before
+                            // the next spray, uncounted: the hose puts it out.
+                            if c.fire_ticks <= 1 {
                                 c.fire_ticks = 0;
                                 self.stat_fires_out += 1;
                             }

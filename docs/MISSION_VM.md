@@ -478,21 +478,40 @@ missions.
   | 7 | 25 | runs from the player (1) | runs from the goal for good | "Don't let 'em get away!" |
   | 8, 24 | 28 | closes in (4) | gunman, closes in | attackers of the player |
   | 10 | 35 | walks about (2) | walks about | "jump to his death" (the jump is not ported) |
-  | 11 | 49 | walks to the ped (4) | goes for the goal | ATF agents at the boss |
-  | 12 | 48 | stands (3) | stands | men and a car, a set-up |
-  | 13 | 57 | hardly moves (4) | stands | as 12 |
+  | 11 | 49 | walks to the ped (4) | guard: fires at the goal from where he stands | ATF agents at the boss |
+  | 12 | 48 | stands (3) | guard: fires at his car | men and a car, a set-up |
+  | 13 | 57 | hardly moves (4) | gunman, closes in on his car | as 12 |
   | 22 | 26 | stands and fires (3) | gunman, bursts | "Kill him, and make it hurt!" |
   | 23 | 27 | stands and fires (3) | gunman, bursts, no miss | a guard ("You're on private property!") |
   | 25, 26 | 29, 30 | closes in (4) | gunman, closes in | attackers of the player |
-  | 41, 42 | 41, 44 | stands (3) | stands | a gang war in [203] |
-  | 44–46 | 43, 45, 47 | walks to the ped (4) | goes for the goal | hitmen, "Kill Paco NOW!" |
+  | 41, 42 | 41, 44 | stands (3) | the player's guards, bursts | a gang war in [203] |
+  | 44–46 | 43, 45, 47 | walks to the ped (4) | the player's gunmen, close in | hitmen, "Kill Paco NOW!" |
 
   The gunmen's kinds and aim are AmiGTA1's `gta_peds_set_gang` (1 and 21:
   bursts, 8 px off; 22: 4 px; 23: none; 8, 24 and 27–40: single shots
   closing in, 8 px; 25: 4 px; 26: none); any other type puts his gun away
-  (ours: AmiGTA1 leaves it). A hunter with no goal stands. A hunter of
-  another pedestrian goes for where that one was when the command ran
-  (open). Types 10, 12 and 13 do no more than the table says.
+  (ours: AmiGTA1 leaves it). A hunter with no goal stands.
+
+  **The guards and the player's friends** follow Carnage3D's `docs/ped.txt`
+  (Cerbera's study; the owner's call, 2026-12-04): 11 "shoots without
+  chasing" and 12 is a guard who "shoots at vehicle TARGET", both standing
+  and firing bursts, 8 px off; 13 "will chase the TARGET", single shots
+  closing in, 8 px. 41–43 are the player's guards and 44–46 his
+  assassins, bad, good and excellent as 21–26 are (8, 4 and 0 px). A
+  gunman whose goal is a pedestrian or a car the script made follows it
+  where it goes and fires at it (`Peds::aims`, carried in a checkpoint as
+  an `AIM1` tail). Once it is dead, written off or gone he stands with his
+  gun down. At a place he holds fire.
+
+  **Sides** (`ppc_sim::peds::Side`, Carnage3D's notes): the enemy's guards
+  and assassins (1, 8, 11–13, 21–40) and the player's friends (41–46). A
+  bullet passes through the shooter's own side: the enemy's through the
+  enemy, the player's and his friends' through his friends, and a friend's
+  through the player. Everybody's bullets kill the script's other people
+  and the passers-by. Flames, blasts and being run over hurt anybody.
+  Guesses: a friend's bullet passes through other friends (the notes say
+  nothing), and a friend's guard with no goal does not look for enemies of
+  his own.
 
   **What a kill pays.** By the AI type, as docs/M6B_PROBES.md §5 tables it,
   with what the probe measured where it differs: 24 and 26–30 double (as
@@ -623,6 +642,24 @@ missions.
   - `World::checkpoint` saves the killers in their own `KIL1` tail. Older
     checkpoints load with no killers recorded. State hashes include the
     killers only once a named ped has died, so earlier runs hash as before.
+- **`PED_WEAPON`** gives the made pedestrian `p1` names the gun `p4`, then
+  pays `p5` and takes `p2` (AmiGTA1's; it never takes `p3`, which the stock
+  scripts set to 0 or -1). One not made, seated or dead is left alone.
+  - **The numbers** are the weapon crates' (`ped_weapon.probe`,
+    docs/M6B_PROBES.md): 1 pistol, 2 machine gun, 3 rocket, 4 flamethrower.
+    The record keeps the number as given (`+0x59`). With none given (0) a
+    gunman fires the pistol. The stock scripts give 2 on 157 lines, 3 on 7
+    and 4 once.
+  - **What he does with it** is his type's. A gunman fires the gun; anyone
+    else carries it. With the flamethrower, a standing gunman fires one puff
+    about every 2.2 s (`FLAME_STAND_COOL`), which from afar goes out short
+    of the player; one who closes in stops half a block off and fires a
+    stream (`FLAME_STREAM_COOL`) from the moment he is there. A ped's flame
+    sets the player alight on foot and goes on through him; his car stops
+    it. Otherwise his rate of fire is AmiGTA1's whatever the gun (not
+    measured).
+  - ppc-sim: `Op::PedWeapon`, `ScriptWorld::ped_weapon`,
+    `weapons::ped_gun`.
 - **`KILL_PED`** takes the made pedestrian `p1` names out of the world, then
   pays `p5` and takes `p2` (AmiGTA1's `KILL_PED`, which calls
   `take_mission`). He leaves no body, and nobody is paid or wanted for him.

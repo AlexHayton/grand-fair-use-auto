@@ -1,0 +1,40 @@
+# What PED_WEAPON 4 (the flamethrower) does in a gunman's hands in GTA8.EXE
+# (the `ped_weapon` overlay; docs/M6B_PROBES.md, PED_WEAPON). The player
+# stands still. A type-21 gunman (stands and fires) with the flamethrower
+# stands three blocks east of him for ten seconds, is taken away (score 10),
+# and a type-24 one (closes in) takes his place (score 100). Five type-0 peds
+# far off south-west carry nothing, 1, 2, 3 and 4, for the weapon byte.
+#
+#     cargo run -p ppc-tool -- probe-overlay ped_weapon --out tools/dosprobe/build/overlays/ped_weapon
+#     python3 tools/dosprobe/run.py --overlay tools/dosprobe/build/overlays/ped_weapon \
+#         --script tools/dosprobe/scripts/ped_weapon.probe --out tools/dosprobe/out/ped_weapon \
+#         --cycles 150000 --fast --png
+#     python3 tools/dosprobe/gta8.py peds --raw tools/dosprobe/out/ped_weapon/b170.bin
+#     python3 tools/dosprobe/gta8.py peds tools/dosprobe/out/ped_weapon/*.bin
+#
+# Frames every 50 ms (`a_*` the standing gunman, `b_*` the one closing in)
+# show what he fires and how often; the dumps give the peds' modes and
+# places and the score bits.
+3500 tap esc 80
++2000 tap enter 80
++3000 tap enter 80
++1500 tap enter 80
+
+15000 shot start
+16000 memdump b160 0 a00000
+17000 memdump b170 0 a00000
+17000 burst a 220 50
+19000 memdump b190 0 a00000
+21000 memdump b210 0 a00000
+23000 memdump b230 0 a00000
+25000 memdump b250 0 a00000
+27000 memdump b270 0 a00000
+28500 burst b 240 50
+29000 memdump b290 0 a00000
+31000 memdump b310 0 a00000
+33000 memdump b330 0 a00000
+35000 memdump b350 0 a00000
+37000 memdump b370 0 a00000
+40000 memdump b400 0 a00000
+40001 shot end
+40500 quit

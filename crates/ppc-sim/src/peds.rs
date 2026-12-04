@@ -492,6 +492,50 @@ fn kill_kind(p: &Ped, types: &std::collections::BTreeMap<u64, u8>) -> u8 {
     }
 }
 
+/// Whose side a script's armed ped is on, as Carnage3D's `docs/ped.txt`
+/// (Cerbera's study of mission peds) has it: the enemy's guards and
+/// assassins (1, 8, 11 to 13, 21 to 40) and the player's friends (41 to
+/// 46). Everybody else, the script's other people and the passers-by, is
+/// on nobody's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Neutral,
+    Enemy,
+    Friend,
+}
+
+/// The side a script's type `script_type` puts a ped on ([`Side`]).
+pub fn side(script_type: u8) -> Side {
+    match script_type {
+        1 | 8 | 11..=13 | 21..=40 => Side::Enemy,
+        41..=46 => Side::Friend,
+        _ => Side::Neutral,
+    }
+}
+
+/// What a gunman the script gave a goal fires at, kept up as it moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Aim {
+    /// The ped with this serial.
+    Ped(u64),
+    /// The car with this serial.
+    Car(u64),
+}
+
+/// The ticks between a standing gunman's flame puffs: one about every
+/// 2.2 s (`ped_weapon.probe`, docs/M6B_PROBES.md, PED_WEAPON).
+pub const FLAME_STAND_COOL: i32 = 110;
+
+/// The ticks between a closing gunman's flame puffs once he is near: a
+/// stream, about as dense as the player's held flamethrower
+/// (`ped_weapon.probe`).
+pub const FLAME_STREAM_COOL: i32 = 2;
+
+/// `PED_WEAPON`'s number for the flamethrower: the crates' numbering, 1
+/// pistol, 2 machine gun, 3 rocket, 4 flamethrower; 0 is the gunmen's
+/// default pistol (`ped_weapon.probe`).
+pub const WEAPON_FLAME: u8 = 4;
+
 /// What a script's ped type is after (`CHANGE_PED_TYPE`'s `p5`, or a `PED`
 /// declaration's leader), in 16.16 world px.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -504,7 +548,13 @@ pub enum Goal {
         x: i64,
         y: i64,
     },
-    /// A car or a place.
+    /// A car the script made, by serial, where it is now.
+    Car {
+        serial: u64,
+        x: i64,
+        y: i64,
+    },
+    /// A place (or a car or ped not made).
     Point {
         x: i64,
         y: i64,
@@ -573,6 +623,12 @@ pub struct Peds {
     /// `World::checkpoint` carries it as its own tail.
     #[serde(skip)]
     pub script_types: std::collections::BTreeMap<u64, u8>,
+    /// What each gunman the script gave a ped or a car for his goal fires
+    /// at, by his serial ([`Peds::refresh_aims`]). Outside the wire
+    /// format, as `script_types` is: `World::checkpoint` carries it as its
+    /// own tail.
+    #[serde(skip)]
+    pub aims: std::collections::BTreeMap<u64, Aim>,
 }
 
 /// What a tick needs from the world.
@@ -686,6 +742,58 @@ impl Peds {
             owed: Vec::new(),
             killers: std::collections::BTreeMap::new(),
             script_types: std::collections::BTreeMap::new(),
+            aims: std::collections::BTreeMap::new(),
+        }
+    }
+
+    /// The side ped `i` is on, by the script's type he was given.
+    pub fn side_of(&self, i: usize) -> Side {
+        self.p
+            .get(i)
+            .filter(|p| p.serial != 0)
+            .and_then(|p| self.script_types.get(&p.serial))
+            .map_or(Side::Neutral, |&t| side(t))
+    }
+
+    /// Is a shot by `owner` (the player when `None`) one a friend fired?
+    pub fn friend_shot(&self, owner: Option<usize>) -> bool {
+        owner.is_some_and(|o| self.side_of(o) == Side::Friend)
+    }
+
+    /// Bring each gunman's aim up to where his goal is now, the ped from
+    /// the pool and the car from `car_at` (16.16 world px). A goal that is
+    /// dead, written off or gone leaves him standing where he is, his gun
+    /// down.
+    pub fn refresh_aims(&mut self, car_at: &dyn Fn(u64) -> Option<(i64, i64)>) {
+        let aims: Vec<(u64, Aim)> = self.aims.iter().map(|(&s, &a)| (s, a)).collect();
+        for (serial, aim) in aims {
+            let Some(i) = self.by_serial(serial) else {
+                self.aims.remove(&serial);
+                continue;
+            };
+            let at = match aim {
+                Aim::Ped(t) => self.by_serial(t).and_then(|j| {
+                    let q = &self.p[j];
+                    (!q.corpse && q.shot == 0 && q.drown == 0).then_some((q.x, q.y))
+                }),
+                Aim::Car(c) => car_at(c),
+            };
+            let p = &mut self.p[i];
+            match at {
+                Some((x, y)) => {
+                    p.tx = x;
+                    p.ty = y;
+                }
+                None => {
+                    self.aims.remove(&serial);
+                    if p.mode == mode::HUNT {
+                        p.mode = mode::MISSION;
+                        p.speed = 0;
+                        p.tx = 0;
+                        p.ty = 0;
+                    }
+                }
+            }
         }
     }
 
@@ -1137,9 +1245,15 @@ impl Peds {
         hw_px: i64,
         layer: i32,
         skip: Option<usize>,
+        bullet: bool,
     ) -> Option<usize> {
         let (fx, fy) = (i64::from(sin(heading)), -i64::from(cos(heading)));
         let (rx, ry) = (i64::from(cos(heading)), i64::from(sin(heading)));
+        // A bullet passes through the shooter's own side (Carnage3D's
+        // `docs/ped.txt`): the enemy's through the enemy, the player's
+        // and his friends' through his friends. Flames and blasts take
+        // anybody.
+        let mine = skip.map_or(Side::Friend, |o| self.side_of(o));
         let mut best: Option<(usize, i64)> = None;
         for (i, p) in self.p.iter().enumerate() {
             if !p.alive || p.corpse || p.pull >= 0 || p.shot != 0 || p.layer != layer {
@@ -1150,8 +1264,12 @@ impl Peds {
             }
             if let Some(owner) = skip
                 && let Some(sh) = self.p.get(owner)
-                && ((sh.cop && p.cop) || (sh.gang != 0 && sh.gang == p.gang))
+                && sh.cop
+                && p.cop
             {
+                continue;
+            }
+            if bullet && mine != Side::Neutral && self.side_of(i) == mine {
                 continue;
             }
             let (dx, dy) = ((p.x - x) >> FP, (p.y - y) >> FP);
@@ -2452,12 +2570,19 @@ impl Peds {
                 p.tx = 0;
                 p.ty = 0;
             }
-        } else if p.gang != 0 && p.hunt_pl {
-            // A gunman: AmiGTA1's counts at 50 Hz.
+        } else if p.gang != 0 && (p.hunt_pl || self.aims.contains_key(&p.serial)) {
+            // A gunman at the player, a ped or a car: AmiGTA1's counts at
+            // 50 Hz, on screen.
+            let at_car = if p.hunt_pl {
+                self.pl_in_car
+            } else {
+                matches!(self.aims.get(&p.serial), Some(Aim::Car(_)))
+            };
+            let flame = p.weapon == WEAPON_FLAME;
             let (sdx, sdy) = ((self.pl_x - p.x) >> 16, (self.pl_y - p.y) >> 16);
             let on_screen =
                 sdx > -190 && sdx < 190 && sdy > -120 && sdy < 120 && self.pl_layer == p.layer;
-            let near = d < if self.pl_in_car { 48 } else { 16 };
+            let near = d < if at_car { 48 } else { 16 };
             p.speed = if p.gang == 1 || near || p.gang_burst {
                 0
             } else {
@@ -2466,13 +2591,18 @@ impl Peds {
             if p.gang_cool > 0 {
                 p.gang_cool -= 1;
             }
+            if flame && near && p.gang == 2 {
+                // He streams as soon as he is there, whatever was left of
+                // the wait between his shots from afar (`ped_weapon.probe`).
+                p.gang_cool = p.gang_cool.min(FLAME_STREAM_COOL);
+            }
             if !on_screen {
                 p.gang_cool = if p.gang == 1 { 0 } else { 100 };
                 p.gang_burst = false;
             } else if p.gang_cool == 0 {
                 let lim = if p.gang_miss == 8 { 10 } else { 5 };
                 let mut turn = 0;
-                if !self.pl_in_car && p.gang_miss != 0 {
+                if !at_car && p.gang_miss != 0 {
                     if self.gang_aim > lim {
                         self.gang_aim = 0;
                     } else {
@@ -2495,10 +2625,18 @@ impl Peds {
                     self.gang_side = !self.gang_side;
                 }
                 p.shoot_req = true;
-                p.shoot_angle = (angle_to(p.x, p.y, self.pl_x, self.pl_y) + turn) & 255;
+                p.shoot_angle = (angle_to(p.x, p.y, tx, ty) + turn) & 255;
                 p.angle = p.shoot_angle;
                 say(format!("ped: gunman {i} fires at {d} px"));
-                if p.gang == 1 {
+                if flame && p.gang == 1 {
+                    // One puff at a time, standing (`ped_weapon.probe`).
+                    p.gang_cool = FLAME_STAND_COOL;
+                    p.gang_burst = false;
+                } else if flame && near {
+                    // Close in, a stream.
+                    p.gang_cool = FLAME_STREAM_COOL;
+                    p.gang_burst = false;
+                } else if p.gang == 1 {
                     if !p.gang_burst {
                         p.gang_burst = true;
                         p.gang_cool = 30;
@@ -2760,6 +2898,7 @@ impl Peds {
         self.p[i] = Ped::default();
         self.killers.remove(&serial);
         self.script_types.remove(&serial);
+        self.aims.remove(&serial);
         true
     }
 
@@ -2781,6 +2920,7 @@ impl Peds {
         p.hunt_pl = on_player;
         p.tx = tx;
         p.ty = ty;
+        self.aims.remove(&serial);
         match ai_mode {
             1 => {
                 p.mode = mode::HUNT;
@@ -2798,19 +2938,23 @@ impl Peds {
         true
     }
 
-    /// The gun a script's ped type carries, as AmiGTA1's
-    /// `gta_peds_set_gang` gives it: the kind (1 fires bursts standing, 2
-    /// closes in and fires single shots) and how far off he aims, px.
-    /// Any other type carries none (ours: AmiGTA1 leaves the old one, so a
-    /// gunman made a passer-by would keep firing).
+    /// The gun a script's ped type carries: the kind (1 fires bursts
+    /// standing, 2 closes in and fires single shots) and how far off he
+    /// aims, px. AmiGTA1's `gta_peds_set_gang` for 1, 8 and 21 to 40;
+    /// Carnage3D's `docs/ped.txt` for the rest: 11 shoots without
+    /// chasing, 12 is a guard who shoots at his car, 13 chases it as well,
+    /// 41 to 43 are the player's guards and 44 to 46 his assassins, each
+    /// trio bad, good and excellent, as 21 to 26 are. Any other type
+    /// carries none (ours: AmiGTA1 leaves the old one, so a gunman made a
+    /// passer-by would keep firing).
     fn gang_for(script_type: u8) -> (u8, u8) {
         match script_type {
-            1 | 21 => (1, 8),
-            22 => (1, 4),
-            23 => (1, 0),
-            8 | 24 | 27..=40 => (2, 8),
-            25 => (2, 4),
-            26 => (2, 0),
+            1 | 11 | 12 | 21 | 41 => (1, 8),
+            22 | 42 => (1, 4),
+            23 | 43 => (1, 0),
+            8 | 13 | 24 | 27..=40 | 44 => (2, 8),
+            25 | 45 => (2, 4),
+            26 | 46 => (2, 0),
             _ => (0, 0),
         }
     }
@@ -2818,14 +2962,16 @@ impl Peds {
     /// `CHANGE_PED_TYPE`, or a `PED` declaration's type: what the ped
     /// with `serial` does from now on, by the script's type `ty`
     /// (docs/MISSION_VM.md, CHANGE_PED_TYPE):
-    /// - 1, 8, 11, 21 to 40 and 43 to 46 go for the goal (the player, a
-    ///   ped where he is now, or a place), the gunmen among them firing
-    ///   (1 and 21 to 23 from where they stand); with no goal they stand;
+    /// - the gunmen, 1, 8, 11 to 13 and 21 to 46, go for the goal (the
+    ///   player, a ped or a car, followed where it goes, or a place) and
+    ///   fire at it, the guards (1, 11, 12, 21 to 23, 41 to 43) from where
+    ///   they stand; at a place they hold fire, and with no goal they
+    ///   stand;
     /// - 2 walks to the car he is given;
     /// - 4, 6 and 10 walk about as a passer-by does, never let go;
     /// - 5 keeps behind the ped (or the player) he is given;
     /// - 7 runs from the goal, the player when there is none, for good;
-    /// - the rest (0, 12, 13, 41, 42) stand.
+    /// - the rest (0, 9) stand.
     ///
     /// The original's modes agree (`ped_score.sh`): 3 for those who stand,
     /// 4 for those who go for a goal or follow, 2 for 6 and 10, 1 for 7.
@@ -2855,16 +3001,32 @@ impl Peds {
         let at = match goal {
             Goal::None => None,
             Goal::Player => Some((pl_x, pl_y)),
-            Goal::Ped { x, y, .. } | Goal::Point { x, y } => Some((x, y)),
+            Goal::Ped { x, y, .. } | Goal::Car { x, y, .. } | Goal::Point { x, y } => Some((x, y)),
         };
+        let aim = match goal {
+            Goal::Ped { slot, .. } => self
+                .p
+                .get(slot)
+                .filter(|q| q.alive && q.serial != 0)
+                .map(|q| Aim::Ped(q.serial)),
+            Goal::Car { serial, .. } => Some(Aim::Car(serial)),
+            _ => None,
+        };
+        let p = &mut self.p[i];
+        self.aims.remove(&serial);
         match ty {
-            1 | 8 | 11 | 21..=40 | 43..=46 if at.is_some() => {
+            1 | 8 | 11..=13 | 21..=46 if at.is_some() => {
                 let (x, y) = at.unwrap_or_default();
                 p.hunt_pl = goal == Goal::Player;
                 p.tx = x;
                 p.ty = y;
                 p.mode = mode::HUNT;
                 p.speed = 3;
+                if let Some(aim) = aim
+                    && gang != 0
+                {
+                    self.aims.insert(serial, aim);
+                }
             }
             2 if at.is_some() => {
                 let (x, y) = at.unwrap_or_default();
@@ -3132,6 +3294,19 @@ impl SimHash for Peds {
                 h.u8(ty);
             }
         }
+        // And only once a gunman has a ped or a car to aim at.
+        if !self.aims.is_empty() {
+            h.u32(self.aims.len() as u32);
+            for (&serial, &aim) in &self.aims {
+                h.bytes(&serial.to_le_bytes());
+                let (kind, of) = match aim {
+                    Aim::Ped(s) => (0, s),
+                    Aim::Car(s) => (1, s),
+                };
+                h.u8(kind);
+                h.bytes(&of.to_le_bytes());
+            }
+        }
     }
 }
 
@@ -3187,6 +3362,158 @@ mod tests {
         // Nobody of the script's or of the line is let go.
         assert_eq!(peds.spawn_mission_slot(0, 0, 2, 0, -1), Some(2));
         assert_eq!(peds.spawn_mission_slot(0, 0, 2, 0, -1), None);
+    }
+
+    #[test]
+    fn guards_and_friends_take_carnage3ds_sides_and_guns() {
+        for (ty, want) in [
+            (1, Side::Enemy),
+            (11, Side::Enemy),
+            (12, Side::Enemy),
+            (13, Side::Enemy),
+            (26, Side::Enemy),
+            (41, Side::Friend),
+            (46, Side::Friend),
+            (0, Side::Neutral),
+            (4, Side::Neutral),
+            (7, Side::Neutral),
+        ] {
+            assert_eq!(side(ty), want, "type {ty}");
+        }
+        // Kind (1 stands, 2 closes in) and aim, bad to excellent.
+        for (ty, gun) in [
+            (11, (1, 8)),
+            (12, (1, 8)),
+            (13, (2, 8)),
+            (41, (1, 8)),
+            (42, (1, 4)),
+            (43, (1, 0)),
+            (44, (2, 8)),
+            (45, (2, 4)),
+            (46, (2, 0)),
+            (0, (0, 0)),
+            (9, (0, 0)),
+        ] {
+            assert_eq!(Peds::gang_for(ty), gun, "type {ty}");
+        }
+    }
+
+    #[test]
+    fn a_bullet_passes_through_the_shooters_own_side_but_a_flame_does_not() {
+        // Who fires (the player for None), at whom 10 px south of him, a
+        // bullet or not, and whether it hits.
+        let cases = [
+            (Some(22), Some(25), true, false),
+            (Some(22), Some(25), false, true),
+            (Some(22), Some(42), true, true),
+            (Some(22), Some(4), true, true),
+            (Some(22), None, true, true),
+            (Some(42), Some(25), true, true),
+            (Some(42), Some(45), true, false),
+            (None, Some(42), true, false),
+            (None, Some(42), false, true),
+            (None, Some(25), true, true),
+            (Some(0), Some(0), true, true),
+        ];
+        for (shooter, victim, bullet, hits) in cases {
+            let mut peds = Peds::new(1, 8);
+            let mut make = |y: i64, ty: Option<i32>| {
+                let s = peds.spawn_mission(100 << 16, y << 16, 2, 0).unwrap();
+                if let Some(ty) = ty {
+                    assert!(peds.change_type(s, ty, Goal::None));
+                }
+                s
+            };
+            let owner = shooter.map(|ty| make(100, Some(ty)));
+            let target = make(110, victim);
+            let owner = owner.and_then(|s| peds.by_serial(s));
+            let target = peds.by_serial(target);
+            let hit = peds.hit_segment(100 << 16, 100 << 16, 128, 20, 2, 2, owner, bullet);
+            assert_eq!(
+                hit.is_some(),
+                hits,
+                "{shooter:?} at {victim:?}, bullet {bullet}"
+            );
+            if hits {
+                assert_eq!(hit, target);
+            }
+            assert_eq!(
+                peds.friend_shot(owner),
+                shooter.is_some_and(|t| side(t as u8) == Side::Friend)
+            );
+        }
+    }
+
+    #[test]
+    fn a_gunman_follows_his_ped_or_car_and_stands_once_it_is_gone() {
+        let mut peds = Peds::new(1, 8);
+        let g = peds.spawn_mission(100 << 16, 100 << 16, 2, 0).unwrap();
+        let t = peds.spawn_mission(140 << 16, 100 << 16, 2, 0).unwrap();
+        let (gi, ti) = (peds.by_serial(g).unwrap(), peds.by_serial(t).unwrap());
+        let at_ped = Goal::Ped {
+            slot: ti,
+            x: 140 << 16,
+            y: 100 << 16,
+        };
+
+        // A friend's assassin after a ped: followed where he goes.
+        assert!(peds.change_type(g, 44, at_ped));
+        assert_eq!(peds.aims.get(&g), Some(&Aim::Ped(t)));
+        assert_eq!((peds.p[gi].mode, peds.p[gi].gang), (mode::HUNT, 2));
+        peds.p[ti].x = 160 << 16;
+        peds.refresh_aims(&|_| None);
+        assert_eq!((peds.p[gi].tx, peds.p[gi].ty), (160 << 16, 100 << 16));
+        // Dead, he is no goal: the gunman stands with his gun down.
+        peds.p[ti].corpse = true;
+        peds.refresh_aims(&|_| None);
+        assert!(peds.aims.is_empty());
+        assert_eq!((peds.p[gi].mode, peds.p[gi].speed), (mode::MISSION, 0));
+
+        // A guard at his car, while it stands.
+        let at_car = Goal::Car {
+            serial: 77,
+            x: 120 << 16,
+            y: 90 << 16,
+        };
+        assert!(peds.change_type(g, 12, at_car));
+        assert_eq!(peds.aims.get(&g), Some(&Aim::Car(77)));
+        assert_eq!(peds.p[gi].gang, 1);
+        peds.refresh_aims(&|s| (s == 77).then_some((200 << 16, 120 << 16)));
+        assert_eq!((peds.p[gi].tx, peds.p[gi].ty), (200 << 16, 120 << 16));
+        peds.refresh_aims(&|_| None);
+        assert!(peds.aims.is_empty(), "written off");
+        assert_eq!(peds.p[gi].mode, mode::MISSION);
+
+        // A place is no aim; nor is a goal for a type with no gun.
+        let place = Goal::Point {
+            x: 120 << 16,
+            y: 90 << 16,
+        };
+        assert!(peds.change_type(g, 41, place));
+        assert_eq!(peds.p[gi].mode, mode::HUNT);
+        assert!(peds.aims.is_empty());
+        peds.p[ti].corpse = false;
+        assert!(peds.change_type(g, 5, at_ped));
+        assert!(peds.aims.is_empty());
+
+        // A new type, a walk or going away drops the aim.
+        assert!(peds.change_type(g, 13, at_car));
+        assert!(peds.change_type(g, 4, Goal::None));
+        assert!(peds.aims.is_empty());
+        assert!(peds.change_type(g, 13, at_car));
+        assert!(peds.mission_ai(g, 2, 0, 0, false));
+        assert!(peds.aims.is_empty());
+        assert!(peds.change_type(g, 13, at_car));
+        assert!(peds.take_mission(g));
+        assert!(peds.aims.is_empty());
+
+        // A gunman gone from the pool, whatever took him, loses his aim.
+        let g = peds.spawn_mission(100 << 16, 100 << 16, 2, 0).unwrap();
+        assert!(peds.change_type(g, 13, at_car));
+        let gi = peds.by_serial(g).unwrap();
+        peds.p[gi] = Ped::default();
+        peds.refresh_aims(&|_| Some((0, 0)));
+        assert!(peds.aims.is_empty());
     }
 
     #[test]

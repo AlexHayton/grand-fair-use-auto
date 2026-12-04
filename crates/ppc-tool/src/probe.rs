@@ -895,6 +895,76 @@ fn build_explode_car(mode: Boarded) -> Result<GeneratedOverlay> {
     })
 }
 
+/// What a flamethrower (`PED_WEAPON` 4) does in a gunman's hands
+/// (docs/M6B_PROBES.md, PED_WEAPON). An open road. Far off to the south-west,
+/// out of sight, five type-0 peds stand armed with nothing, 1, 2, 3 and 4,
+/// so a RAM dump's diff finds where the record keeps the weapon. Then a
+/// type-21 gunman (stands and fires) with the flamethrower stands three
+/// blocks east of the player for ten seconds; he is taken away (score 10),
+/// and a type-24 one (closes in) takes his place (score 100).
+fn build_ped_weapon() -> Result<GeneratedOverlay> {
+    let mut b = fill_arena(|_, _| Cell::Road);
+    let (cmp_bytes, cmp) = finish_cmp(&mut b, "Probe PED_WEAPON")?;
+    let idle: Vec<String> = (0..5)
+        .map(|i| {
+            format!(
+                "{} 1 ({},{},256) FUTUREPED 0 0",
+                30 + i,
+                px(110 + i),
+                px(144)
+            )
+        })
+        .collect();
+    let gunman =
+        |label: i32, bx: i32| format!("{label} 1 ({},{},256) FUTUREPED 0 768", px(bx), px(129));
+    let (a, b2) = (gunman(20, 130), gunman(21, 130));
+    let mut decls = vec![
+        "2 1 (127,129,4) PLAYER 1 256",
+        "9 1 (127,129,4) TRIGGER 100 1",
+        &a,
+        &b2,
+    ];
+    decls.extend(idle.iter().map(String::as_str));
+    let ini_bytes = build_mission_ini_with_cmds(
+        "Probe PED_WEAPON",
+        &decls,
+        &[
+            "0 DONOWT 0 0 0 0 0",
+            "100 DISABLE 9 0 0 0 0",
+            "101 PED_ON 30 0 -1 147 0",
+            "102 PED_ON 31 0 -1 147 0",
+            "103 PED_ON 32 0 -1 147 0",
+            "104 PED_ON 33 0 -1 147 0",
+            "105 PED_ON 34 0 -1 147 0",
+            "106 CHANGE_PED_TYPE 30 0 -1 0 0",
+            "107 CHANGE_PED_TYPE 31 0 -1 0 0",
+            "108 CHANGE_PED_TYPE 32 0 -1 0 0",
+            "109 CHANGE_PED_TYPE 33 0 -1 0 0",
+            "110 CHANGE_PED_TYPE 34 0 -1 0 0",
+            "111 PED_WEAPON 31 0 0 1 0",
+            "112 PED_WEAPON 32 0 0 2 0",
+            "113 PED_WEAPON 33 0 0 3 0",
+            "114 PED_WEAPON 34 0 0 4 0",
+            "115 SURVIVE 0 0 0 25 0",
+            "116 PED_ON 20 0 -1 147 0",
+            "117 CHANGE_PED_TYPE 20 0 -1 21 2",
+            "118 PED_WEAPON 20 0 0 4 0",
+            "119 SURVIVE 0 0 0 250 0",
+            "120 KILL_PED 20 0 0 0 10",
+            "121 SURVIVE 0 0 0 25 0",
+            "122 PED_ON 21 0 -1 147 0",
+            "123 CHANGE_PED_TYPE 21 0 -1 24 2",
+            "124 PED_WEAPON 21 0 0 4 100",
+            "125 DONOWT 0 0 0 0 0",
+        ],
+    )?;
+    Ok(GeneratedOverlay {
+        cmp_bytes,
+        ini_bytes,
+        cmp,
+    })
+}
+
 /// What `CHANGE_BLOCK` and `CHANGE_TYPE` write into GTA8's map
 /// (docs/M6B_PROBES.md, CHANGE_BLOCK). The `explode_car` layout, without
 /// the car. Three cells by the player's start, (130..=132, 132) on layer 1
@@ -1469,10 +1539,11 @@ pub fn probe_overlay(preset: &str, out: &Path) -> Result<()> {
         "explode_car_parked" => build_explode_car(Boarded::Never)?,
         "explode_car_left" => build_explode_car(Boarded::GotOut)?,
         "change_block" => build_change_block()?,
+        "ped_weapon" => build_ped_weapon()?,
         _ => match ped_score_preset(preset) {
             Some(built) => built?,
             None => bail!(
-                "unknown probe overlay preset {preset:?} (available: arena, corners, shooting, getin, vault, blocked_exit, combat_water, combat_score, combat_score_nonplayer, combat_score_script, combat_score_npc, combat_score_npc_parked, combat_punch, combat_tanker, combat_tanker_drive, combat_tanker_npc, combat_tanker_bomb, combat_tank, tank_drive, tank_turn, camera_runway, ped_decls, ped_back, explode_car, explode_car_parked, explode_car_left, change_block, ped_score_<type>[_<delay>], ped_score_none[_<delay>])"
+                "unknown probe overlay preset {preset:?} (available: arena, corners, shooting, getin, vault, blocked_exit, combat_water, combat_score, combat_score_nonplayer, combat_score_script, combat_score_npc, combat_score_npc_parked, combat_punch, combat_tanker, combat_tanker_drive, combat_tanker_npc, combat_tanker_bomb, combat_tank, tank_drive, tank_turn, camera_runway, ped_decls, ped_back, explode_car, explode_car_parked, explode_car_left, change_block, ped_weapon, ped_score_<type>[_<delay>], ped_score_none[_<delay>])"
             ),
         },
     };

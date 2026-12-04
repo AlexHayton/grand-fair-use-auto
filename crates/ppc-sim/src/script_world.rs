@@ -29,7 +29,12 @@ pub enum PedGoal {
         slot: usize,
         at: [i32; 3],
     },
-    /// A car, a pedestrian not made yet, or any other place.
+    /// A car the script made, by serial, and where it is.
+    Car {
+        car: u64,
+        at: [i32; 3],
+    },
+    /// A pedestrian not made yet, a car not made, or any other place.
     Point([i32; 3]),
 }
 
@@ -202,6 +207,11 @@ pub trait ScriptWorld {
     /// `SET_PED_SPEED`: the pace the mission pedestrian with this serial
     /// walks at when sent somewhere (2 walks, 3 jogs, 4 runs).
     fn ped_speed(&mut self, serial: u64, speed: i32);
+    /// `PED_WEAPON`: the gun the mission pedestrian with this serial
+    /// fires, by the crates' numbering (1 pistol, 2 machine gun, 3 rocket,
+    /// 4 flamethrower; 0 the gunmen's pistol), held to 0..=4 as AmiGTA1
+    /// holds it.
+    fn ped_weapon(&mut self, serial: u64, weapon: i32);
     /// Current position of a pedestrian slot in original 16.16 pixels.
     fn ped_pos(&self, slot: usize) -> Option<[i32; 3]>;
     /// `DESTROY`'s test: is the mission pedestrian with this serial dead
@@ -538,6 +548,10 @@ impl ScriptWorld for World {
                 let (x, y) = world(at);
                 Goal::Ped { slot, x, y }
             }
+            PedGoal::Car { car, at } => {
+                let (x, y) = world(at);
+                Goal::Car { serial: car, x, y }
+            }
             PedGoal::Point(at) => {
                 let (x, y) = world(at);
                 Goal::Point { x, y }
@@ -566,6 +580,10 @@ impl ScriptWorld for World {
 
     fn ped_speed(&mut self, serial: u64, speed: i32) {
         self.peds.set_speed(serial, speed);
+    }
+
+    fn ped_weapon(&mut self, serial: u64, weapon: i32) {
+        self.peds.set_weapon(serial, weapon.clamp(0, 4) as u8);
     }
 
     fn ped_pos(&self, slot: usize) -> Option<[i32; 3]> {

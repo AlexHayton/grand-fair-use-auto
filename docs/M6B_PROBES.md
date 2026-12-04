@@ -476,6 +476,18 @@ Because `tools/dosprobe/run.py` mounts the owner's game folder under DOSBox-X wi
     - **The original copies the block before editing it:** the file's records (at 0x64109a in these dumps) stay as they were, and each edit adds a copy right after the map's blocks, so no other cell sharing a record changes.
   - **ppc-sim:** `Op::ChangeBlock`, `Op::ChangeType`, `ScriptWorld::map_type` and `ScriptWorld::map_face`. Synthetic test `change_block_puts_a_building_in_his_way_across_a_checkpoint`.
 
+- [x] **PED_WEAPON**
+  - What `PED_WEAPON`'s number means, where the ped record keeps it, and what a gunman does with the flamethrower (4; the stock scripts give 2 on 157 lines, 3 on 7, 4 once, in [102] at line 1919). Earlier: the owner saw a type-21 gunman given 3 fire rockets (`combat_tanker_npc`, Explosion score attribution above).
+  - **Overlay:** `cargo run -p ppc-tool -- probe-overlay ped_weapon --out tools/dosprobe/build/overlays/ped_weapon`: an open road. Five type-0 peds far off south-west, armed with nothing, 1, 2, 3 and 4. Then a type-21 gunman (stands and fires) with weapon 4 three blocks east of the player for ten seconds; he is taken away (score 10), and a type-24 one (closes in) with weapon 4 takes his place (score 100).
+  - **Probe:** `tools/dosprobe/scripts/ped_weapon.probe`: frames every 50 ms (`a_*`, `b_*`), RAM dumps every two seconds, read with `python3 tools/dosprobe/gta8.py peds`. The player touches nothing.
+  - **Measured (2026-12-04):**
+    - **The weapon byte is ped record `+0x59`**, the script's number as given: 0 (none given), 1, 2, 3, 4. `gta8.py peds` prints it.
+    - **Weapon 0 is the gunmen's default pistol:** `ped_score`'s unarmed type-23 and type-26 gunmen shot the player dead (CHANGE_PED_TYPE numbering, above). With 3 the rocket (`combat_tanker_npc`) and 4 the flamethrower (below), the numbers are the weapon crates': 1 pistol, 2 machine gun, 3 rocket, 4 flamethrower. 1 and 2 were not filmed.
+    - **The standing gunman (type 21, AI 24, mode 3) with the flamethrower** stays where he is, three blocks off, and fires **one flame puff at a time**, about **every 2.2 s** (19.11, 21.36, 23.56 s; once 3.15 s). Each puff is the player's: it flies about one block in some 9 game frames and goes out, so from three blocks it never reaches him.
+    - **The type-24 gunman (AI 28, mode 4) with the flamethrower** walks up to **half a block** (30 px) east of the player, stops, and fires a **continuous stream** from 28.95 s, with no gap a 50 ms frame can see, through and past the player. He burns, and `WASTED!` is up by 33.6 s (about 4.6 s).
+    - The gunman's sprite holds the weapon.
+  - **ppc-sim:** `Op::PedWeapon` and `weapons::ped_gun` (the numbering); `peds::FLAME_STAND_COOL` and `FLAME_STREAM_COOL` (the two cadences); a ped's flame burns the player (`Weapons::update`). Synthetic test `a_flamethrower_guard_puffs_from_afar_and_a_closing_one_burns_the_player`; unit test `ped_weapons_number_their_guns_as_the_crates_do`. The sprite holding the gun is not drawn.
+
 - [x] **Kill frenzy clocks**
   - Where `KF_BRIEF_TIMED` / `KF_BRIEF_GENERAL` show their clocks, how fast they count, and whether `FRENZY_BRIEF`'s p4 (16 or 24 in Liberty City's crate frenzies) puts one up.
   - **Overlays:** Vice City [202]'s tank frenzy (proc 600), the player beside tank 3000, the eight attackers blanked (`--donowt 603-610`). The `level_overlay.py` lines are in each probe's header.
