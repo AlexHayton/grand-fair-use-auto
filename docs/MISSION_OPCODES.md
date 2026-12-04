@@ -156,6 +156,13 @@ them.
     `IS_PED_IN_CAR`. It takes p2 at once. If he or the car is missing, it
     takes p3. A car with no back door is the original's fatal error 224.254
     (`MISSION_VM.md`).
+  - `PED_SENDTO` sends the made pedestrian p4 walking to p1's place (a
+    `TARGET`, or a block declaration's centre), where he stands; it takes p2
+    at once, and p3 when he is not made, is seated or is dead.
+    `WAIT_FOR_PED` waits until he is within half a block of it, then pays p5
+    and takes p2; it takes p3 once he is dead or gone. `SET_PED_SPEED` sets
+    the pace he walks at (2 walks, 3 jogs, 4 runs), pays p5 and takes p2
+    (`MISSION_VM.md`).
   - `KILL_PED` takes the made pedestrian p1 out of the world: no body, no
     score, no heat, as when he walks indoors. He then counts as dead for
     `IS_GOAL_DEAD` and `DESTROY`, and an arrow on him goes out. A ped not
@@ -226,7 +233,7 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 67 of them, 17332 of the 20130 lines (86.1%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 70 of them, 17583 of the 20130 lines (87.3%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 26 of them, 3554 of the 4568 lines (77.8%).
 
@@ -264,7 +271,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 | 127 | `INCCOUNT`                 |   150 |  24 |  26 |    18 |    19 |    32 |    31 | yes     |
 | 135 | `FRENZY_BRIEF`             |   140 |   7 |   7 |    13 |    13 |    47 |    53 |         |
 |  88 | `PARKED_ON`                |   135 |   6 |  15 |    26 |    28 |    42 |    18 | yes     |
-|  38 | `PED_SENDTO`               |   131 |   9 |  24 |     1 |    26 |    21 |    50 |         |
+|  38 | `PED_SENDTO`               |   131 |   9 |  24 |     1 |    26 |    21 |    50 | yes     |
 | 134 | `STOP_FRENZY`              |   122 |  21 |  21 |    18 |    18 |    20 |    24 |         |
 |  91 | `CANCEL_BRIEFING`          |   117 |   8 |   7 |    55 |    15 |     5 |    27 | yes     |
 | 119 | `DROP_WANTED_LEVEL`        |   114 |  11 |  16 |    18 |    20 |    27 |    22 | yes     |
@@ -272,7 +279,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  37 | `P_BRIEF`                  |   111 |  12 |  14 |    28 |    29 |     0 |    28 | yes     |
 | 141 | `KF_PROCESS`               |   102 |   7 |   7 |    12 |    12 |    30 |    34 |         |
 |  70 | `DOOR_ON`                  |   101 |  14 |  38 |    24 |    25 |     0 |     0 | yes     |
-|  39 | `WAIT_FOR_PED`             |   100 |   9 |  24 |     1 |     6 |    13 |    47 |         |
+|  39 | `WAIT_FOR_PED`             |   100 |   9 |  24 |     1 |     6 |    13 |    47 | yes     |
 |  45 | `MISSION_END`              |    91 |  11 |  14 |    18 |    16 |    16 |    16 | yes     |
 | 132 | `DEAD_ARRESTED`            |    90 |   8 |   8 |    24 |    17 |    14 |    19 | yes     |
 |  15 | `BRIEF`                    |    78 |   5 |   7 |    16 |    13 |    17 |    20 | yes     |
@@ -313,7 +320,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  46 | `EXPLODE_CAR`              |    21 |   0 |   2 |     9 |     4 |     0 |     6 | yes     |
 |  43 | `KILL_OBJ`                 |    21 |   1 |   4 |    10 |     2 |     4 |     0 |         |
 |  73 | `OPEN_DOOR`                |    21 |   0 |   6 |     8 |     7 |     0 |     0 | yes     |
-| 124 | `SET_PED_SPEED`            |    20 |   2 |   2 |     5 |     1 |     2 |     8 |         |
+| 124 | `SET_PED_SPEED`            |    20 |   2 |   2 |     5 |     1 |     2 |     8 | yes     |
 | 118 | `PED_POLICE`               |    19 |   0 |   0 |     6 |    10 |     3 |     0 |         |
 |  40 | `PED_BACK`                 |    18 |   4 |   4 |     2 |     0 |     4 |     4 | yes     |
 |  81 | `BANK_ALARM_OFF`           |    16 |   9 |   1 |     1 |     0 |     5 |     0 | yes     |

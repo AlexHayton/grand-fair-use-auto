@@ -1077,6 +1077,30 @@ impl Vm {
         Some(live.map_or([x, y, z], |(cx, cy)| [cx >> 16, cy >> 16, z]))
     }
 
+    /// Where `ARROW` points and `PED_SENDTO` walks: `label`'s place as
+    /// [`Self::target_pixels`] reads it, a block corner nudged to the
+    /// block's centre (the original's rule, AmiGTA1's
+    /// `gta_script_decl_pos`), so a block declaration names its middle.
+    fn walk_point(&self, label: i32, w: &dyn ScriptWorld) -> Option<[i32; 3]> {
+        let [mut x, mut y, z] = self.target_pixels(label, w)?;
+        if x % 64 == 0 && y % 64 == 0 {
+            x += 32;
+            y += 32;
+        }
+        Some([x, y, z])
+    }
+
+    /// The made pedestrian on foot that `label` names, by serial: not
+    /// unmade, not seated in a car, not dead or gone.
+    fn ped_on_foot(&self, label: i32, w: &dyn ScriptWorld) -> Option<u64> {
+        let d = self.decls.get(self.decl_index(label))?;
+        if self.seat_of(d.label).is_some() {
+            return None;
+        }
+        let serial = *self.ped_serials.get(&d.label)?;
+        (!w.ped_dead(serial)).then_some(serial)
+    }
+
     /// Older checkpoints saved alarm positions but did not store the slot on
     /// the declaration. Before OFF was implemented, allocation was sequential.
     pub(crate) fn restore_legacy_alarm_slots(&mut self) {
@@ -2415,18 +2439,59 @@ impl Vm {
                 }
                 self.paid(slot, w)
             }
+            // PED_SENDTO where _ _ who: p4's pedestrian walks to p1's place
+            // (a TARGET mostly; a block declaration's centre) and stands
+            // there. An order, not a wait: it takes p2 at once, unpaid, as
+            // AmiGTA1's does; p3 when he is not made, is seated or is dead.
+            // A PED_BACK walk he was on is given up.
+            Op::PedSendto => {
+                let (Some(serial), Some(at)) = (self.ped_on_foot(p4, w), self.walk_point(p1, w))
+                else {
+                    return self.failure(slot);
+                };
+                let label = self.decls[self.decl_index(p4)].label;
+                self.boarding.remove(&label);
+                w.ped_sendto(serial, at, 0);
+                self.log
+                    .push(format!("mission: pedestrian {p4} walks to {p1}"));
+                self.success(slot)
+            }
+            // WAIT_FOR_PED where _ _ who: waits until p4's pedestrian is
+            // within half a block of p1's place, then pays p5 and takes p2.
+            // p3 once he is dead or gone (or never made): the stock
+            // scripts point it at -1 to end a patrol loop whose walker was
+            // killed, at the next walker's line, or back at the wait itself.
+            Op::WaitForPed => {
+                let Some(serial) = self.ped_on_foot(p4, w) else {
+                    return self.failure(slot);
+                };
+                match self.walk_point(p1, w) {
+                    Some(at) if w.ped_at(serial, at) => {
+                        self.log
+                            .push(format!("mission: pedestrian {p4} is at {p1}"));
+                        self.paid(slot, w)
+                    }
+                    _ => Step::Stay,
+                }
+            }
+            // SET_PED_SPEED who _ _ pace: the pace p1's pedestrian walks at
+            // when sent (2 walks, 3 jogs, 4 runs), at once if he is walking
+            // now. One not made is left alone. Pays p5, takes p2.
+            Op::SetPedSpeed => {
+                let label = self.decls.get(self.decl_index(p1)).map(|d| d.label);
+                if let Some(&serial) = label.and_then(|l| self.ped_serials.get(&l)) {
+                    w.ped_speed(serial, p4);
+                }
+                self.paid(slot, w)
+            }
             // The arrow at p1's position (-1 puts it out), a block
             // corner nudged to its centre; then pay and move on. It
             // sets the target and starts the easing again from 0; the arrow
             // stands where it stood until the frame places it.
             Op::Arrow => {
                 if p1 != -1
-                    && let Some([mut x, mut y, z]) = self.target_pixels(p1, w)
+                    && let Some([x, y, z]) = self.walk_point(p1, w)
                 {
-                    if x % 64 == 0 && y % 64 == 0 {
-                        x += 32;
-                        y += 32;
-                    }
                     let (at, from) = self.arrow.map_or((None, (0, 0)), |a| (a.at, a.from));
                     self.arrow = Some(Arrow {
                         follows: Follows::Point,
@@ -3254,6 +3319,10 @@ mod tests {
         sent: Vec<(u64, [i32; 3])>,
         /// Pedestrians `ped_remove` took away.
         removed: Vec<u64>,
+        /// Pedestrians `ped_at` finds at their point.
+        arrived: Vec<u64>,
+        /// What `ped_speed` was asked, in order.
+        speeds: Vec<(u64, i32)>,
         robberies: usize,
         /// What `car_lock` was asked, in order.
         locks: Vec<(u64, bool)>,
@@ -3369,6 +3438,12 @@ mod tests {
         }
         fn ped_sendto(&mut self, serial: u64, at: [i32; 3], _: i32) {
             self.sent.push((serial, at));
+        }
+        fn ped_at(&self, serial: u64, _: [i32; 3]) -> bool {
+            self.arrived.contains(&serial)
+        }
+        fn ped_speed(&mut self, serial: u64, speed: i32) {
+            self.speeds.push((serial, speed));
         }
         fn car_on(&mut self, model: i32, block: [i32; 3], turn: i32) -> Option<u64> {
             if self.no_room {
@@ -4650,6 +4725,63 @@ mod tests {
         assert!(w.removed.is_empty(), "his body stays where it lies");
         assert_eq!(v.decls[0].handle, 0);
         assert_eq!(on(&v), (5, "DONOWT"));
+    }
+
+    #[test]
+    fn ped_sendto_sends_him_and_wait_for_ped_waits_until_he_is_there() {
+        // [1]'s jogger: `1251 SET_PED_SPEED 237 0 0 3 0`, `1252 PED_SENDTO
+        // 389 0 -1 237 0`, `1254 WAIT_FOR_PED 389 0 -1 237 0`. A block
+        // declaration's place is its centre, as for ARROW.
+        let mut v = vm("252 (8224,9056,256) FUTUREPED 0 512\n\
+             260 (8352,9184,192) TARGET 0 0\n270 (130,141,4) DUMMY 0 0\n-1\n\
+             0 PED_ON 252 0 0 0 0\n1 SET_PED_SPEED 252 0 0 3 0\n\
+             2 PED_SENDTO 260 0 9 252 0\n3 WAIT_FOR_PED 260 0 9 252 40\n\
+             4 PED_SENDTO 270 0 9 252 0\n5 DONOWT 0 0 0 0 0\n9 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake {
+            spawns_peds: true,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 3);
+        assert_eq!(w.speeds, vec![(9001, 3)]);
+        assert_eq!(w.sent, vec![(9001, [8352, 9184, 192])]);
+        frames(&mut v, &mut w, 5);
+        assert_eq!(on(&v), (3, "WAIT_FOR_PED"), "not there yet: he waits");
+        assert!(w.paid.is_empty());
+        w.arrived.push(9001);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(w.paid, vec![40], "there: pays p5 and takes p2");
+        assert_eq!(w.sent[1], (9001, [130 * 64 + 32, 141 * 64 + 32, 256]));
+        assert_eq!(on(&v), (5, "DONOWT"));
+        assert!(
+            v.log
+                .iter()
+                .any(|l| l == "mission: pedestrian 252 walks to 260")
+        );
+    }
+
+    #[test]
+    fn ped_sendto_and_wait_for_ped_take_p3_for_a_ped_not_made_or_dead() {
+        // [203]'s guards walk `402 PED_SENDTO 310 0 -1 470 0` ...
+        // `414 WAIT_FOR_PED 340 402 -1 470 0` for good; a dead one's loop
+        // ends on p3.
+        let mut v = vm("252 (8224,9056,256) FUTUREPED 0 512\n\
+             260 (8352,9184,192) TARGET 0 0\n-1\n\
+             0 SET_PED_SPEED 252 0 0 4 0\n1 PED_SENDTO 260 0 3 252 0\n2 DONOWT 0 0 0 0 0\n\
+             3 PED_ON 252 0 0 0 0\n4 WAIT_FOR_PED 260 0 -1 252 0\n5 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake {
+            spawns_peds: true,
+            dead_peds: vec![9001],
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert!(w.speeds.is_empty(), "nobody made to pace");
+        assert!(w.sent.is_empty(), "nobody made to send");
+        assert_eq!(on(&v), (3, "PED_ON"), "PED_SENDTO's p3");
+        frames(&mut v, &mut w, 2);
+        assert!(
+            v.procs.iter().all(|p| !p.in_use),
+            "dead: WAIT_FOR_PED's p3 of -1 ends it"
+        );
     }
 
     #[test]

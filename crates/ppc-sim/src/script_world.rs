@@ -203,6 +203,13 @@ pub trait ScriptWorld {
     /// `at`, in the original's whole pixels, keeping his type and his gun;
     /// at `pace` ([`crate::peds::Peds::set_speed`]), or his own with 0.
     fn ped_sendto(&mut self, serial: u64, at: [i32; 3], pace: i32);
+    /// `WAIT_FOR_PED`'s test: is the mission pedestrian with this serial
+    /// alive and within half a block of `at` (the original's whole pixels;
+    /// z is not looked at)? AmiGTA1's `ped_at`.
+    fn ped_at(&self, serial: u64, at: [i32; 3]) -> bool;
+    /// `SET_PED_SPEED`: the pace the mission pedestrian with this serial
+    /// walks at when sent somewhere (2 walks, 3 jogs, 4 runs).
+    fn ped_speed(&mut self, serial: u64, speed: i32);
     /// Current position of a pedestrian slot in original 16.16 pixels.
     fn ped_pos(&self, slot: usize) -> Option<[i32; 3]>;
     /// `DESTROY`'s test: is the mission pedestrian with this serial dead
@@ -538,6 +545,16 @@ impl ScriptWorld for World {
         }
         self.peds
             .mission_ai(serial, 2, i64::from(x) << 15, i64::from(y) << 15, false);
+    }
+
+    fn ped_at(&self, serial: u64, [x, y, _]: [i32; 3]) -> bool {
+        // Half a block: 16 of the pool's pixels, 32 of the original's.
+        self.peds
+            .at(serial, i64::from(x) << 15, i64::from(y) << 15, 16)
+    }
+
+    fn ped_speed(&mut self, serial: u64, speed: i32) {
+        self.peds.set_speed(serial, speed);
     }
 
     fn ped_pos(&self, slot: usize) -> Option<[i32; 3]> {

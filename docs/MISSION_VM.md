@@ -355,6 +355,52 @@ missions.
     before he reaches it, he stops where he is.
   - **`p5`** is paid, as AmiGTA1 has it. Every stock `p5` is 0.
 
+- **`PED_SENDTO`**, **`WAIT_FOR_PED`** and **`SET_PED_SPEED`** walk a
+  mission pedestrian along a route (AmiGTA1's `GTA_CMD_PED_SENDTO` and
+  `GTA_CMD_WAIT_FOR_PED`). In `PED_SENDTO where p2 p3 who 0` and
+  `WAIT_FOR_PED where p2 p3 who 0`, `p1` is the place and `p4` the
+  pedestrian; every stock `p5` is 0. A route is a pair per leg, as in
+  `[1]`'s jogger: `1251 SET_PED_SPEED 237 0 0 3 0`,
+  `1252 PED_SENDTO 389 0 -1 237 0`, `1254 WAIT_FOR_PED 389 0 -1 237 0`.
+  - **Where to.** `p1` names a `TARGET` in 123 of the 131 stock
+    `PED_SENDTO`s and 99 of the 100 `WAIT_FOR_PED`s; the rest are block
+    declarations (`DUMMY`, `DUM_PED_BLOCK_TRIG`, `TRIGGER`). The place is
+    read as `ARROW` reads it, a block corner nudged to its centre. `p4`
+    names a `FUTUREPED` or `PED`, or a `DUMMY` bound to a driver by
+    `PED_OUT_OF_CAR` (`[202]`'s witness).
+  - **`PED_SENDTO`** is an order, not a wait. He walks straight at the
+    place, stepping round walls, at his `SET_PED_SPEED` pace (2 when none
+    was set), and stands there. It takes `p2` at once, unpaid, as
+    AmiGTA1's does; a `PED_BACK` walk he was on is given up. Ten stock
+    lines take a `p2` of -1, ending the process once he is sent.
+  - **`WAIT_FOR_PED`** waits until he is within half a block of the place
+    (AmiGTA1's tolerance, z not looked at: most `TARGET`s are at z 192
+    while their pedestrians stand at 256), then pays `p5` and takes `p2`.
+  - **`p3` when he is dead** (decided from the mission data, no probe; a
+    guess for `PED_SENDTO`). AmiGTA1 has no failure branch: it waits for
+    good, and moves on when he was never made. But `p3` cannot mean "not
+    there yet": it is -1 in 79 lines, the line's own label in 9 and a label
+    the section lacks in 2. Read as "he is dead or gone", each fits.
+    `[203]`'s guards walk their squares for good (402–458,
+    `KEEP_THIS_PROC`, the last wait's `p2` back to the first leg) and a -1
+    ends the loop of one killed; `[103]` 7800–7870 moves on to the next
+    walker's leg with a `p3` of 0; and the waits on their own label
+    (`[103]` 5910, `[203]` 3420–3450) stay put while a separate watcher
+    fails the job. `PED_SENDTO` likewise takes `p3` (0 or -1 in every stock
+    line) for a pedestrian not made, seated or dead.
+  - **`SET_PED_SPEED who p2 p3 pace`** sets the pace, 2 to 4 in the stock
+    lines (walk, jog, run); a walk under way takes it at once (`[1]` 1267
+    sets the fleeing jogger running). A pedestrian not made is left alone.
+    It pays `p5` and takes `p2`. ppc-sim's paces are the pool's own (pixels
+    a tick), not measured against the original.
+  - **Doors.** The last leg of `[2]`'s nine-leg walk (8266–8341, ped 255)
+    ends inside door 276's block, which `8332 OPEN_DOOR` has opened. On the
+    real map he gets within half a block of it and the job goes on to its
+    "You missed!" (2500), so a walker needs no door rule.
+  - **Guesses:** he keeps his type and gun, and a gunman does not shoot
+    while he walks; once there he stands, as type 0 does. The walk, the
+    pace and the stand are carried by the pedestrian pool, so a checkpoint
+    mid-walk resumes it.
 - **`CHANGE_PED_TYPE`** gives the pedestrian `p1` names the script's type
   `p4`, after the goal `p5` names, and takes `p2` without pay (AmiGTA1's
   `CHANGE_PED_TYPE`; it never takes `p3`). A pedestrian not made, or a

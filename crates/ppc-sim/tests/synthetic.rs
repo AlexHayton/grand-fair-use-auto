@@ -1431,6 +1431,74 @@ fn kill_ped_takes_him_away_without_a_body_and_he_stays_gone_across_a_checkpoint(
 }
 
 #[test]
+fn ped_sendto_walks_him_there_across_a_checkpoint_and_a_dead_walker_takes_p3() {
+    // [1]'s jogger (1250-1254) walks to a TARGET and WAIT_FOR_PED pays when
+    // he is there; [203]'s guards (402-414) end their loop on p3 when one
+    // is killed on his way.
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n252 (8224,9056,256) FUTUREPED 0 512\n\
+        253 (8480,9056,256) FUTUREPED 0 512\n260 (8224,9440,192) TARGET 0 0\n\
+        261 (8480,9440,192) TARGET 0 0\n-1\n\
+        0 PED_ON 252 0 -1 0 0\n1 PED_ON 253 0 -1 0 0\n2 KICKSTART 40 0 -1 -1 -1\n\
+        3 SET_PED_SPEED 252 0 0 3 0\n4 PED_SENDTO 260 0 -1 252 0\n\
+        5 WAIT_FOR_PED 260 0 -1 252 700\n6 KILL_PED 252 0 0 0 0\n7 DONOWT 0 0 0 0 0\n\
+        40 PED_SENDTO 261 0 -1 253 0\n41 WAIT_FOR_PED 261 0 -1 253 9000\n\
+        42 DONOWT 0 0 0 0 0\n-1\n";
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 118..140, 135..155);
+    let mut vm =
+        ppc_sim::mission::Vm::new(&ppc_formats::mission::parse(text.as_bytes()).unwrap()[0]);
+    let mut w = world(&b, south(122, 141));
+    for _ in 0..6 {
+        w.step(TickInput::default());
+        vm.run_frame(&mut w);
+    }
+    let serial = |w: &World, vm: &ppc_sim::mission::Vm, d: usize| {
+        w.peds.p[vm.decls[d].handle as usize].serial
+    };
+    let (kurt, guard) = (serial(&w, &vm, 0), serial(&w, &vm, 1));
+    let (_, y0, _, _) = w.peds.find(kurt).unwrap();
+    for _ in 0..20 {
+        w.step(TickInput::default());
+        vm.run_frame(&mut w);
+    }
+    let (x1, y1, _, _) = w.peds.find(kurt).unwrap();
+    assert!(y1 > y0, "he walks south, towards the TARGET");
+    assert!(
+        vm.running().iter().any(|&(_, l, _)| l == 5),
+        "WAIT_FOR_PED waits on him: {:?}",
+        vm.running()
+    );
+    w.mission = Some(Box::new(vm));
+    let saved = w.checkpoint().unwrap();
+    let mut w = world(&b, south(122, 141));
+    w.restore_checkpoint(&saved).unwrap();
+    let mut vm = w.mission.take().unwrap();
+    assert_eq!(w.peds.find(kurt).map(|f| (f.0, f.1)), Some((x1, y1)));
+    let i = w.peds.p.iter().position(|p| p.serial == guard).unwrap();
+    w.peds.kill(i, None);
+    let mut last = (x1, y1);
+    let mut ticks = 0;
+    while vm.decls[0].handle != -1 {
+        last = w.peds.find(kurt).map(|f| (f.0, f.1)).unwrap();
+        w.step(TickInput::default());
+        vm.run_frame(&mut w);
+        ticks += 1;
+        assert!(ticks < 3000, "he never got there: {:?}", vm.running());
+    }
+    // 16.16 in the pool's pixels, half the original's.
+    let (tx, ty) = (i64::from(8224) << 15, i64::from(9440) << 15);
+    assert!(
+        (last.0 - tx).abs() <= 16 << 16 && (last.1 - ty).abs() <= 16 << 16,
+        "within half a block of the TARGET"
+    );
+    assert!(
+        vm.running().iter().all(|&(_, l, _)| l != 41),
+        "the dead guard's wait took p3"
+    );
+    assert_eq!(w.score.score, 700, "only the jogger's arrival pays");
+}
+
+#[test]
 fn add_a_life_pays_and_jumps_even_at_the_limit_or_with_endless_lives() {
     let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n-1\n\
         0 ADD_A_LIFE 0 20 -1 -1 37\n1 DONOWT 0 0 0 0 0\n20 DONOWT 0 0 0 0 0\n-1\n";
