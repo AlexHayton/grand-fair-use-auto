@@ -1659,6 +1659,8 @@ impl Vm {
             Op::Donowt | Op::Driveon | Op::Unused122 | Op::Unused123 => Step::Stay,
             Op::End => {
                 self.kill(slot);
+                self.log
+                    .push(format!("mission: the chapter ends with result {p1}"));
                 w.end_chapter(p1, self.cmds[ci].label);
                 Step::Moved
             }
@@ -3425,6 +3427,27 @@ mod tests {
         assert_eq!(on(&v), (30, "DONOWT"));
         assert!(!w.wanted);
         assert_eq!(w.paid, [40]);
+    }
+
+    #[test]
+    fn a_score_check_loop_then_end_completes_the_chapter_at_the_points_target() {
+        // The player's own command list: the way Windy City sets its points target.
+        let mut v = vm(
+            "-1\n0 SCORE_CHECK 1000 10 5 0 0\n5 SCORE_CHECK 1000 10 5 0 0\n10 END 1 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake {
+            score: 999,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 3);
+        assert!(!v.log.iter().any(|l| l.contains("chapter ends")));
+        w.score = 1000;
+        frames(&mut v, &mut w, 3);
+        assert!(
+            v.log
+                .iter()
+                .any(|l| l == "mission: the chapter ends with result 1")
+        );
     }
 
     #[test]

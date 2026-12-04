@@ -2166,6 +2166,56 @@ struct ZoneSpec {
     slope: Option<u8>,
     #[serde(default)]
     ground: Option<String>,
+    /// Building: side tile for the lowest floor, on every face (shopfronts).
+    #[serde(default)]
+    ground_side: Option<String>,
+    /// Building: side tile for the top floor of a building of two or more
+    /// floors, on every face (crowns, clock stages).
+    #[serde(default)]
+    top_side: Option<String>,
+    /// Building: side tiles for one face, lowest floor first. A floor past the
+    /// end of the list, or given as "", falls back to `ground_side`,
+    /// `top_side` or `side`.
+    #[serde(default)]
+    side_w: Vec<String>,
+    #[serde(default)]
+    side_e: Vec<String>,
+    #[serde(default)]
+    side_n: Vec<String>,
+    #[serde(default)]
+    side_s: Vec<String>,
+    /// Lid palette remap 0..=3 (the style builds four tints of every tile).
+    #[serde(default)]
+    remap: u8,
+}
+
+impl ZoneSpec {
+    /// A one-cell zone painted by a map-mask legend colour.
+    fn from_legend(leg: &MaskLegend, x: u8, y: u8) -> Self {
+        Self {
+            kind: leg.kind.clone(),
+            x0: x,
+            y0: y,
+            x1: x,
+            y1: y,
+            side: leg.side.clone(),
+            lid: leg.lid.clone(),
+            floors: leg.floors,
+            dirs: leg.dirs.clone(),
+            lid_rotation: 0,
+            merge_dirs: true,
+            layer: None,
+            slope: None,
+            ground: None,
+            ground_side: None,
+            top_side: None,
+            side_w: Vec::new(),
+            side_e: Vec::new(),
+            side_n: Vec::new(),
+            side_s: Vec::new(),
+            remap: 0,
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -2348,21 +2398,19 @@ fn pack_map(src_dir: &Path, gtadata: &Path) -> Result<usize> {
         cell[3] = base_bldg_top;
     }
 
-    #[allow(clippy::too_many_arguments)]
-    let apply_cell = |grid: &mut [[Block; 6]],
-                      x: u8,
-                      y: u8,
-                      kind: &str,
-                      side: Option<&str>,
-                      lid: Option<&str>,
-                      floors: u8,
-                      dirs: u16,
-                      lid_rotation: u8,
-                      merge_dirs: bool,
-                      layer: Option<u8>,
-                      slope: Option<u8>,
-                      ground: Option<&str>|
-     -> Result<()> {
+    let apply_cell = |grid: &mut [[Block; 6]], x: u8, y: u8, zs: &ZoneSpec| -> Result<()> {
+        let kind = zs.kind.as_str();
+        let side = zs.side.as_deref();
+        let lid = zs.lid.as_deref();
+        let floors = zs.floors;
+        let dirs = dir_mask(&zs.dirs)?;
+        let lid_rotation = zs.lid_rotation;
+        let merge_dirs = zs.merge_dirs;
+        let layer = zs.layer;
+        let slope = zs.slope;
+        let ground = zs.ground.as_deref();
+        anyhow::ensure!(zs.remap <= 3, "zone remap {} must be 0..=3", zs.remap);
+        let lid_ext = zs.remap << 3;
         let c = &mut grid[idx(x, y)];
         match kind {
             "pavement" | "road" | "alley" => {
@@ -2408,8 +2456,8 @@ fn pack_map(src_dir: &Path, gtadata: &Path) -> Result<usize> {
                             | dirs
                             | (u16::from(slope_val) << 8)
                             | (u16::from(lid_rotation & 3) << 14),
+                        type_map_ext: lid_ext,
                         faces: [w, e, n, s, lid_t],
-                        ..Block::default()
                     };
                 } else {
                     if z <= 3 {
@@ -2419,8 +2467,8 @@ fn pack_map(src_dir: &Path, gtadata: &Path) -> Result<usize> {
                     }
                     c[z - 1] = Block {
                         type_map: u16::from(lid_rotation & 3) << 14,
+                        type_map_ext: lid_ext,
                         faces: [side_t, side_t, side_t, side_t, lid_t],
-                        ..Block::default()
                     };
                     c[z] = Block {
                         type_map: ground_bits | prev_dirs | dirs,
@@ -2445,8 +2493,8 @@ fn pack_map(src_dir: &Path, gtadata: &Path) -> Result<usize> {
                 }
                 c[z - 1] = Block {
                     type_map: u16::from(lid_rotation & 3) << 14,
+                    type_map_ext: lid_ext,
                     faces: [bank, bank, bank, bank, lid_t],
-                    ..Block::default()
                 };
                 c[z] = Block {
                     type_map: ground_bits,
@@ -2464,6 +2512,18 @@ fn pack_map(src_dir: &Path, gtadata: &Path) -> Result<usize> {
                 );
                 let side_t = tiles.side_id(side.unwrap_or("loop_limestone"))?;
                 let lid_t = tiles.lid_id(lid.unwrap_or("roof_tar_gravel"))?;
+                let ground_t = zs
+                    .ground_side
+                    .as_deref()
+                    .map(|n| tiles.side_id(n))
+                    .transpose()?;
+                let top_t = zs
+                    .top_side
+                    .as_deref()
+                    .map(|n| tiles.side_id(n))
+                    .transpose()?;
+                // Faces in block order: west, east, north, south.
+                let per_face = [&zs.side_w, &zs.side_e, &zs.side_n, &zs.side_s];
                 let h = usize::from(floors.clamp(1, (6 - base_z) as u8));
                 let ground_bits: u16 = match ground {
                     Some(g) => parse_ground(g)? << 4,
@@ -2477,11 +2537,33 @@ fn pack_map(src_dir: &Path, gtadata: &Path) -> Result<usize> {
                 }
                 for (z, slot) in c.iter_mut().enumerate().take(6).skip(base_z) {
                     if z < base_z + h {
-                        let top = z == base_z + h - 1;
+                        let floor = z - base_z;
+                        let top = floor == h - 1;
+                        let mut default = side_t;
+                        if top && h >= 2 {
+                            default = top_t.unwrap_or(default);
+                        }
+                        if floor == 0 {
+                            default = ground_t.unwrap_or(default);
+                        }
+                        let mut faces = [default, default, default, default, 0];
+                        for (face, list) in per_face.iter().enumerate() {
+                            if let Some(name) = list.get(floor).filter(|n| !n.is_empty()) {
+                                faces[face] = tiles.side_id(name)?;
+                            }
+                        }
+                        if top {
+                            faces[4] = lid_t;
+                        }
                         *slot = Block {
-                            type_map: ground_bits,
-                            faces: [side_t, side_t, side_t, side_t, if top { lid_t } else { 0 }],
-                            ..Block::default()
+                            type_map: ground_bits
+                                | if top {
+                                    u16::from(lid_rotation & 3) << 14
+                                } else {
+                                    0
+                                },
+                            type_map_ext: if top { lid_ext } else { 0 },
+                            faces,
                         };
                     } else {
                         *slot = Block::default();
@@ -2507,46 +2589,24 @@ fn pack_map(src_dir: &Path, gtadata: &Path) -> Result<usize> {
                     .iter()
                     .find(|l| l.rgb == [p[0], p[1], p[2]])
                 {
-                    let dirs = dir_mask(&leg.dirs)?;
-                    apply_cell(
-                        &mut grid,
-                        x,
-                        y,
-                        &leg.kind,
-                        leg.side.as_deref(),
-                        leg.lid.as_deref(),
-                        leg.floors,
-                        dirs,
-                        0,
-                        true,
-                        None,
-                        None,
-                        None,
-                    )?;
+                    apply_cell(&mut grid, x, y, &ZoneSpec::from_legend(leg, x, y))?;
                 }
             }
         }
     }
 
     for z in &spec.zone {
-        let dirs = dir_mask(&z.dirs)?;
+        anyhow::ensure!(
+            z.x0 <= z.x1 && z.y0 <= z.y1,
+            "zone ({},{})..({},{}) has its corners swapped",
+            z.x0,
+            z.y0,
+            z.x1,
+            z.y1
+        );
         for y in z.y0..=z.y1 {
             for x in z.x0..=z.x1 {
-                apply_cell(
-                    &mut grid,
-                    x,
-                    y,
-                    &z.kind,
-                    z.side.as_deref(),
-                    z.lid.as_deref(),
-                    z.floors,
-                    dirs,
-                    z.lid_rotation,
-                    z.merge_dirs,
-                    z.layer,
-                    z.slope,
-                    z.ground.as_deref(),
-                )?;
+                apply_cell(&mut grid, x, y, z)?;
             }
         }
     }
@@ -2884,8 +2944,12 @@ struct MissionFileSpec {
 #[derive(Deserialize)]
 struct MissionSectionSpec {
     id: u32,
+    /// Only the first fragment of a section needs these; the rest just name the section.
+    #[serde(default)]
     name: String,
+    #[serde(default)]
     map: String,
+    #[serde(default)]
     settings: Vec<i32>,
 }
 
@@ -2919,27 +2983,50 @@ fn pack_mission(missions_dir: &Path, gtadata: &Path) -> Result<usize> {
     tomls.sort();
     anyhow::ensure!(!tomls.is_empty(), "no mission .toml files found");
 
-    let mut ini_lines = Vec::new();
+    // Files that name the same section are fragments of it (a level and the jobs
+    // started from its payphones), merged in file-name order.
+    struct Section {
+        name: String,
+        map: String,
+        settings: Vec<i32>,
+        decls: Vec<String>,
+        cmds: Vec<String>,
+        decl_ids: std::collections::BTreeSet<i32>,
+        cmd_ids: std::collections::BTreeSet<i32>,
+    }
+    let mut order: Vec<u32> = Vec::new();
+    let mut sections: BTreeMap<u32, Section> = BTreeMap::new();
     let mut fxt_map: BTreeMap<String, String> = BTreeMap::new();
 
     for path in &tomls {
         let text = fs::read_to_string(path)?;
         let spec: MissionFileSpec =
             toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
-        ini_lines.push(format!("[{}]", spec.section.id));
-        ini_lines.push(format!(
-            "{}, 22, {}, 0,",
-            spec.section.name, spec.section.map
-        ));
-        ini_lines.push(
-            spec.section
-                .settings
-                .iter()
-                .map(i32::to_string)
-                .collect::<Vec<_>>()
-                .join(" "),
-        );
+        let id = spec.section.id;
+        if !sections.contains_key(&id) {
+            order.push(id);
+        }
+        let section = sections.entry(id).or_insert_with(|| Section {
+            name: String::new(),
+            map: String::new(),
+            settings: Vec::new(),
+            decls: Vec::new(),
+            cmds: Vec::new(),
+            decl_ids: Default::default(),
+            cmd_ids: Default::default(),
+        });
+        if section.name.is_empty() {
+            section.name = spec.section.name;
+            section.map = spec.section.map;
+            section.settings = spec.section.settings;
+        }
         for d in &spec.decl {
+            anyhow::ensure!(
+                section.decl_ids.insert(d.id),
+                "{}: declaration {} is already used in section [{id}]",
+                path.display(),
+                d.id
+            );
             let flag_str = d.flag.map_or(String::new(), |f| format!(" {f}"));
             let nums_str = d
                 .nums
@@ -2947,27 +3034,53 @@ fn pack_mission(missions_dir: &Path, gtadata: &Path) -> Result<usize> {
                 .map(i32::to_string)
                 .collect::<Vec<_>>()
                 .join(" ");
-            ini_lines.push(format!(
+            section.decls.push(format!(
                 "{}{flag_str} ({},{},{}) {} {nums_str}",
                 d.id, d.pos[0], d.pos[1], d.pos[2], d.kind
             ));
         }
-        ini_lines.push("-1".to_string());
         for c in &spec.cmd {
+            anyhow::ensure!(
+                section.cmd_ids.insert(c.id),
+                "{}: command label {} is already used in section [{id}]",
+                path.display(),
+                c.id
+            );
             let mut p = [0i32; 5];
             for (i, &v) in c.nums.iter().take(5).enumerate() {
                 p[i] = v;
             }
-            ini_lines.push(format!(
+            section.cmds.push(format!(
                 "{} {} {} {} {} {} {}",
                 c.id, c.op, p[0], p[1], p[2], p[3], p[4]
             ));
         }
-        ini_lines.push("-1".to_string());
-
         for (k, v) in spec.fxt {
             fxt_map.insert(k, v);
         }
+    }
+
+    let mut ini_lines = Vec::new();
+    for id in order {
+        let section = &sections[&id];
+        anyhow::ensure!(
+            !section.name.is_empty() && !section.map.is_empty() && !section.settings.is_empty(),
+            "section [{id}] has no name, map and settings in any of its files"
+        );
+        ini_lines.push(format!("[{id}]"));
+        ini_lines.push(format!("{}, 22, {}, 0,", section.name, section.map));
+        ini_lines.push(
+            section
+                .settings
+                .iter()
+                .map(i32::to_string)
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+        ini_lines.extend(section.decls.iter().cloned());
+        ini_lines.push("-1".to_string());
+        ini_lines.extend(section.cmds.iter().cloned());
+        ini_lines.push("-1".to_string());
     }
     ini_lines.push("\x1a".to_string());
 
@@ -3060,12 +3173,12 @@ mod tests {
     }
 
     #[test]
-    fn windy_city_m1_script_passes_deterministically() {
+    fn windy_city_campaign_script_passes_deterministically() {
         let Some(dist) = find_windy_city_dir() else {
             return;
         };
-        let script_path =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/scripts/windy_m1.txt");
+        let script_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tools/scripts/windy_campaign.txt");
         let text = fs::read_to_string(&script_path).unwrap();
         let script = ppc_sim::script::Script::parse(&text).unwrap();
         let dataset: ppc_assets::Dataset = script.game.as_deref().unwrap().parse().unwrap();
@@ -3094,7 +3207,7 @@ mod tests {
         let second = ppc_sim::replay::run(&mut build(), &script, opts, |_, _| {});
         assert!(
             first.failures.is_empty(),
-            "windy_m1.txt failures: {:?}",
+            "windy_campaign.txt failures: {:?}",
             first.failures
         );
         assert_eq!(first.hashes, second.hashes);

@@ -6,6 +6,12 @@ import json
 import math
 from pathlib import Path
 
+from art_tiles_landmarks import (
+    LANDMARK_ANIMATIONS,
+    landmark_aux_specs,
+    landmark_lid_specs,
+    landmark_side_specs,
+)
 from font_glyphs import draw_text
 from png_io import Color, Image, clamp8, lerp_color, rgb, write_text_file
 
@@ -746,6 +752,10 @@ def generate_tiles(tiles_dir: Path, *, overwrite: bool = False) -> list[str]:
         ("aux_precinct_lantern_1.png", _side_precinct_brick(1), False),
         ("aux_precinct_lantern_2.png", _side_precinct_brick(2), False),
     ]
+    # Landmark & neighbourhood tiles go after the originals so existing indices never move.
+    side_specs += landmark_side_specs()
+    lid_specs += landmark_lid_specs()
+    aux_specs += landmark_aux_specs()
 
     manifest = {"tile_dim": 64, "side": [], "lid": [], "aux": [], "animations": []}
     for bank, specs in (("side", side_specs), ("lid", lid_specs), ("aux", aux_specs)):
@@ -762,5 +772,16 @@ def generate_tiles(tiles_dir: Path, *, overwrite: bool = False) -> list[str]:
         {"name": "blues_neon", "which": "side", "tile": 11, "speed": 6, "frames": [7, 8]},
         {"name": "precinct_lantern", "which": "side", "tile": 10, "speed": 8, "frames": [9, 10]},
     ]
-    write_text_file(tiles_dir / "manifest.json", json.dumps(manifest, indent=2) + "\n", overwrite=overwrite)
+    index = {bank: {e["file"]: e["index"] for e in manifest[bank]} for bank in ("side", "lid", "aux")}
+    for name, bank, tile_file, speed, frame_files in LANDMARK_ANIMATIONS:
+        manifest["animations"].append({
+            "name": name,
+            "which": bank,
+            "tile": index[bank][tile_file],
+            "speed": speed,
+            "frames": [index["aux"][f] for f in frame_files],
+        })
+    # The manifest is derived entirely from the lists above, so keep it in step
+    # with them even when existing PNGs are preserved.
+    write_text_file(tiles_dir / "manifest.json", json.dumps(manifest, indent=2) + "\n", overwrite=True)
     return written

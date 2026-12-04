@@ -1,0 +1,241 @@
+# Windy City: the level. One section ([1]) holds the whole city; the jobs in
+# m1..m5 are fragments of it, each started by answering its own payphone.
+# `ppc-tool pack` merges every file with the same section id into GTADATA/MISSION.INI
+# and GTADATA/ENGLISH.FXT. Declaration ids and command labels must be unique across
+# the fragments: declarations 100n+x and labels 1000(n-1)+x belong to job n.
+
+[section]
+id = 1
+name = "The Second City"
+map = "windy.cmp"
+settings = [100, 1, 1, 1, 1, 0]
+
+# Declarations (id, flag, pos, kind, nums)
+[[decl]]
+id = 1
+flag = 1
+pos = [94, 23, 3]
+kind = "PLAYER"
+nums = [0, 0]
+
+[[decl]]
+id = 10
+flag = 1
+pos = [0, 0, 0]
+kind = "MISSION_COUNTER"
+nums = [8, 0]
+
+[[decl]]
+id = 11
+flag = 1
+pos = [0, 0, 0]
+kind = "SECRET_MISSION_COUNTER"
+nums = [0, 0]
+
+[[decl]]
+id = 12
+flag = 1
+pos = [0, 0, 0]
+kind = "MISSION_TOTAL"
+nums = [8, 0]
+
+# The points target: a process on the player's own command list ends the level once the score
+# reaches it (see the first commands below). About every job has to be done to get there.
+[[decl]]
+id = 13
+flag = 1
+pos = [0, 0, 0]
+kind = "TARGET_SCORE"
+nums = [1500000, 0]
+
+# Commands (id, op, [p1, p2, p3, p4, p5])
+# The first commands are the one the player's own process starts on. It disarms every job's
+# finish line, keeps every phone but the first silent (finishing or failing job n lets job n+1's
+# ring), points the arrow at the first phone, then waits for the points target: SCORE_CHECK
+# loops on itself until the score is there, and END 1 completes the chapter (so does the last job).
+
+[[cmd]]
+id = 1
+op = "DISABLE"
+nums = [114, 2, 0, 0, 0]
+
+[[cmd]]
+id = 2
+op = "DISABLE"
+nums = [207, 3, 0, 0, 0]
+
+[[cmd]]
+id = 3
+op = "DISABLE"
+nums = [307, 4, 0, 0, 0]
+
+[[cmd]]
+id = 4
+op = "DISABLE"
+nums = [408, 5, 0, 0, 0]
+
+[[cmd]]
+id = 5
+op = "DISABLE"
+nums = [510, 6, 0, 0, 0]
+
+[[cmd]]
+id = 6
+op = "DISABLE"
+nums = [606, 7, 0, 0, 0]
+
+[[cmd]]
+id = 7
+op = "DISABLE"
+nums = [711, 8, 0, 0, 0]
+
+[[cmd]]
+id = 8
+op = "DISABLE"
+nums = [811, 9, 0, 0, 0]
+
+[[cmd]]
+id = 9
+op = "DISABLE"
+nums = [203, 10, 0, 0, 0]
+
+[[cmd]]
+id = 10
+op = "DISABLE"
+nums = [250, 11, 0, 0, 0]
+
+[[cmd]]
+id = 11
+op = "DISABLE"
+nums = [303, 12, 0, 0, 0]
+
+[[cmd]]
+id = 12
+op = "DISABLE"
+nums = [350, 13, 0, 0, 0]
+
+[[cmd]]
+id = 13
+op = "DISABLE"
+nums = [405, 14, 0, 0, 0]
+
+[[cmd]]
+id = 14
+op = "DISABLE"
+nums = [450, 15, 0, 0, 0]
+
+[[cmd]]
+id = 15
+op = "DISABLE"
+nums = [503, 16, 0, 0, 0]
+
+[[cmd]]
+id = 16
+op = "DISABLE"
+nums = [550, 17, 0, 0, 0]
+
+[[cmd]]
+id = 17
+op = "DISABLE"
+nums = [603, 18, 0, 0, 0]
+
+[[cmd]]
+id = 18
+op = "DISABLE"
+nums = [650, 19, 0, 0, 0]
+
+[[cmd]]
+id = 19
+op = "DISABLE"
+nums = [706, 20, 0, 0, 0]
+
+[[cmd]]
+id = 20
+op = "DISABLE"
+nums = [750, 21, 0, 0, 0]
+
+[[cmd]]
+id = 21
+op = "DISABLE"
+nums = [803, 22, 0, 0, 0]
+
+[[cmd]]
+id = 22
+op = "DISABLE"
+nums = [850, 100, 0, 0, 0]
+
+[[cmd]]
+id = 100
+op = "ARROW"
+nums = [102, 101, 0, 0, 0]
+
+[[cmd]]
+id = 101
+op = "SCORE_CHECK"
+nums = [1500000, 102, 101, 0, 0]
+
+[[cmd]]
+id = 102
+op = "END"
+nums = [1, 0, 0, 0, 0]
+
+
+# >>> BEGIN generated service commands (tools/windy_gen/place_service commands.py) >>>
+
+[[cmd]]
+id = 9100
+op = "CRANE"
+nums = [9010, 9100, 9100, 9011, 0]
+
+# <<< END generated service commands <<<
+
+[fxt]
+"mission1" = "The Second City"
+"2500" = "MISSION COMPLETE!"
+"2501" = "MISSION FAILED!"
+"4003" = "BUSTED!"
+"4004" = "WASTED!"
+"4005" = "GAME OVER"
+"paused" = "PAUSED"
+"car3" = "Loop Boxtruck"
+"car4" = "CPD Cruiser"
+"car18" = "Gold Coast Town Car"
+"car22" = "Wabash Sedan"
+"car31" = "Lakefront Muscle"
+"car70" = "Checker Cab"
+"crime0" = "Carjacking"
+"crime1" = "Reckless Driving"
+"crime2" = "Property Damage"
+"crime3" = "Hit and Run"
+"crime4" = "Cop Bashing"
+"car1" = "CTA Transit Bus"
+"car5" = "CFD Ambulance"
+"car29" = "Feds Stepvan"
+"car42" = "CFD Fire Engine"
+
+# >>> BEGIN generated service messages >>>
+"respray_done" = "RESPRAY COMPLETE"
+"clean_done" = "NEW PLATES - YOU'RE CLEAN"
+"no_respray" = "NOT ENOUGH CASH"
+"no_modelcar_respray" = "NO REMOTE CARS HERE"
+"no_tank_respray" = "WE DON'T DO TANKS"
+"no_emerg_respray" = "NO EMERGENCY VEHICLES"
+"crane0" = "LEAVE THE CAR FOR EXPORT"
+"crane1" = "THE HOLD IS FULL"
+"crane2" = "THE CRANE IS BUSY"
+"crane3" = "TOO WRECKED TO EXPORT"
+"crane4" = "NOT A MISSION CAR"
+"crane5" = "WRONG MODEL FOR THE ORDER"
+"crane_long" = "TOO LONG FOR THE HOOK"
+"crane_nobomb" = "NO BOMBED CARS ON THE DOCK"
+"crane_nopolice" = "NO POLICE CARS"
+"crane_screwed" = "YOU BLEW THE EXPORT"
+"crane_wreck" = "WRECKED - NO PAY"
+"duplicate_model" = "DUPLICATE - HALF PRICE"
+"duplicate_models" = "DUPLICATES - REDUCED PRICE"
+"crane-excellent" = "EXPORT PAID IN FULL"
+"cranecar0" = "EXPORT PAID"
+"cranecar1" = "EXPORT - DAMAGED"
+"cranecar2" = "EXPORT - BADLY DAMAGED"
+"cranecar3" = "EXPORT - SCRAP PRICE"
+# <<< END generated service messages <<<

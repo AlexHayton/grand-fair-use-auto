@@ -1,0 +1,83 @@
+# Windy City hub rules, checked before any job is played (windy_campaign.txt plays the jobs).
+#
+# 1. The arrow points at the first payphone from the start.
+# 2. Only the first phone rings. Standing at every later job's phone rings nothing: each rings only
+#    once the job before it is finished or failed.
+# 3. Every job's finish line is disarmed when the level loads: standing on each completes nothing.
+# 4. The first phone, rung but not answered, rings again after the player has gone out of reach
+#    (16 to 20 blocks away, where PHONE_TOGG is watching) and come back.
+#
+# game: windy
+# section: 1
+# mission: on
+# expect: mission: arrow at 102
+# expect: mission: phones 102 to 102 ring
+# expect: mission: trigger 150 re-arms trigger 103
+# reject: starts line 2010
+# reject: starts line 3010
+# reject: starts line 4010
+# reject: starts line 5010
+# reject: starts line 6010
+# reject: starts line 7010
+# reject: starts line 8010
+# reject: starts line 1060
+# reject: starts line 2060
+# reject: starts line 3060
+# reject: starts line 4060
+# reject: starts line 5060
+# reject: starts line 6060
+# reject: starts line 7060
+# reject: starts line 8060
+# reject: MISSION_END waits
+# reject: message 2500
+# reject: no free slot
+start 94 24
+wait 60
+goto 94 38
+wait 40
+goto 94 24
+wait 60
+goto 160 182
+wait 40
+goto 160 180
+wait 60
+goto 136 142
+wait 40
+goto 136 140
+wait 60
+goto 44 124
+wait 40
+goto 44 122
+wait 60
+goto 74 85
+wait 40
+goto 74 83
+wait 60
+goto 194 78
+wait 40
+goto 194 76
+wait 60
+goto 138 49
+wait 40
+goto 138 47
+wait 60
+goto 127 201
+wait 40
+goto 127 199
+wait 60
+goto 140 32
+wait 20
+goto 153 230
+wait 20
+goto 100 66
+wait 20
+goto 84 121
+wait 20
+goto 36 172
+wait 20
+goto 153 70
+wait 20
+goto 47 216
+wait 20
+goto 61 211
+wait 20

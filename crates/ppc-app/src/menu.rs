@@ -564,7 +564,8 @@ impl Menu {
                         }
                     };
                     self.option_row = 0;
-                    self.page = if self.checkpoints.is_empty() {
+                    // Only saves the game can actually load count; stale ones go to the chapter list.
+                    self.page = if self.checkpoints.iter().all(|s| s.incompatibility.is_some()) {
                         Page::Chapter
                     } else {
                         Page::Continue
@@ -606,8 +607,17 @@ impl Menu {
                     }
                     let click = resp.clicked();
                     if (chooser && i < 2) || (!chooser && i == 0) {
+                        // With only stale saves, say why Continue is unavailable.
+                        let stale = (!chooser && meta.is_none())
+                            .then(|| self.checkpoints.iter().find_map(|s| s.incompatibility))
+                            .flatten();
                         let detail = meta.map_or_else(
-                            || "Empty".into(),
+                            || {
+                                stale.map_or_else(
+                                    || "Empty".to_string(),
+                                    |r| format!("Saved game unusable: {r}"),
+                                )
+                            },
                             |m| {
                                 if let Some(reason) = m.incompatibility {
                                     reason.into()

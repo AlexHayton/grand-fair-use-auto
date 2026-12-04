@@ -1,0 +1,333 @@
+# Windy City campaign: all eight jobs in order, from the first payphone to the convoy heist.
+#
+# Each job is played by putting the player on its blocks (phones, cars, crate, finish line) so
+# the script checks the mission logic: the phone rings only when its turn comes, the briefs and
+# pagers come in order, the cars, gunmen and heat are made, the finish line pays, and finishing
+# a job arrows to the next phone. The last job ends the chapter.
+#
+# game: windy
+# section: 1
+# mission: on
+# expect: mission: arrow at 102
+# expect: mission: trigger 103 starts line 1010
+# expect: mission: phone 102 answered
+# expect: mission: brief 1001 (phone)
+# expect: mission: brief 1002 (phone)
+# expect: mission: brief 1003 (phone)
+# expect: mission: pager 1004
+# expect: mission: car 104 parked
+# expect: mission: he has car 104
+# expect: score: mission +500
+# expect: mission: pager 1005
+# expect: mission: arrow at 108
+# expect: pickups: crate
+# expect: mission: pager 1006
+# expect: mission: arrow at 110
+# expect: pickups: crate
+# expect: mission: pedestrian 105 spawned
+# expect: mission: pedestrian 105 becomes type 8
+# expect: mission: pedestrian 106 spawned
+# expect: mission: pedestrian 106 becomes type 8
+# expect: mission: pager 1007
+# expect: mission: pager 1008
+# expect: mission: arrow at 112
+# expect: pickups: crate
+# expect: mission: pager 1009
+# expect: mission: arrow at 113
+# expect: mission: door 115 opens
+# expect: mission: car parked at door 115
+# expect: mission: door 115 closes
+# expect: mission: brief 1010 (phone)
+# expect: mission: arrow at 202
+# expect: mission: trigger 203 starts line 2010
+# expect: mission: phone 202 answered
+# expect: mission: brief 1101 (phone)
+# expect: mission: brief 1102 (phone)
+# expect: mission: brief 1103 (phone)
+# expect: mission: pager 1104
+# expect: mission: car 204 parked
+# expect: mission: he has car 204
+# expect: mission: pedestrian 205 spawned
+# expect: mission: pedestrian 205 becomes type 8
+# expect: mission: pager 1105
+# expect: mission: pager 1106
+# expect: mission: arrow at 206
+# expect: mission: trigger 207 starts line 2060
+# expect: mission: brief 1107 (phone)
+# expect: mission: arrow at 302
+# expect: mission: trigger 303 starts line 3010
+# expect: mission: phone 302 answered
+# expect: mission: brief 1201 (phone)
+# expect: mission: brief 1202 (phone)
+# expect: mission: brief 1203 (phone)
+# expect: mission: pager 1204
+# expect: mission: car 304 parked
+# expect: mission: he has car 304
+# expect: mission: pedestrian 305 spawned
+# expect: mission: pedestrian 305 becomes type 8
+# expect: mission: pager 1205
+# expect: mission: arrow at 306
+# expect: mission: trigger 307 starts line 3060
+# expect: mission: brief 1206 (phone)
+# expect: mission: arrow at 402
+# expect: mission: trigger 405 starts line 4010
+# expect: mission: phone 402 answered
+# expect: mission: brief 1301 (phone)
+# expect: mission: brief 1302 (phone)
+# expect: mission: pager 1303
+# expect: mission: car 406 parked
+# expect: mission: he has car 406
+# expect: mission: pager 1304
+# expect: mission: arrow at 403
+# expect: mission: phone 403 answered
+# expect: mission: brief 1305 (phone)
+# expect: mission: pager 1306
+# expect: mission: arrow at 404
+# expect: mission: phone 404 answered
+# expect: mission: brief 1307 (phone)
+# expect: mission: pager 1308
+# expect: mission: arrow at 407
+# expect: mission: trigger 408 starts line 4060
+# expect: mission: brief 1309 (phone)
+# expect: mission: arrow at 502
+# expect: mission: trigger 503 starts line 5010
+# expect: mission: phone 502 answered
+# expect: mission: brief 1401 (phone)
+# expect: mission: brief 1402 (phone)
+# expect: mission: pager 1403
+# expect: mission: car 504 parked
+# expect: mission: he has car 504
+# expect: mission: pager 1404
+# expect: mission: arrow at 508
+# expect: pickups: crate
+# expect: mission: pedestrian 505 spawned
+# expect: mission: pedestrian 505 becomes type 8
+# expect: mission: pedestrian 506 spawned
+# expect: mission: pedestrian 506 becomes type 8
+# expect: mission: pager 1405
+# expect: mission: pager 1406
+# expect: mission: arrow at 509
+# expect: mission: trigger 510 starts line 5060
+# expect: mission: brief 1407 (phone)
+# expect: mission: arrow at 602
+# expect: mission: trigger 603 starts line 6010
+# expect: mission: phone 602 answered
+# expect: mission: brief 1501 (phone)
+# expect: mission: brief 1502 (phone)
+# expect: mission: pager 1503
+# expect: mission: car 604 parked
+# expect: mission: he has car 604
+# expect: mission: pager 1504
+# expect: mission: arrow at 605
+# expect: mission: trigger 606 starts line 6060
+# expect: mission: brief 1505 (phone)
+# expect: mission: arrow at 702
+# expect: mission: trigger 706 starts line 7010
+# expect: mission: phone 702 answered
+# expect: mission: brief 1601 (phone)
+# expect: mission: brief 1602 (phone)
+# expect: mission: pager 1603
+# expect: mission: car 707 parked
+# expect: mission: he has car 707
+# expect: mission: pager 1604
+# expect: mission: arrow at 703
+# expect: mission: phone 703 answered
+# expect: mission: brief 1605 (phone)
+# expect: mission: pager 1606
+# expect: mission: arrow at 704
+# expect: mission: phone 704 answered
+# expect: mission: brief 1607 (phone)
+# expect: mission: pager 1608
+# expect: mission: arrow at 705
+# expect: mission: phone 705 answered
+# expect: mission: car 708 parked
+# expect: mission: car 709 parked
+# expect: mission: brief 1609 (phone)
+# expect: mission: pager 1610
+# expect: mission: arrow at 710
+# expect: mission: trigger 711 starts line 7060
+# expect: mission: brief 1611 (phone)
+# expect: mission: arrow at 802
+# expect: mission: trigger 803 starts line 8010
+# expect: mission: phone 802 answered
+# expect: mission: brief 1701 (phone)
+# expect: mission: brief 1702 (phone)
+# expect: mission: brief 1703 (phone)
+# expect: mission: pager 1704
+# expect: mission: car 804 parked
+# expect: mission: he has car 804
+# expect: mission: car 806 parked
+# expect: mission: car 807 parked
+# expect: mission: pager 1705
+# expect: mission: car 805 parked
+# expect: mission: he has car 805
+# expect: mission: pedestrian 808 spawned
+# expect: mission: pedestrian 808 becomes type 8
+# expect: mission: pedestrian 809 spawned
+# expect: mission: pedestrian 809 becomes type 8
+# expect: mission: pager 1706
+# expect: mission: pager 1707
+# expect: mission: arrow at 810
+# expect: mission: trigger 811 starts line 8060
+# expect: mission: brief 1708 (phone)
+# expect: mission: the chapter ends with result 1
+# reject: no free slot
+# reject: MPHONE waits
+# reject: ANSWER waits
+# reject: PARKED_ON waits
+# reject: STEAL waits
+# reject: CHECK_CAR waits
+# reject: MISSION_END waits
+# reject: PED_ON waits
+# reject: mission: message 2501
+# --- Job 1: Corner Hustle
+start 94 24
+wait 60
+goto 94 38
+wait 40
+goto 94 24
+wait 20
+goto 94 21
+wait 860
+goto 93 50
+wait 40
+enter
+wait 130
+goto 108 31
+wait 60
+goto 125 48
+wait 60
+goto 140 80
+wait 60
+goto 149 101
+wait 260
+goto 149 105
+wait 200
+# --- Job 2: Hot Cab
+wait 520
+goto 160 183
+wait 20
+goto 160 179
+wait 672
+goto 130 177
+wait 40
+enter
+wait 130
+goto 153 230
+wait 60
+enter
+wait 130
+# --- Job 3: The El Train Tail
+wait 520
+goto 136 143
+wait 20
+goto 136 139
+wait 746
+goto 123 120
+wait 40
+enter
+wait 130
+goto 100 66
+wait 60
+enter
+wait 130
+# --- Job 4: Three-Peat Bootlegs
+wait 520
+goto 44 125
+wait 20
+goto 44 121
+wait 550
+goto 30 143
+wait 40
+enter
+wait 130
+enter
+wait 130
+goto 48 136
+wait 60
+goto 48 146
+wait 60
+goto 30 143
+enter
+wait 130
+goto 84 121
+wait 60
+enter
+wait 130
+# --- Job 5: Lower Wacker Dead Drop
+wait 520
+goto 74 86
+wait 20
+goto 74 82
+wait 528
+goto 100 87
+wait 40
+enter
+wait 130
+enter
+wait 130
+drive 0 69 112 0
+wait 60
+goto 36 172
+wait 60
+enter
+wait 130
+# --- Job 6: Bascule Bridge Gauntlet
+wait 520
+goto 194 79
+wait 20
+goto 194 75
+wait 454
+goto 160 87
+wait 40
+enter
+wait 130
+goto 153 70
+wait 60
+enter
+wait 130
+# --- Job 7: Precinct Payphone Sting
+wait 520
+goto 138 50
+wait 20
+goto 138 46
+wait 436
+goto 110 49
+wait 40
+enter
+wait 130
+enter
+wait 130
+goto 151 35
+wait 60
+goto 91 175
+wait 60
+goto 58 208
+wait 60
+goto 110 49
+enter
+wait 130
+goto 47 216
+wait 60
+enter
+wait 130
+# --- Job 8: Lakefront Convoy Heist
+wait 520
+goto 127 202
+wait 20
+goto 127 198
+wait 826
+goto 100 197
+wait 40
+enter
+wait 130
+enter
+wait 130
+goto 170 185
+wait 40
+enter
+wait 130
+goto 61 211
+wait 60
+enter
+wait 130
