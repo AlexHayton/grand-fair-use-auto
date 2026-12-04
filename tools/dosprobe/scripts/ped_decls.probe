@@ -1,0 +1,27 @@
+# What GTA8.EXE does with PED declarations when a level loads (the `ped_decls`
+# overlay; docs/M6B_PROBES.md, PED declarations). The player stands still.
+#
+#     cargo run -p ppc-tool -- probe-overlay ped_decls --out tools/dosprobe/build/overlays/ped_decls
+#     python3 tools/dosprobe/run.py --overlay tools/dosprobe/build/overlays/ped_decls \
+#         --script tools/dosprobe/scripts/ped_decls.probe --out tools/dosprobe/out/ped_decls \
+#         --cycles 150000 --fast
+#     python3 tools/dosprobe/gta8.py peds tools/dosprobe/out/ped_decls/*.bin
+#
+# The shots every half second from 13 s show when the level starts (the
+# ped_score probe's timing comes from them). The dumps read which PEDs exist,
+# their AI types and modes and where they are; the last one, well after the
+# script's second check, holds its score (1000/2000/4000/8000 bits: which of
+# 48 in the water and 49 off the arena were dead at the 1 s and 10 s checks).
+3500 tap esc 80
++2000 tap enter 80
++3000 tap enter 80
++1500 tap enter 80
+13000 burst t 16 500
+15000 memdump d15 0 a00000
+17000 memdump d17 0 a00000
+19000 memdump d19 0 a00000
+22000 shot s22
+25000 shot s25
+31000 memdump d31 0 a00000
+31001 shot s31
+31500 quit

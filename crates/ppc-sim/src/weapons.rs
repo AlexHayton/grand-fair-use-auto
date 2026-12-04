@@ -817,7 +817,7 @@ impl Weapons {
                 continue;
             }
             if dx <= BLAST_KILL_PX && dy <= BLAST_KILL_PX {
-                let kind = st.peds.p[i].score_kind();
+                let kind = st.peds.kill_kind(i);
                 st.peds.kill(i, by_player.then_some(Killer::Player));
                 if by_player {
                     st.score.event(kind, score::reason::BLOWN);
@@ -1230,7 +1230,7 @@ impl Weapons {
             let by = shooter(st.peds, s.owner);
             st.peds.burn(pi, ox, oy, false, Some(by));
             if by_player {
-                let kind = st.peds.p[pi].score_kind();
+                let kind = st.peds.kill_kind(pi);
                 st.score.event(kind, score::reason::BURNED);
                 st.crime(crime::MURDER);
             }
@@ -1284,7 +1284,7 @@ impl Weapons {
                 let by = shooter(st.peds, s.owner);
                 st.peds.shoot(pi, s.heading, Some(by));
                 let p = &st.peds.p[pi];
-                let (px, py, back, kind) = (p.x, p.y, p.shot == 2, p.score_kind());
+                let (px, py, back, kind) = (p.x, p.y, p.shot == 2, st.peds.kill_kind(pi));
                 self.splat(px, py, s.layer);
                 if by_player {
                     st.score.event(kind, score::reason::SHOT);

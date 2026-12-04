@@ -137,6 +137,12 @@ them.
     `REMAP_PED` applies p4 as that pedestrian’s palette and takes paid success
     even if the pedestrian is gone or p4 is negative. Of its 24 uses, 19 name
     a `DUMMY` declaration.
+    `CHANGE_PED_TYPE` gives the made pedestrian p1 the script's type p4,
+    after the goal p5 (the player, a made pedestrian, or a place), and takes
+    p2 without pay. The original's renumbering into its AI types, the mode
+    each one reads and what a kill of each pays were measured in DOSBox-X for
+    every type the scripts use (`MISSION_VM.md`). A pedestrian not made is
+    left as he is.
   - `GET_DRIVER_INFO` binds declaration p4 to the NPC driving car p1, pays
     p5, and takes p2. An absent car, driver, or destination takes p3 and
     preserves the previous binding. While seated, the driver can be located
@@ -178,6 +184,9 @@ them.
     with the counters, makes and rings the `TELEPHONE`s, which are drawn,
     and places each `PARKED` car in the fleet. It keeps each `FUTURECAR`'s
     model and turn for its `PARKED_ON`.
+  - Each `PED` stands in the level from its start, as the original makes
+    them when it loads, and takes its type as `CHANGE_PED_TYPE` gives one:
+    a type 5 follows the pedestrian its fourth number names.
     Every other kind that makes a trigger gets its record in the
     original's order, but none of those fires yet.
   - Each `DOOR` is made in the map as the original makes it: its blocks
@@ -200,9 +209,9 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 60 of them, 16188 of the 20130 lines (80.4%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 61 of them, 17158 of the 20130 lines (85.2%), and 1 more in part (392 lines).
 
-Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 25 of them, 3515 of the 4568 lines (76.9%).
+Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 26 of them, 3554 of the 4568 lines (77.8%).
 
 | No. | Command                    | Lines | [1] | [2] | [102] | [103] | [202] | [203] | ppc-sim |
 | --: | -------------------------- | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
@@ -212,7 +221,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  64 | `POWERUP_ON`               |  1092 | 175 | 159 |   215 |   212 |   163 |   168 | yes     |
 | 111 | `MOBILE_BRIEF`             |  1059 | 125 | 164 |   176 |   145 |   281 |   168 | yes     |
 |  36 | `ARROW_OFF`                |  1041 |  99 | 141 |   213 |   150 |   282 |   156 | yes     |
-|  69 | `CHANGE_PED_TYPE`          |   970 |  33 |  52 |    73 |   115 |   219 |   478 |         |
+|  69 | `CHANGE_PED_TYPE`          |   970 |  33 |  52 |    73 |   115 |   219 |   478 | yes     |
 | 105 | `IS_GOAL_DEAD`             |   925 |  83 |  84 |    61 |   120 |   163 |   414 | yes     |
 |  19 | `ENABLE`                   |   793 |  95 | 115 |   121 |   143 |   156 |   163 | yes     |
 | 116 | `MESSAGE_BRIEF`            |   669 |  75 |  94 |   138 |   104 |   117 |   141 | yes     |
@@ -355,7 +364,7 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |  42 | `DUM_MISSION_TRIG`       |    68 |   1 |  38 |     2 |    13 |    11 |     3 |         |
 |  44 | `CORRECT_CAR_TRIG`       |    55 |   0 |   0 |    13 |     9 |    26 |     7 |         |
 |  16 | `SPRAY`                  |    50 |  15 |  15 |     5 |     5 |     5 |     5 | yes     |
-|   1 | `PED`                    |    39 |   0 |   0 |     1 |     1 |    14 |    23 |         |
+|   1 | `PED`                    |    39 |   0 |   0 |     1 |     1 |    14 |    23 | yes     |
 |  20 | `BOMBSHOP`               |    28 |   7 |   7 |     3 |     3 |     4 |     4 | yes     |
 |  11 | `FUTURE`                 |    25 |   3 |   4 |    10 |     2 |     5 |     1 |         |
 |  17 | `BARRIER`                |    24 |   0 |   8 |     8 |     8 |     0 |     0 | yes     |

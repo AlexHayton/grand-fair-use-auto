@@ -50,6 +50,22 @@ pub mod kind {
     /// not known, only that a different award between two breaks the
     /// streak.
     pub const WRECK: u8 = 0x80;
+    /// The score types of the script's own peds, by the original AI type
+    /// that gives them (docs/M6B_PROBES.md §5). What the original calls
+    /// them is not known. AI types 31-33, 39, 40, 50, 51 and 55:
+    pub const TYPE_2: u8 = 2;
+    /// AI type 23.
+    pub const TYPE_8: u8 = 8;
+    /// AI types 24 and 26-30.
+    pub const TYPE_9: u8 = 9;
+    /// AI types 41, 43-47 and 49, which §5's table reads as a flat 10,000:
+    /// the player's killing them pays nothing (`ped_score.sh` measured 41,
+    /// 43, 44, 45, 47 and 49; docs/M6B_PROBES.md, CHANGE_PED_TYPE
+    /// numbering and score). Ours, as `WRECK` is.
+    pub const UNPAID: u8 = 0x81;
+    /// AI type 48 (`CHANGE_PED_TYPE 12`): doubles as types 2, 8 and 9 do,
+    /// from 500 a time (`ped_score.sh`). Ours.
+    pub const AI_48: u8 = 0x82;
 }
 
 /// How: the reason picks the base an award is multiplied from.
@@ -119,8 +135,14 @@ fn crime_heat(c: usize) -> i32 {
 }
 
 fn kind_value(k: u8) -> i64 {
-    // Every type the game reaches is worth 100 but the ram's 10.
-    if k == kind::RAM { 10 } else { 100 }
+    // Every type the game reaches is worth 100 but the ram's 10, AI type
+    // 48's 500 and the unpaid kills' nothing.
+    match k {
+        kind::RAM => 10,
+        kind::AI_48 => 500,
+        kind::UNPAID => 0,
+        _ => 100,
+    }
 }
 
 fn reason_base(r: u8) -> i64 {
@@ -368,6 +390,28 @@ impl Score {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rocket_into_three_of_the_scripts_peds_pays_as_gta8_did() {
+        // ped_score.sh: one blast, three kills of one type in one streak
+        // (docs/M6B_PROBES.md, CHANGE_PED_TYPE numbering and score).
+        let three = |k: u8, mult: i32| {
+            let mut s = Score::new(1);
+            s.multiplier = mult;
+            for _ in 0..3 {
+                s.event(k, reason::BLOWN);
+            }
+            s.score
+        };
+        assert_eq!(three(kind::CIVILIAN, 1), 1800, "AI 25, 35, 36, 53, 57");
+        assert_eq!(three(kind::TYPE_9, 1), 2100, "AI 24, 26 to 30");
+        assert_eq!(three(kind::AI_48, 1), 10_500, "1500, 3000, 6000");
+        assert_eq!(three(kind::UNPAID, 1), 0, "AI 41, 43 to 45, 47, 49");
+        // The multiplier counts as for every award (the owner's call: the
+        // probe ran at x1).
+        assert_eq!(three(kind::AI_48, 2), 21_000);
+        assert_eq!(three(kind::UNPAID, 2), 0);
+    }
 
     #[test]
     fn a_second_run_over_inside_the_window_is_worth_twice_the_first() {

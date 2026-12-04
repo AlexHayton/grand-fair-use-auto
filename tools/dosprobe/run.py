@@ -240,9 +240,12 @@ def main() -> int:
             raise SystemExit(f"missing probe script: {script_path}")
         env["PPC_PROBE_SCRIPT"] = str(script_path)
         env["PPC_PROBE_OUT"] = str(out_dir)
+        # A DOSBox-X built before the gfa -> ppc rename reads the old names.
+        env["GFA_PROBE_SCRIPT"] = str(script_path)
+        env["GFA_PROBE_OUT"] = str(out_dir)
     else:
-        env.pop("PPC_PROBE_SCRIPT", None)
-        env.pop("PPC_PROBE_OUT", None)
+        for name in ("PPC_PROBE_SCRIPT", "PPC_PROBE_OUT", "GFA_PROBE_SCRIPT", "GFA_PROBE_OUT"):
+            env.pop(name, None)
 
     if headless:
         env["SDL_VIDEODRIVER"] = "dummy"

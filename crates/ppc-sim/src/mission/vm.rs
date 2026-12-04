@@ -48,7 +48,7 @@ use super::{DeclKind, Op};
 use crate::hash::StateHasher;
 use crate::hud::BriefKind;
 use crate::peds::Killer;
-use crate::script_world::{DoorPlace, DriverExit, ScriptWorld};
+use crate::script_world::{DoorPlace, DriverExit, PedGoal, ScriptWorld};
 
 /// Process slots.
 pub const SLOTS: usize = 32;
@@ -686,6 +686,70 @@ impl Vm {
                 d.handle = self.cars.len() as i32;
                 self.cars.push(car);
             }
+        }
+    }
+
+    /// Make the section's `PED` declarations, as the original does when the
+    /// level loads (`ped_decls.probe`, docs/M6B_PROBES.md): each stands
+    /// where it is written, turned and dressed as it says, with or without
+    /// the `1`, in the water or off the map. Then each takes its type, a
+    /// follower (type 5) after the leader it names, as `CHANGE_PED_TYPE`
+    /// would give it. Not on a checkpoint's restore: the pool and the
+    /// serials it carries hold them.
+    pub(crate) fn place_peds(&mut self, w: &mut dyn ScriptWorld) {
+        let mut made = Vec::new();
+        for (i, d) in self.decls.iter_mut().enumerate() {
+            if d.kind != Some(DeclKind::Ped) || d.handle >= 0 {
+                continue;
+            }
+            let turn = d.nums.get(1).copied().unwrap_or(0);
+            let remap = d.nums.get(2).copied().unwrap_or(0);
+            let Some((slot, serial)) = w.ped_on(d.pos, turn, remap) else {
+                continue;
+            };
+            d.handle = slot as i32;
+            self.ped_serials.insert(d.label, serial);
+            if d.flag == 0 {
+                self.temporary_peds.push(serial);
+            }
+            made.push(i);
+        }
+        for i in made {
+            let d = &self.decls[i];
+            let ty = d.nums.first().copied().unwrap_or(0);
+            let leader = d.nums.get(3).copied().unwrap_or(0);
+            let serial = self.ped_serials[&d.label];
+            let goal = self.ped_goal(ty, leader, w);
+            w.ped_type(serial, ty, goal);
+        }
+    }
+
+    /// What a ped of the script's type `ty` goes after: the declaration
+    /// `label` names, read live, as AmiGTA1 does only for a label above 0.
+    /// A car not made (or gone) gives a type 2 nothing to board.
+    fn ped_goal(&self, ty: i32, label: i32, w: &dyn ScriptWorld) -> PedGoal {
+        if label <= 0 {
+            return PedGoal::None;
+        }
+        let index = self.decl_index(label);
+        let Some(d) = self.decls.get(index) else {
+            return PedGoal::None;
+        };
+        match d.kind {
+            Some(DeclKind::Player) => return PedGoal::Player,
+            Some(DeclKind::Car) if ty == 2 && self.bound_car(index).is_none() => {
+                return PedGoal::None;
+            }
+            _ => {}
+        }
+        let Some(at) = self.target_pixels(label, w) else {
+            return PedGoal::None;
+        };
+        match usize::try_from(d.handle) {
+            Ok(slot) if d.kind == Some(DeclKind::Ped) && w.ped_pos(slot).is_some() => {
+                PedGoal::Ped { slot, at }
+            }
+            _ => PedGoal::Point(at),
         }
     }
 
@@ -1915,6 +1979,8 @@ impl Vm {
                 }
                 let turn = d.nums.get(1).copied().unwrap_or(0);
                 let Some((ped, serial)) = w.ped_on(d.pos, turn, p4) else {
+                    self.log
+                        .push(format!("mission: PED_ON {p1} found no room for him"));
                     return self.failure(slot);
                 };
                 d.kind = Some(DeclKind::Ped);
@@ -1999,6 +2065,19 @@ impl Vm {
                     w.ped_remap(serial, p4);
                 }
                 self.paid(slot, w)
+            }
+            // The pedestrian takes type p4 after p5 (docs/MISSION_VM.md).
+            // One not made, or a driver still in his seat, is left as he
+            // is. Takes p2, unpaid, as AmiGTA1's does.
+            Op::ChangePedType => {
+                let label = self.decls.get(self.decl_index(p1)).map(|d| d.label);
+                if let Some(&serial) = label.and_then(|l| self.ped_serials.get(&l)) {
+                    let goal = self.ped_goal(p4, p5, w);
+                    w.ped_type(serial, p4, goal);
+                }
+                self.log
+                    .push(format!("mission: pedestrian {p1} becomes type {p4}"));
+                self.success(slot)
             }
             // ARROWPED reads the raw slot even before PED_ON. A handle of
             // -1 leaves the existing marker alone. Both setters restart the
@@ -2966,6 +3045,8 @@ mod tests {
         dead_peds: Vec<u64>,
         /// Who killed whom, by serial.
         killers: Vec<(u64, Killer)>,
+        /// What `ped_type` was asked, in order.
+        ped_types: Vec<(u64, i32, PedGoal)>,
     }
 
     /// A car `car_on` made: its handle, what it was asked for, and where it
@@ -3065,6 +3146,9 @@ mod tests {
         }
         fn ped_remove(&mut self, _: u64) {}
         fn ped_remap(&mut self, _: u64, _: i32) {}
+        fn ped_type(&mut self, serial: u64, ty: i32, goal: PedGoal) {
+            self.ped_types.push((serial, ty, goal));
+        }
         fn car_on(&mut self, model: i32, block: [i32; 3], turn: i32) -> Option<u64> {
             if self.no_room {
                 return None;
@@ -4714,6 +4798,123 @@ mod tests {
                 assert!(w.paid.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn change_ped_type_sends_the_made_ped_after_his_goal_and_takes_p2_unpaid() {
+        // [102]'s shape: `CHANGE_PED_TYPE <ped> 0 -1 22 <PLAYER>`. 2 is the
+        // PLAYER, 267 the ped PED_ON makes (serial 9001), 268 one never
+        // made, 20 a car.
+        let decls = "2 1 (6,9,1) PLAYER 84 256\n\
+             20 1 (7,9,4) PARKED 31 0\n\
+             267 1 (2915,2395,256) FUTUREPED 0 0\n\
+             268 1 (3000,2400,256) FUTUREPED 0 0\n-1\n\
+             0 PED_ON 267 0 0 146 0\n";
+        let cases = [
+            ("267 0 -1 22 2", PedGoal::Player),
+            ("267 0 -1 4 0", PedGoal::None),
+            ("267 0 -1 42 268", PedGoal::Point([3000, 2400, 256])),
+            (
+                "267 0 -1 5 267",
+                PedGoal::Ped {
+                    slot: 0,
+                    at: [6800, 7790, 254],
+                },
+            ),
+            (
+                "267 0 -1 2 20",
+                PedGoal::Point([7 * 64 + 32, 9 * 64 + 32, 256]),
+            ),
+        ];
+        for (args, goal) in cases {
+            let mut v = vm(&format!(
+                "{decls}1 CHANGE_PED_TYPE {args}\n2 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake {
+                spawns_peds: true,
+                ped: Some([6800 << 16, 7790 << 16, 254 << 16]),
+                ..Fake::default()
+            };
+            v.place_parked(&mut w);
+            frames(&mut v, &mut w, 4);
+            assert_eq!(on(&v), (2, "DONOWT"), "{args}");
+            let ty = args.split(' ').nth(3).unwrap().parse().unwrap();
+            assert_eq!(w.ped_types, vec![(9001, ty, goal)], "{args}");
+            assert!(w.paid.is_empty(), "{args}");
+            assert!(
+                v.drain_log()
+                    .iter()
+                    .any(|l| l.contains("pedestrian 267 becomes type"))
+            );
+        }
+        // A car that was never made gives a type 2 nothing to board.
+        let mut v = vm(&format!(
+            "{decls}1 CHANGE_PED_TYPE 267 0 -1 2 20\n2 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake {
+            spawns_peds: true,
+            no_room: true,
+            ..Fake::default()
+        };
+        v.place_parked(&mut w);
+        frames(&mut v, &mut w, 4);
+        assert_eq!(w.ped_types, vec![(9001, 2, PedGoal::None)]);
+        // A ped never made is left alone, and the process still goes on.
+        let mut v = vm(&format!(
+            "{decls}1 CHANGE_PED_TYPE 268 0 -1 22 2\n2 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake {
+            spawns_peds: true,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 4);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert!(w.ped_types.is_empty());
+    }
+
+    #[test]
+    fn ped_declarations_are_made_at_the_start_and_take_their_types() {
+        // [203]'s line: a leader (type 4) and a follower (type 5) after
+        // him, and one standing without the `1`.
+        let script = "470 1 (11000,6000,256) PED 4 768 145\n\
+             480 1 (11000,6030,256) PED 5 768 146 470\n\
+             490 (11100,6000,256) PED 0 0 147\n-1\n\
+             0 DONOWT 0 0 0 0 0\n-1\n";
+        let mut v = vm(script);
+        let mut w = Fake {
+            spawns_peds: true,
+            ped: Some([11000 << 16, 6000 << 16, 254 << 16]),
+            ..Fake::default()
+        };
+        v.place_peds(&mut w);
+        assert_eq!(w.peds_made, 3);
+        assert_eq!(
+            v.ped_serials
+                .iter()
+                .map(|(&l, &s)| (l, s))
+                .collect::<Vec<_>>(),
+            vec![(470, 9001), (480, 9002), (490, 9003)]
+        );
+        assert_eq!(
+            w.ped_types,
+            vec![
+                (9001, 4, PedGoal::None),
+                (
+                    9002,
+                    5,
+                    PedGoal::Ped {
+                        slot: 0,
+                        at: [11000, 6000, 254]
+                    }
+                ),
+                (9003, 0, PedGoal::None),
+            ]
+        );
+        // Only the one without the `1` goes at the mission's cleanup.
+        assert_eq!(v.temporary_peds, vec![9003]);
+        // Made once: a second call (a checkpoint's) makes nobody.
+        v.place_peds(&mut w);
+        assert_eq!(w.peds_made, 3);
     }
 
     #[test]

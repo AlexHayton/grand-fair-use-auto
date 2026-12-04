@@ -711,6 +711,175 @@ fn build_combat_score_npc_parked() -> Result<GeneratedOverlay> {
     })
 }
 
+/// The original's numbers for a block's centre, in the pixels `FUTUREPED`
+/// and `PED` declarations are written in.
+const fn px(block: i32) -> i32 {
+    block * 64 + 32
+}
+
+/// What happens to `PED` declarations when a level loads
+/// (docs/M6B_PROBES.md, `PED` declarations). Nothing in the script makes
+/// them: it only asks, a second in and again nine seconds later, whether
+/// the one in the water (48) and the one off the arena (49) are dead. Each
+/// answer pays its own bit (1000/2000/4000/8000), so the score says which.
+/// The rest are read from RAM by `gta8.py peds`, one at a time by where
+/// each starts. Every one wears its own remap, for the screenshots.
+fn build_ped_decls() -> Result<GeneratedOverlay> {
+    let mut b = fill_arena(|x, y| {
+        if (128..=129).contains(&x) && (132..=133).contains(&y) {
+            Cell::Water
+        } else {
+            Cell::Pavement
+        }
+    });
+    let (cmp_bytes, cmp) = finish_cmp(&mut b, "Probe PED Declarations")?;
+    let decls = [
+        "2 1 (127,129,4) PLAYER 1 256".to_string(),
+        "9 1 (127,129,4) TRIGGER 100 1".to_string(),
+        // The stock shapes: a man standing, and a line of three as [203]
+        // has them, the leader in front and the others 30 px behind.
+        format!("40 1 ({},{},256) PED 0 0 147", px(124), px(129)),
+        format!("41 1 ({},{},256) PED 4 256 145", px(127), px(126)),
+        format!("42 1 ({},{},256) PED 5 256 146 41", px(127) - 30, px(126)),
+        format!("43 1 ({},{},256) PED 5 256 144 42", px(127) - 60, px(126)),
+        // Without the `1` every stock PED has.
+        format!("44 ({},{},256) PED 0 0 150", px(124), px(131)),
+        // Types no stock PED uses: the flee guess, and two whose
+        // CHANGE_PED_TYPE renumbering is measured (21 -> 24, 42 -> 44).
+        format!("45 1 ({},{},256) PED 7 0 151", px(130), px(131)),
+        format!("46 1 ({},{},256) PED 21 0 152", px(131), px(128)),
+        format!("47 1 ({},{},256) PED 42 0 153", px(131), px(130)),
+        // In the water, and where [102]'s 3810 stands, off the arena.
+        format!("48 1 ({},{},256) PED 0 0 154", px(128), px(132)),
+        "49 1 (352,210,256) PED 0 0 155".to_string(),
+    ];
+    let decls: Vec<&str> = decls.iter().map(String::as_str).collect();
+    let ini_bytes = build_mission_ini_with_cmds(
+        "Probe PED Declarations",
+        &decls,
+        &[
+            "0 DONOWT 0 0 0 0 0",
+            "100 DISABLE 9 0 0 0 0",
+            "101 SURVIVE 0 0 0 25 0",
+            "102 IS_GOAL_DEAD 49 103 103 0 1000",
+            "103 IS_GOAL_DEAD 48 104 104 0 2000",
+            "104 SURVIVE 0 0 0 200 0",
+            "105 IS_GOAL_DEAD 48 106 106 0 4000",
+            "106 IS_GOAL_DEAD 49 107 107 0 8000",
+            "107 DONOWT 0 0 0 0 0",
+        ],
+    )?;
+    Ok(GeneratedOverlay {
+        cmp_bytes,
+        ini_bytes,
+        cmp,
+    })
+}
+
+/// The AI type, mode and score a `CHANGE_PED_TYPE` type gives
+/// (docs/M6B_PROBES.md, CHANGE_PED_TYPE numbering and score). Three
+/// pedestrians are made at the start, three blocks east of the player, 6
+/// pixels apart; `delay` frames later all three take type `ty` (`None`
+/// leaves them as `PED_ON` made them), aimed as the stock scripts aim that
+/// type. The probe then reads RAM and puts one rocket into the group, which
+/// stands in a line on the player's row: three kills of one type in one
+/// streak, which pays 1,800 for a passer-by,
+/// 2,100 for a doubling type and more for a flat award.
+fn build_ped_score(ty: Option<i32>, delay: i32) -> Result<GeneratedOverlay> {
+    let mut b = fill_arena(|_, _| Cell::Pavement);
+    let name = match ty {
+        Some(t) => format!("Probe Ped Score {t}"),
+        None => "Probe Ped Score".to_string(),
+    };
+    let (cmp_bytes, cmp) = finish_cmp(&mut b, &name)?;
+    let (x, y) = (px(130), px(129));
+    let decls = [
+        "2 1 (127,129,4) PLAYER 1 256".to_string(),
+        "9 1 (127,129,4) TRIGGER 100 1".to_string(),
+        // What types 2, 12 and 13 are sent at, and what 5, 11 and 41-46
+        // are: seven and nine blocks beyond the group on its row, so that those
+        // who walk to them stay in the rocket's way (off the row, the
+        // first runs saw them walk out of it).
+        "20 1 (137,129,4) PARKED 31 0".to_string(),
+        format!("30 1 ({},{},256) FUTUREPED 0 768", px(139), px(129)),
+        // On the player's row, which the rocket flies along: peds even
+        // 0.1 block off it let it through. 12 px apart, the blast missed
+        // the third.
+        format!("31 1 ({},{},256) FUTUREPED 0 768", x - 6, y),
+        format!("32 1 ({},{},256) FUTUREPED 0 768", x, y),
+        format!("33 1 ({},{},256) FUTUREPED 0 768", x + 6, y),
+    ];
+    // 12, 41 and 42 stand. With their goal on the row the third slid onto
+    // the first and died before the rocket left (500 for a 12, nothing for
+    // the others), so theirs stand off it, north-east and south-east, as in
+    // the first runs.
+    let off_row = matches!(ty, Some(12 | 41 | 42));
+    let mut decls = decls.to_vec();
+    if off_row {
+        decls.push("21 1 (134,131,4) PARKED 31 0".to_string());
+        decls.push(format!(
+            "34 1 ({},{},256) FUTUREPED 0 768",
+            px(134),
+            px(127)
+        ));
+    }
+    let decls: Vec<&str> = decls.iter().map(String::as_str).collect();
+    let mut cmds = vec![
+        "0 DONOWT 0 0 0 0 0".to_string(),
+        "100 DISABLE 9 0 0 0 0".to_string(),
+        "101 PED_ON 31 0 0 147 0".to_string(),
+        "102 PED_ON 32 0 0 147 0".to_string(),
+        "103 PED_ON 33 0 0 147 0".to_string(),
+        if off_row {
+            "104 PED_ON 34 0 0 0 0".to_string()
+        } else {
+            "104 PED_ON 30 0 0 0 0".to_string()
+        },
+        format!("105 SURVIVE 0 0 0 {delay} 0"),
+    ];
+    if let Some(t) = ty {
+        let target = match t {
+            1 | 7 | 8 | 21..=26 => 2,
+            12 => 21,
+            41 | 42 => 34,
+            2 | 13 => 20,
+            5 | 11 | 43..=46 => 30,
+            _ => 0,
+        };
+        for (k, who) in [31, 32, 33].into_iter().enumerate() {
+            cmds.push(format!(
+                "{} CHANGE_PED_TYPE {who} 0 -1 {t} {target}",
+                106 + k
+            ));
+        }
+    }
+    cmds.push("110 DONOWT 0 0 0 0 0".to_string());
+    let cmds: Vec<&str> = cmds.iter().map(String::as_str).collect();
+    let ini_bytes = build_mission_ini_with_cmds(&name, &decls, &cmds)?;
+    Ok(GeneratedOverlay {
+        cmp_bytes,
+        ini_bytes,
+        cmp,
+    })
+}
+
+/// `ped_score_<type>[_<delay>]` or `ped_score_none[_<delay>]`: the delay
+/// is in frames from the start trigger to the change. Left out, it is 100,
+/// about 4.3 s at the calibrated 23.5 frames a second: with
+/// `ped_score.probe`'s boot, a quarter of a second before its RAM read and
+/// half a second before the rocket. The three changes land a frame apart.
+fn ped_score_preset(preset: &str) -> Option<Result<GeneratedOverlay>> {
+    let rest = preset.strip_prefix("ped_score_")?;
+    let (ty, delay) = rest.split_once('_').unwrap_or((rest, "100"));
+    let delay = delay.parse().ok()?;
+    let ty = if ty == "none" {
+        None
+    } else {
+        Some(ty.parse().ok()?)
+    };
+    Some(build_ped_score(ty, delay))
+}
+
 fn build_combat_punch() -> Result<GeneratedOverlay> {
     let mut b = fill_arena(|x, y| {
         if (118..=122).contains(&x) && (126..=130).contains(&y) && (x, y) != (120, 128) {
@@ -1117,9 +1286,13 @@ pub fn probe_overlay(preset: &str, out: &Path) -> Result<()> {
         "tank_drive" => build_tank_drive()?,
         "tank_turn" => build_tank_turn()?,
         "camera_runway" => build_camera_runway()?,
-        _ => bail!(
-            "unknown probe overlay preset {preset:?} (available: arena, corners, shooting, getin, vault, blocked_exit, combat_water, combat_score, combat_score_nonplayer, combat_score_script, combat_score_npc, combat_score_npc_parked, combat_punch, combat_tanker, combat_tanker_drive, combat_tanker_npc, combat_tanker_bomb, combat_tank, tank_drive, tank_turn, camera_runway)"
-        ),
+        "ped_decls" => build_ped_decls()?,
+        _ => match ped_score_preset(preset) {
+            Some(built) => built?,
+            None => bail!(
+                "unknown probe overlay preset {preset:?} (available: arena, corners, shooting, getin, vault, blocked_exit, combat_water, combat_score, combat_score_nonplayer, combat_score_script, combat_score_npc, combat_score_npc_parked, combat_punch, combat_tanker, combat_tanker_drive, combat_tanker_npc, combat_tanker_bomb, combat_tank, tank_drive, tank_turn, camera_runway, ped_decls, ped_score_<type>[_<delay>], ped_score_none[_<delay>])"
+            ),
+        },
     };
 
     let gtadata = out.join("GTADATA");
@@ -1291,6 +1464,45 @@ mod tests {
         assert!(sections[0].cmds.len() >= 15);
         let start = Start::from_section(&sections[0]).unwrap();
         assert_eq!((start.bx, start.by, start.angle), (127, 128, Some(64)));
+    }
+
+    #[test]
+    fn ped_decls_preset_declares_every_case() {
+        let g = build_ped_decls().unwrap();
+        let sections = mission::parse(&g.ini_bytes).unwrap();
+        assert!(g.cmp.blocks.len() < 20, "blocks: {}", g.cmp.blocks.len());
+        let peds: Vec<_> = sections[0]
+            .decls
+            .iter()
+            .filter(|d| d.kind == "PED")
+            .map(|d| d.id)
+            .collect();
+        assert_eq!(peds, (40..=49).collect::<Vec<_>>());
+        let start = Start::from_section(&sections[0]).unwrap();
+        assert_eq!((start.bx, start.by, start.angle), (127, 129, Some(64)));
+    }
+
+    #[test]
+    fn ped_score_presets_aim_each_type_as_the_stock_scripts_do() {
+        let cpt = |preset: &str| {
+            let g = ped_score_preset(preset).unwrap().unwrap();
+            let sections = mission::parse(&g.ini_bytes).unwrap();
+            sections[0]
+                .cmds
+                .iter()
+                .filter(|c| c.name == "CHANGE_PED_TYPE")
+                .map(|c| (c.p(4), c.p(5)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(cpt("ped_score_21"), [(21, 2); 3]);
+        assert_eq!(cpt("ped_score_2"), [(2, 20); 3]);
+        assert_eq!(cpt("ped_score_42_40"), [(42, 34); 3]);
+        assert_eq!(cpt("ped_score_12"), [(12, 21); 3]);
+        assert_eq!(cpt("ped_score_44"), [(44, 30); 3]);
+        assert_eq!(cpt("ped_score_4"), [(4, 0); 3]);
+        assert!(cpt("ped_score_none").is_empty());
+        assert!(ped_score_preset("ped_score_x").is_none());
+        assert!(ped_score_preset("arena").is_none());
     }
 
     #[test]

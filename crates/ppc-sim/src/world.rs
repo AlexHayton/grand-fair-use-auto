@@ -383,6 +383,11 @@ macro_rules! checkpoint_fields {
                     bytes.extend_from_slice(b"KIL1");
                     bincode::options().serialize_into(&mut bytes, &self.peds.killers)?;
                 }
+                // The script's types (CHANGE_PED_TYPE, PED declarations).
+                if !self.peds.script_types.is_empty() {
+                    bytes.extend_from_slice(b"TYP1");
+                    bincode::options().serialize_into(&mut bytes, &self.peds.script_types)?;
+                }
                 Ok(bytes)
             }
             pub fn restore_checkpoint(&mut self, mut input: &[u8]) -> bincode::Result<()> {
@@ -433,6 +438,10 @@ macro_rules! checkpoint_fields {
                 if let Some(mut killers) = input.strip_prefix(b"KIL1") {
                     self.peds.killers = codec.deserialize_from(&mut killers)?;
                     input = killers;
+                }
+                if let Some(mut types) = input.strip_prefix(b"TYP1") {
+                    self.peds.script_types = codec.deserialize_from(&mut types)?;
+                    input = types;
                 }
                 if !input.is_empty() || self.traffic.n > self.traffic.cars.len()
                     || self.arms.weapon >= self.arms.ammo.len() {
@@ -3990,6 +3999,7 @@ impl World {
         let mut vm = Box::new(crate::mission::Vm::new(section));
         vm.place_doors(self);
         vm.place_parked(self);
+        vm.place_peds(self);
         self.mission = Some(vm);
         let placed = self
             .pickups

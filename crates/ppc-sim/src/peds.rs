@@ -429,6 +429,88 @@ pub enum Killer {
     Ped(u64),
 }
 
+/// The script's flee type (`CHANGE_PED_TYPE`'s `p4`): he runs from his
+/// goal for good (`ped_decls.probe`: the original's mode 1 until he met
+/// the arena's wall).
+pub const TYPE_FLEE: u8 = 7;
+
+/// The original's AI type for a script's ped type (`CHANGE_PED_TYPE`'s
+/// `p4`, or a `PED` declaration's first number), as GTA8.EXE's RAM shows it
+/// for every type the stock scripts use (`ped_score.sh`, `ped_decls.probe`;
+/// docs/M6B_PROBES.md, CHANGE_PED_TYPE numbering and score). Any other
+/// keeps a passer-by's 25.
+pub fn ai_type(script_type: u8) -> u8 {
+    match script_type {
+        1 | 21 => 24,
+        2 => 53,
+        6 => 36,
+        8 | 24 => 28,
+        10 => 35,
+        11 => 49,
+        12 => 48,
+        13 => 57,
+        22 => 26,
+        23 => 27,
+        25 => 29,
+        26 => 30,
+        41 => 41,
+        42 => 44,
+        44 => 43,
+        45 => 45,
+        46 => 47,
+        _ => 25,
+    }
+}
+
+/// What killing a ped of the original's AI type `ai` scores as: the table
+/// in docs/M6B_PROBES.md §5, special ped groups, with the awards
+/// `ped_score.sh` measured where they differ from it: 48 pays five times a
+/// doubling type's, and the class §5 reads as a flat 10,000 (41, 43, 44,
+/// 45, 47 and 49 measured) pays nothing.
+pub fn ai_score_kind(ai: u8) -> u8 {
+    use score::kind;
+    match ai {
+        21 | 22 | 42 => kind::KRISHNA,
+        23 => kind::TYPE_8,
+        24 | 26..=30 => kind::TYPE_9,
+        31..=33 | 39 | 40 | 50 | 51 | 55 => kind::TYPE_2,
+        48 => kind::AI_48,
+        41 | 43..=47 | 49 => kind::UNPAID,
+        _ => kind::CIVILIAN,
+    }
+}
+
+/// What killing `p` scores as: a Hare Krishna by his line, a ped the
+/// script typed by his original AI type, anybody else a passer-by.
+fn kill_kind(p: &Ped, types: &std::collections::BTreeMap<u64, u8>) -> u8 {
+    if p.line != line::NONE {
+        return score::kind::KRISHNA;
+    }
+    match types.get(&p.serial) {
+        Some(&t) if p.serial != 0 => ai_score_kind(ai_type(t)),
+        _ => score::kind::CIVILIAN,
+    }
+}
+
+/// What a script's ped type is after (`CHANGE_PED_TYPE`'s `p5`, or a `PED`
+/// declaration's leader), in 16.16 world px.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Goal {
+    None,
+    Player,
+    /// Another ped, by slot, where he is now.
+    Ped {
+        slot: usize,
+        x: i64,
+        y: i64,
+    },
+    /// A car or a place.
+    Point {
+        x: i64,
+        y: i64,
+    },
+}
+
 /// The pool, and what every ped shares.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Peds {
@@ -484,6 +566,13 @@ pub struct Peds {
     /// its own tail, so older checkpoints still load.
     #[serde(skip)]
     pub killers: std::collections::BTreeMap<u64, Killer>,
+    /// The script's type for each ped `CHANGE_PED_TYPE` or a `PED`
+    /// declaration gave one, by serial: what he does
+    /// ([`Peds::change_type`]) and what killing him scores
+    /// ([`Peds::kill_kind`]). Outside the wire format, as `killers` is:
+    /// `World::checkpoint` carries it as its own tail.
+    #[serde(skip)]
+    pub script_types: std::collections::BTreeMap<u64, u8>,
 }
 
 /// What a tick needs from the world.
@@ -596,7 +685,15 @@ impl Peds {
             krishnas: true,
             owed: Vec::new(),
             killers: std::collections::BTreeMap::new(),
+            script_types: std::collections::BTreeMap::new(),
         }
+    }
+
+    /// What killing ped `i` scores as ([`ai_score_kind`]).
+    pub fn kill_kind(&self, i: usize) -> u8 {
+        self.p
+            .get(i)
+            .map_or(score::kind::CIVILIAN, |p| kill_kind(p, &self.script_types))
     }
 
     /// Ped `i` has just been dealt his death by `by` (`None`: nobody's
@@ -773,11 +870,27 @@ impl Peds {
     /// A slot even if somebody has to give one up: the living ped out of
     /// sight longest goes, so somebody the player is watching can arrive.
     fn free_slot_forced(&self) -> Option<usize> {
-        if let Some(i) = self.free_slot() {
-            return Some(i);
-        }
+        self.free_slot()
+            .or_else(|| self.longest_out_of_sight(false))
+    }
+
+    /// A slot for a ped the script needs: as [`Self::free_slot_forced`],
+    /// but with every passer-by in view one of them still goes, the first
+    /// in the pool, as AmiGTA1's `gta_peds_spawn_mission` has it. A script
+    /// takes its fail branch when its ped is not made, and the stock ones
+    /// mostly end there: [1]'s `274 PED_ON 252 0 -1` (Jimmy) stopped the
+    /// job, the taxi after him never parked, when the player had waited by
+    /// the phone with the pool full of people on screen.
+    fn free_slot_for_mission(&self) -> Option<usize> {
+        self.free_slot().or_else(|| self.longest_out_of_sight(true))
+    }
+
+    /// The living passer-by out of sight longest (not a mission's, not in
+    /// a line), or with `in_view_too` the first in view when nobody is out
+    /// of sight.
+    fn longest_out_of_sight(&self, in_view_too: bool) -> Option<usize> {
         let mut best = None;
-        let mut off = 0;
+        let mut off = if in_view_too { -1 } else { 0 };
         for (i, p) in self.p.iter().enumerate() {
             if p.alive && !p.mission && !p.in_line() && p.offscreen > off {
                 best = Some(i);
@@ -1268,7 +1381,7 @@ impl Peds {
                     p.ty = 0;
                     self.stats.killed += 1;
                     self.stats.runover += 1;
-                    hits.push(p.score_kind());
+                    hits.push(kill_kind(p, &self.script_types));
                 }
             } else if p.down == 0 {
                 p.x += i64::from(sin(p.angle)) * 2;
@@ -1618,7 +1731,11 @@ impl Peds {
         let (gx, gy, pace, trail) = if p.on_player {
             (self.pl_x >> FP, self.pl_y >> FP, 1, None)
         } else {
-            let Some(a) = usize::try_from(p.ahead).ok().and_then(|k| self.p.get(k)) else {
+            let Some(a) = usize::try_from(p.ahead)
+                .ok()
+                .and_then(|k| self.p.get(k))
+                .filter(|a| a.alive || !p.mission)
+            else {
                 p.speed = 0;
                 return;
             };
@@ -1692,8 +1809,14 @@ impl Peds {
             }
             return p;
         }
-        // The script's own stands where he was put.
-        if p.mode == mode::MISSION && p.burn <= 0 && p.down == 0 {
+        // The script's own stands where he was put, but not on the water:
+        // GTA8.EXE's `PED` put in it was gone within a second
+        // (`ped_decls.probe`).
+        if p.mode == mode::MISSION
+            && p.burn <= 0
+            && p.down == 0
+            && ground_at(map, p.x, p.y, p.layer) != ground::WATER
+        {
             p.speed = 0;
             return p;
         }
@@ -1706,7 +1829,7 @@ impl Peds {
             p.burn -= 1;
             if p.burn == 0 {
                 if std::mem::take(&mut p.burn_owed) {
-                    self.owed.push(p.score_kind());
+                    self.owed.push(kill_kind(&p, &self.script_types));
                 }
                 p.corpse = true;
                 p.bled = true;
@@ -1816,7 +1939,9 @@ impl Peds {
                 say(format!("ped: Krishna leader {i} follows the player"));
             }
         }
-        if (p.line == line::FOLLOWER || p.on_player) && p.burn <= 0 {
+        // And a ped the script told to keep behind another.
+        let follows = p.mission && p.mode == mode::FOLLOW && p.ahead >= 0;
+        if (p.line == line::FOLLOWER || p.on_player || follows) && p.burn <= 0 {
             self.follow(&mut p);
             if p.speed > 0 {
                 self.step(&mut p, here, map, i, say);
@@ -1873,8 +1998,14 @@ impl Peds {
             p.ty = 0;
         }
         if p.mode == mode::FLEE {
+            let for_good = p.mission && self.script_types.get(&p.serial) == Some(&TYPE_FLEE);
+            if for_good && p.hunt_pl {
+                p.gx = self.pl_x;
+                p.gy = self.pl_y;
+            }
             let (dgx, dgy) = ((p.x - p.gx) >> 16, (p.y - p.gy) >> 16);
-            if here == ground::PAVEMENT
+            if !for_good
+                && here == ground::PAVEMENT
                 && p.panic == 0
                 && (!(-32..=32).contains(&dgx) || !(-32..=32).contains(&dgy))
             {
@@ -2086,7 +2217,8 @@ impl Peds {
         if p.speed > 0 {
             self.step(&mut p, here, map, i, say);
         }
-        if p.line != line::NONE {
+        // The line, and anybody the script typed: a `PED 5` may follow him.
+        if p.line != line::NONE || self.script_types.contains_key(&p.serial) {
             p.drop_crumb();
         }
         Self::block_clock(&mut p);
@@ -2588,7 +2720,7 @@ impl Peds {
         angle: i32,
         remap: i32,
     ) -> Option<usize> {
-        let i = self.free_slot_forced()?;
+        let i = self.free_slot_for_mission()?;
         self.last = Some(i);
         self.reset(i, x, y, layer, angle, remap);
         self.next_serial += 1;
@@ -2615,12 +2747,19 @@ impl Peds {
         Some((p.x, p.y, p.layer, p.corpse || p.shot != 0))
     }
 
+    /// Has the ped with this serial gone under the water? He does not come
+    /// up again ([`DROWN_TICKS`] later he is gone).
+    pub fn under_water(&self, serial: u64) -> bool {
+        self.by_serial(serial).is_some_and(|i| self.p[i].drown > 0)
+    }
+
     pub fn take_mission(&mut self, serial: u64) -> bool {
         let Some(i) = self.by_serial(serial) else {
             return false;
         };
         self.p[i] = Ped::default();
         self.killers.remove(&serial);
+        self.script_types.remove(&serial);
         true
     }
 
@@ -2659,19 +2798,112 @@ impl Peds {
         true
     }
 
-    pub fn set_gang(&mut self, serial: u64, kind: i32) -> bool {
+    /// The gun a script's ped type carries, as AmiGTA1's
+    /// `gta_peds_set_gang` gives it: the kind (1 fires bursts standing, 2
+    /// closes in and fires single shots) and how far off he aims, px.
+    /// Any other type carries none (ours: AmiGTA1 leaves the old one, so a
+    /// gunman made a passer-by would keep firing).
+    fn gang_for(script_type: u8) -> (u8, u8) {
+        match script_type {
+            1 | 21 => (1, 8),
+            22 => (1, 4),
+            23 => (1, 0),
+            8 | 24 | 27..=40 => (2, 8),
+            25 => (2, 4),
+            26 => (2, 0),
+            _ => (0, 0),
+        }
+    }
+
+    /// `CHANGE_PED_TYPE`, or a `PED` declaration's type: what the ped
+    /// with `serial` does from now on, by the script's type `ty`
+    /// (docs/MISSION_VM.md, CHANGE_PED_TYPE):
+    /// - 1, 8, 11, 21 to 40 and 43 to 46 go for the goal (the player, a
+    ///   ped where he is now, or a place), the gunmen among them firing
+    ///   (1 and 21 to 23 from where they stand); with no goal they stand;
+    /// - 2 walks to the car he is given;
+    /// - 4, 6 and 10 walk about as a passer-by does, never let go;
+    /// - 5 keeps behind the ped (or the player) he is given;
+    /// - 7 runs from the goal, the player when there is none, for good;
+    /// - the rest (0, 12, 13, 41, 42) stand.
+    ///
+    /// The original's modes agree (`ped_score.sh`): 3 for those who stand,
+    /// 4 for those who go for a goal or follow, 2 for 6 and 10, 1 for 7.
+    ///
+    /// False when there is no such ped on his feet.
+    pub fn change_type(&mut self, serial: u64, ty: i32, goal: Goal) -> bool {
         let Some(i) = self.by_serial(serial) else {
             return false;
         };
+        let ty = u8::try_from(ty).unwrap_or(0);
+        let (pl_x, pl_y) = (self.pl_x, self.pl_y);
         let p = &mut self.p[i];
-        p.gang = kind as u8;
-        p.gang_miss = match kind {
-            1 => 8,
-            2 => 6,
-            _ => 0,
-        };
+        if p.corpse || p.shot != 0 {
+            return false;
+        }
+        let (gang, miss) = Self::gang_for(ty);
+        p.gang = gang;
+        p.gang_miss = miss;
         p.gang_burst = false;
         p.gang_cool = 0;
+        p.hunt_pl = false;
+        p.on_player = false;
+        p.ahead = -1;
+        p.tx = 0;
+        p.ty = 0;
+        p.panic = 0;
+        let at = match goal {
+            Goal::None => None,
+            Goal::Player => Some((pl_x, pl_y)),
+            Goal::Ped { x, y, .. } | Goal::Point { x, y } => Some((x, y)),
+        };
+        match ty {
+            1 | 8 | 11 | 21..=40 | 43..=46 if at.is_some() => {
+                let (x, y) = at.unwrap_or_default();
+                p.hunt_pl = goal == Goal::Player;
+                p.tx = x;
+                p.ty = y;
+                p.mode = mode::HUNT;
+                p.speed = 3;
+            }
+            2 if at.is_some() => {
+                let (x, y) = at.unwrap_or_default();
+                p.tx = x;
+                p.ty = y;
+                p.mode = mode::SENDTO;
+                p.speed = if p.send_speed != 0 { p.send_speed } else { 2 };
+            }
+            4 | 6 | 10 => {
+                p.mode = mode::IDLE;
+                p.sub = sub::WANDER;
+                p.speed = 1;
+                p.timer = 0;
+            }
+            5 if at.is_some() => {
+                p.mode = mode::FOLLOW;
+                p.on_player = goal == Goal::Player;
+                if let Goal::Ped { slot, .. } = goal {
+                    p.ahead = slot as i32;
+                }
+            }
+            TYPE_FLEE => {
+                p.hunt_pl = matches!(goal, Goal::Player | Goal::None);
+                let (fx, fy) = at.unwrap_or((pl_x, pl_y));
+                p.mode = mode::FLEE;
+                p.gx = fx;
+                p.gy = fy;
+                p.flee_aim = 0;
+                p.speed = 4;
+                if (p.x >> FP) != (fx >> FP) || (p.y >> FP) != (fy >> FP) {
+                    p.angle = angle_to(fx, fy, p.x, p.y);
+                }
+            }
+            _ => {
+                p.mode = mode::MISSION;
+                p.speed = 0;
+            }
+        }
+        self.script_types.insert(serial, ty);
         true
     }
 
@@ -2892,12 +3124,90 @@ impl SimHash for Peds {
                 h.bytes(&by.to_le_bytes());
             }
         }
+        // Likewise only once the script has typed somebody.
+        if !self.script_types.is_empty() {
+            h.u32(self.script_types.len() as u32);
+            for (&serial, &ty) in &self.script_types {
+                h.bytes(&serial.to_le_bytes());
+                h.u8(ty);
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn script_types_take_the_originals_numbers_and_score_by_them() {
+        use score::kind;
+        // ped_score.sh's table: script type, AI type, what killing pays as.
+        for (ty, ai, k) in [
+            (0, 25, kind::CIVILIAN),
+            (1, 24, kind::TYPE_9),
+            (2, 53, kind::CIVILIAN),
+            (6, 36, kind::CIVILIAN),
+            (8, 28, kind::TYPE_9),
+            (10, 35, kind::CIVILIAN),
+            (11, 49, kind::UNPAID),
+            (12, 48, kind::AI_48),
+            (13, 57, kind::CIVILIAN),
+            (22, 26, kind::TYPE_9),
+            (23, 27, kind::TYPE_9),
+            (26, 30, kind::TYPE_9),
+            (41, 41, kind::UNPAID),
+            (42, 44, kind::UNPAID),
+            (44, 43, kind::UNPAID),
+            (46, 47, kind::UNPAID),
+        ] {
+            assert_eq!(ai_type(ty), ai, "{ty}");
+            assert_eq!(ai_score_kind(ai_type(ty)), k, "{ty}");
+        }
+        // The Krishna types themselves cannot be reached by a script.
+        assert!((0..=255).all(|t| ai_score_kind(ai_type(t)) != kind::KRISHNA));
+    }
+
+    #[test]
+    fn a_mission_ped_is_made_with_every_passer_by_in_view() {
+        // Four passers-by, all on screen, one of them in a Krishna line.
+        let mut peds = Peds::new(1, 4);
+        for p in &mut peds.p {
+            p.alive = true;
+            p.offscreen = 0;
+        }
+        peds.p[0].line = line::LEADER;
+        // The cop and the driver out of a car wait for somebody to leave
+        // the view; the script's ped takes the first in it.
+        assert_eq!(peds.free_slot_forced(), None);
+        assert_eq!(peds.spawn_mission_slot(0, 0, 2, 0, -1), Some(1));
+        // Somebody out of sight still goes first.
+        peds.p[3].offscreen = 5;
+        assert_eq!(peds.spawn_mission_slot(0, 0, 2, 0, -1), Some(3));
+        // Nobody of the script's or of the line is let go.
+        assert_eq!(peds.spawn_mission_slot(0, 0, 2, 0, -1), Some(2));
+        assert_eq!(peds.spawn_mission_slot(0, 0, 2, 0, -1), None);
+    }
+
+    #[test]
+    fn a_gunman_made_a_passer_by_puts_his_gun_away() {
+        let mut peds = Peds::new(1, 4);
+        let serial = peds.spawn_mission(0, 0, 2, 0).unwrap();
+        let i = peds.by_serial(serial).unwrap();
+        assert!(peds.change_type(serial, 25, Goal::Player));
+        assert_eq!((peds.p[i].gang, peds.p[i].gang_miss), (2, 4));
+        assert_eq!(peds.p[i].mode, mode::HUNT);
+        assert_eq!(peds.kill_kind(i), score::kind::TYPE_9);
+        assert!(peds.change_type(serial, 4, Goal::None));
+        assert_eq!(peds.p[i].gang, 0);
+        assert_eq!(peds.p[i].mode, mode::IDLE);
+        assert_eq!(peds.kill_kind(i), score::kind::CIVILIAN);
+        // A hunter with nothing to go for stands.
+        assert!(peds.change_type(serial, 21, Goal::None));
+        assert_eq!(peds.p[i].mode, mode::MISSION);
+        assert!(peds.take_mission(serial));
+        assert!(peds.script_types.is_empty());
+    }
 
     #[test]
     fn the_pool_keeps_amigta1_density() {

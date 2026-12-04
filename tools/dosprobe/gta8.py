@@ -7,6 +7,8 @@ read; the code object is never loaded. Addresses here are those data-object load
 addresses, with the fixups applied.
 
     gta8.py krishna DUMP...       the Hare Krishna counters in RAM dumps
+    gta8.py peds [--raw] DUMP...  every ped in use: AI type, mode, place; the score
+    gta8.py pedscore LABEL EARLY TYPES AFTER  one ped_score_<type> run (ped_score.sh)
 
 At run time DOS/4GW moves the data object up by DATA_DELTA and pages it. A
 dump from the probe's `memdump NAME 0 a00000` holds the page tables, so
@@ -180,14 +182,88 @@ def krishna(data_obj: tuple[int, bytearray], dumps):
             print(f"    #{gi} ped {pid} {what}, mode {mode}, at block ({x:.2f}, {y:.2f})")
 
 
+def peds(data_obj: tuple[int, bytearray], dumps, raw: bool):
+    """Every ped record in use: its AI type (+0x62) and mode (+0x66), its
+    remap (+0x58), where it is (+0x83, +0x87, +0x8b: x, y and height, the
+    height counted down from the map's top), and the score. With `raw`, each
+    record's bytes too, to find fields not yet named (docs/M6B_PROBES.md,
+    PED declarations)."""
+    for path in dumps:
+        r = Ram(pathlib.Path(path).read_bytes(), data_obj)
+        print(
+            f"{pathlib.Path(path).name}: score {r.read(PLAYER)} (x{r.read(PLAYER + 4, '<H')}), "
+            f"spawned {r.read(SPAWNED, '<h')}"
+        )
+        for i in range(PED_COUNT):
+            p = PEDS + i * PED_SIZE
+            if r.read(p + 0x17, "<h") == 0:
+                continue
+            x, y = r.read(p + 0x83) / 0x400000, r.read(p + 0x87) / 0x400000
+            z = r.read(p + 0x8b) / 0x400000 * 64
+            print(
+                f"    slot {i:3} ped {r.read(p, '<h'):5} type {r.read(p + 0x62, '<B'):3} "
+                f"mode {r.read(p + 0x66, '<B'):3} remap {r.read(p + 0x58, '<B'):3} "
+                f"at block ({x:7.2f}, {y:7.2f}), z {z:5.1f} px"
+            )
+            if raw:
+                rec = bytes(r.read(p + k, "<B") for k in range(PED_SIZE))
+                for k in range(0, PED_SIZE, 16):
+                    print(f"        +{k:02x}: {rec[k:k + 16].hex(' ')}")
+
+
+def pedscore(data_obj: tuple[int, bytearray], label: str, early: str, types: str, after: str):
+    """One line for a `ped_score_<type>` run: the three peds wearing remap
+    147 (record +0x58, the remap a declaration or PED_ON gives) near block
+    (130.5, 129.5) in `early`, their AI type and mode in `types`, what is
+    left of them in `after`, and the score each dump holds."""
+    dumps = [Ram(pathlib.Path(p).read_bytes(), data_obj) for p in (early, types, after)]
+    r0 = dumps[0]
+    group = []
+    for i in range(PED_COUNT):
+        p = PEDS + i * PED_SIZE
+        if r0.read(p + 0x17, "<h") == 0 or r0.read(p + 0x58, "<B") != 147:
+            continue
+        x, y = r0.read(p + 0x83) / 0x400000, r0.read(p + 0x87) / 0x400000
+        if abs(x - 130.5) < 1.5 and abs(y - 129.5) < 1.0:
+            group.append((i, r0.read(p, "<h")))
+
+    def state(r: Ram, slot: int, pid: int) -> str:
+        p = PEDS + slot * PED_SIZE
+        if r.read(p + 0x17, "<h") == 0 or r.read(p, "<h") != pid:
+            return "gone"
+        x, y = r.read(p + 0x83) / 0x400000, r.read(p + 0x87) / 0x400000
+        return f"t{r.read(p + 0x62, '<B')}/m{r.read(p + 0x66, '<B')}/u{r.read(p + 0x17, '<h')}@({x:.1f},{y:.1f})"
+
+    scores = [r.read(PLAYER) for r in dumps]
+    dead = sum(state(dumps[2], s, i) == "gone" or "/m23/" in state(dumps[2], s, i) for s, i in group)
+    print(
+        f"{label:>6}: group {len(group)} | early {' '.join(state(dumps[0], s, i) for s, i in group)}"
+        f" | types {' '.join(state(dumps[1], s, i) for s, i in group)}"
+        f" | after {' '.join(state(dumps[2], s, i) for s, i in group)}"
+        f" | score {scores[0]} {scores[1]} {scores[2]} (x{dumps[2].read(PLAYER + 4, '<H')})"
+        f" award {scores[2] - scores[1]}, {dead} of the group dead (mode 23 or gone)"
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--data", help="Game folder (default: PPC_DATA or ppc.local.toml)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("krishna").add_argument("dump", nargs="+")
+    p = sub.add_parser("peds")
+    p.add_argument("--raw", action="store_true", help="also print each record's bytes")
+    p.add_argument("dump", nargs="+")
+    p = sub.add_parser("pedscore")
+    for name in ("label", "early", "types", "after"):
+        p.add_argument(name)
     args = ap.parse_args()
     data_obj = load_data(find_exe(args.data))
-    krishna(data_obj, args.dump)
+    if args.cmd == "peds":
+        peds(data_obj, args.dump, args.raw)
+    elif args.cmd == "pedscore":
+        pedscore(data_obj, args.label, args.early, args.types, args.after)
+    else:
+        krishna(data_obj, args.dump)
     return 0
 
 

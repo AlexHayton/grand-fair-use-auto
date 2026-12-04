@@ -250,8 +250,78 @@ missions.
   Repeating it makes a second pedestrian and replaces the declaration's
   handle. A DOSBox-X run with `p5` values 13 and 17 for the two spawns scored
   only the subsequent arrow and success-branch rewards. The VM keeps the
-  serial of each temporary spawn for cleanup. Mission NPC boarding and
-  changing their AI with `CHANGE_PED_TYPE` are separate opcode work.
+  serial of each temporary spawn for cleanup. Mission NPC boarding is
+  separate opcode work.
+
+  The declaration's height counts down from the map's top. At the stock
+  `256` the pedestrian stands on the floor of layer 2, the street, where
+  the player walks: GTA8.EXE's record holds 254 for a `PED` standing on the
+  probe level's pavement, a column built as Liberty City's streets are
+  (docs/M6B_PROBES.md, _PED declarations_). ppc-sim's first port gave
+  layer 1, under the street, where a script pedestrian could not walk.
+- **`CHANGE_PED_TYPE`** gives the pedestrian `p1` names the script's type
+  `p4`, after the goal `p5` names, and takes `p2` without pay (AmiGTA1's
+  `CHANGE_PED_TYPE`; it never takes `p3`). A pedestrian not made, or a
+  driver still in his seat, is left as he is. The goal is read only when
+  `p5` is above 0: the `PLAYER`; a made pedestrian, followed where he goes;
+  or the place of anything else (a car, a pedestrian not made yet). A
+  type 2 sent to a car that was never made, or is gone, has nothing to
+  board and stands.
+
+  In the stock scripts (970 lines, every section), `p1` names a
+  `FUTUREPED` 839 times, a `PED` declaration 92, a `DUMMY` 27 and a
+  `FUTURECAR` 12. The commonest `p4`s are 4 (178), 22 (117), 25 (101),
+  7 (100), 8 (96) and 42 (70); `p5` is the `PLAYER` about 690 times.
+
+  **What each type becomes.** GTA8.EXE renumbers the script's type into its
+  own AI type, and the AI type decides what a kill pays. Both were read from
+  RAM for every type the stock scripts use (docs/M6B_PROBES.md,
+  _CHANGE_PED_TYPE numbering and score_); a script can never make a Hare
+  Krishna. What each does comes from the mode the same dumps read, the
+  scripts around each use and the briefs beside them:
+
+  | Type | AI type | The original (mode) | ppc-sim | What the scripts use it for |
+  | ---: | ---: | --- | --- | --- |
+  | 0 | 25 | stands (3) | stands | waiting for a `PED_SENDTO`, or after a failure |
+  | 1, 21 | 24 | stands and fires (3) | gunman, bursts | police-style attackers of the player |
+  | 2 | 53 | walks to the car (4), then boards it (7) | walks to the car | before a `DUMMY_DRIVE_ON` |
+  | 4 | 25 | walks (3) | walks about as a passer-by | after `WAIT_FOR_PED` arrives; a line's leader |
+  | 5 | 25 | follows (4) | keeps behind the ped (or the player) | escorts, guards; a line's followers |
+  | 6 | 36 | walks about (2) | walks about | the D.A. "out jogging" |
+  | 7 | 25 | runs from the player (1) | runs from the goal for good | "Don't let 'em get away!" |
+  | 8, 24 | 28 | closes in (4) | gunman, closes in | attackers of the player |
+  | 10 | 35 | walks about (2) | walks about | "jump to his death" (the jump is not ported) |
+  | 11 | 49 | walks to the ped (4) | goes for the goal | ATF agents at the boss |
+  | 12 | 48 | stands (3) | stands | men and a car, a set-up |
+  | 13 | 57 | hardly moves (4) | stands | as 12 |
+  | 22 | 26 | stands and fires (3) | gunman, bursts | "Kill him, and make it hurt!" |
+  | 23 | 27 | stands and fires (3) | gunman, bursts, no miss | a guard ("You're on private property!") |
+  | 25, 26 | 29, 30 | closes in (4) | gunman, closes in | attackers of the player |
+  | 41, 42 | 41, 44 | stands (3) | stands | a gang war in [203] |
+  | 44–46 | 43, 45, 47 | walks to the ped (4) | goes for the goal | hitmen, "Kill Paco NOW!" |
+
+  The gunmen's kinds and aim are AmiGTA1's `gta_peds_set_gang` (1 and 21:
+  bursts, 8 px off; 22: 4 px; 23: none; 8, 24 and 27–40: single shots
+  closing in, 8 px; 25: 4 px; 26: none); any other type puts his gun away
+  (ours: AmiGTA1 leaves it). A hunter with no goal stands. A hunter of
+  another pedestrian goes for where that one was when the command ran
+  (open). Types 10, 12 and 13 do no more than the table says.
+
+  **What a kill pays.** By the AI type, as docs/M6B_PROBES.md §5 tables it,
+  with what the probe measured where it differs: 24 and 26–30 double (as
+  type 9 does), 48 doubles from five times as much, and 41, 43–45, 47 and
+  49 pay the player nothing (§5 reads a flat 10,000 there). The rest pay as
+  passers-by. ppc-sim keeps each changed ped's type outside the pool's wire
+  format and its checkpoint as a `TYP1` tail, as it keeps who killed whom.
+- **`PED` declarations** stand in the level from its start: GTA8.EXE makes
+  every one when the level loads, before any passer-by, with or without
+  the `1`, in the water or off the map, each turned and dressed as it says
+  (docs/M6B_PROBES.md, _PED declarations_). No stock `PED_ON` names one.
+  Each then takes its type as `CHANGE_PED_TYPE` would give it (the stock
+  ones are 0, 4 and 5), and a type 5 follows the pedestrian its fourth
+  number names: [203] builds its lines of four that way. ppc-sim makes them
+  in `World::start_mission` after the `PARKED` cars (`Vm::place_peds`),
+  and not again on a checkpoint's restore, which carries them.
 - **`ARROW_OFF`**: clears the arrow, pays and moves on by `p2`.
 - **`DOOR_ON`** and **`DOOR_OFF`**:
   - Treat `p1`'s handle as a door index.
@@ -339,8 +409,9 @@ missions.
 
   In GTA's 925 calls, `p1` names a `FUTUREPED` that `PED_ON` spawns 569
   times, so most of the scripts' "is he dead yet" checks are on people. The
-  144 `PED` declarations are never spawned by ppc-sim, so they still take
-  `p3`.
+  144 on `PED` declarations ask about pedestrians made when the level
+  loads. A mission pedestrian who has gone under the water counts as dead:
+  GTA8.EXE's answer for a `PED` put in the water was "dead" a second in.
 
   **The killer.** With `p4` above 0, a spawned mission ped must also have
   been killed by `p4`'s declaration: the `PLAYER`, or another spawned ped.
@@ -834,6 +905,7 @@ level's `POWERUP`s are cleared and the script's `POWERUP_ON`s spawn them
   - `PARKED` and `PARKED_ON` cars (cleanup releases unflagged cars to traffic
     as in AmiGTA1; clearing the spawn spot is still pending);
   - `PARK` (except the scripted walk-out animation);
+  - `PED` declarations, made at the start with their types;
   - the commands marked done or partial in `MISSION_OPCODES.md`.
 - **Coverage report:** a command is done when every use of it in GTA's scripts
   runs as specified, and partial when some uses wait.

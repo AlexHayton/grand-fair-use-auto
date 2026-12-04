@@ -1,0 +1,32 @@
+# Liberty City's second job, answered after a wait by the phone.
+#
+# As mission_job2.txt, but he waits two blocks from phone 72 while it rings
+# and steps onto it near the end. The ped pool is full by then, everybody
+# in it on screen, and 274 PED_ON 252 (Jimmy) once found no slot: the job
+# took its -1 there and stopped, and 277 PARKED_ON never made the taxi.
+# A script's ped now takes a passer-by's slot even in view, as AmiGTA1's
+# gta_peds_spawn_mission does.
+#
+# section: 1
+# mission: on
+# expect: mission: phone 72 answered
+# expect: mission: brief 1005 (speech)
+# expect: mission: pedestrian 252 spawned
+# expect: mission: car 253 parked
+# expect: mission: arrow at car 253
+# reject: found no room
+wait 400
+goto 122 136
+wait 240
+goto 167 96
+enter
+wait 400
+goto 117 104 192
+run 30 1 0 0 0
+wait 300
+run 40 1 0 0 0
+wait 400
+goto 109 124
+wait 450
+goto 109 121
+wait 300

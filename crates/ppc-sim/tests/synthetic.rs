@@ -435,6 +435,229 @@ fn remap_ped_targets_the_spawned_pedestrian_after_a_checkpoint() {
     }
 }
 
+/// All pavement, blocks 5..45 each way, with a pool of water at blocks
+/// x 28..30, y 32..34: the `ped_decls` probe level 100 blocks nearer the
+/// corner.
+fn ped_arena() -> CmpBuilder {
+    let mut b = CmpBuilder::new(1);
+    let floor = Block {
+        faces: [0, 0, 0, 0, 1],
+        ..Block::default()
+    };
+    for x in 5..45 {
+        for y in 5..45 {
+            if (28..30).contains(&x) && (32..34).contains(&y) {
+                b.set(x, y, 2, block(0x10));
+            } else {
+                b.set(x, y, 1, floor).set(x, y, 2, block(PAVEMENT));
+            }
+        }
+    }
+    b
+}
+
+/// A block's centre in the original's pixels, as declarations give it.
+fn px(block: i32) -> i32 {
+    block * 64 + 32
+}
+
+/// The world's slot for the script's pedestrian `label`.
+fn ped_slot(w: &World, label: i32) -> usize {
+    let vm = w.mission.as_ref().unwrap();
+    let d = vm.decls.iter().find(|d| d.label == label).unwrap();
+    usize::try_from(d.handle).unwrap_or_else(|_| panic!("{label} was not made"))
+}
+
+fn ped_block(w: &World, label: i32) -> (f64, f64) {
+    let p = &w.peds.p[ped_slot(w, label)];
+    (
+        p.x as f64 / f64::from(1 << 21),
+        p.y as f64 / f64::from(1 << 21),
+    )
+}
+
+#[test]
+fn ped_declarations_stand_from_the_start_as_the_originals_do() {
+    use ppc_sim::peds::mode;
+    use ppc_sim::score::kind;
+
+    // The `ped_decls` probe level (ppc-tool probe-overlay ped_decls), 100
+    // blocks nearer the corner, and what GTA8.EXE did with it
+    // (docs/M6B_PROBES.md, PED declarations).
+    let text = format!(
+        "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+         2 1 (27,29,4) PLAYER 1 256\n9 1 (27,29,4) TRIGGER 100 1\n\
+         40 1 ({},{},256) PED 0 0 147\n\
+         41 1 ({},{},256) PED 4 256 145\n\
+         42 1 ({},{},256) PED 5 256 146 41\n\
+         43 1 ({},{},256) PED 5 256 144 42\n\
+         44 ({},{},256) PED 0 0 150\n\
+         45 1 ({},{},256) PED 7 0 151\n\
+         46 1 ({},{},256) PED 21 0 152\n\
+         47 1 ({},{},256) PED 42 0 153\n\
+         48 1 ({},{},256) PED 0 0 154\n\
+         49 1 (352,210,256) PED 0 0 155\n-1\n\
+         0 DONOWT 0 0 0 0 0\n100 DISABLE 9 0 0 0 0\n101 SURVIVE 0 0 0 25 0\n\
+         102 IS_GOAL_DEAD 49 103 103 0 1000\n103 IS_GOAL_DEAD 48 104 104 0 2000\n\
+         104 SURVIVE 0 0 0 200 0\n105 IS_GOAL_DEAD 48 106 106 0 4000\n\
+         106 IS_GOAL_DEAD 49 107 107 0 8000\n107 DONOWT 0 0 0 0 0\n-1\n",
+        px(24),
+        px(29),
+        px(27),
+        px(26),
+        px(27) - 30,
+        px(26),
+        px(27) - 60,
+        px(26),
+        px(24),
+        px(31),
+        px(30),
+        px(31),
+        px(31),
+        px(28),
+        px(31),
+        px(30),
+        px(28),
+        px(32),
+    );
+    let section = &ppc_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut w = world(&ped_arena(), south(27, 29));
+    w.load_section(section);
+    assert!(w.start_mission());
+    // Every one is made, the one without the `1` and the one off the map
+    // too, in the remap he was given.
+    for (label, remap) in (40..=49).zip([147, 145, 146, 144, 150, 151, 152, 153, 154, 155]) {
+        assert_eq!(w.peds.p[ped_slot(&w, label)].remap, remap, "{label}");
+    }
+    // Types 21 and 42 are renumbered as CHANGE_PED_TYPE's are (24 and 44).
+    assert_eq!(w.peds.kill_kind(ped_slot(&w, 46)), kind::TYPE_9);
+    assert_eq!(w.peds.kill_kind(ped_slot(&w, 47)), kind::UNPAID);
+    assert_eq!(w.peds.kill_kind(ped_slot(&w, 40)), kind::CIVILIAN);
+    let start = [41, 45].map(|l| ped_block(&w, l));
+    run(&mut w, Buttons::NONE, 300);
+    // The standing stay; the leader walks off with his two behind him; the
+    // type 7 runs from the player and keeps running.
+    assert_eq!(ped_block(&w, 40), (24.5, 29.5));
+    assert_ne!(ped_block(&w, 41), start[0], "the leader walks");
+    for (a, b) in [(41, 42), (42, 43)] {
+        let ((ax, ay), (bx, by)) = (ped_block(&w, a), ped_block(&w, b));
+        assert!(
+            (ax - bx).abs().max((ay - by).abs()) < 1.0,
+            "{b} keeps behind {a}"
+        );
+    }
+    let flee = &w.peds.p[ped_slot(&w, 45)];
+    assert_eq!(flee.mode, mode::FLEE);
+    let (fx, fy) = ped_block(&w, 45);
+    let away = |(x, y): (f64, f64)| (x - 27.5).abs().max((y - 29.5).abs());
+    assert!(
+        away((fx, fy)) > away(start[1]) + 2.0,
+        "45 runs: {:?}",
+        (fx, fy)
+    );
+    // The water's dead at both checks, the one off the map at neither.
+    // The script runs a game frame every other tick: its two waits are
+    // 25 and 200 of them.
+    run(&mut w, Buttons::NONE, 200);
+    let vm = w.mission.as_ref().unwrap();
+    assert!(
+        vm.running().iter().any(|r| r.1 == 107),
+        "{:?}",
+        vm.running()
+    );
+    assert_eq!(w.score.score, 2000 + 4000);
+    assert!(w.peds.p[ped_slot(&w, 49)].alive, "off the map, he stands");
+}
+
+#[test]
+fn change_ped_type_makes_gunmen_and_fleers_and_keeps_them_across_a_checkpoint() {
+    use ppc_sim::peds::mode;
+    use ppc_sim::score::kind;
+
+    // [102]'s gunmen: `CHANGE_PED_TYPE <ped> 0 -1 22 <PLAYER>`; a ped who
+    // flees from the player (type 7); one who follows another (type 5);
+    // one who walks to a car (type 2) and one worth 500 (type 12).
+    let text = format!(
+        "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+         2 1 (27,29,4) PLAYER 1 256\n20 1 (33,29,4) PARKED 0 0\n\
+         300 1 ({},{},256) FUTUREPED 0 0\n301 1 ({},{},256) FUTUREPED 0 0\n\
+         302 1 ({},{},256) FUTUREPED 0 0\n303 1 ({},{},256) FUTUREPED 0 0\n\
+         304 1 ({},{},256) FUTUREPED 0 0\n-1\n\
+         10 PED_ON 300 0 -1 0 0\n11 PED_ON 301 0 -1 0 0\n12 PED_ON 302 0 -1 0 0\n\
+         13 PED_ON 303 0 -1 0 0\n14 PED_ON 304 0 -1 0 0\n\
+         15 CHANGE_PED_TYPE 300 0 -1 22 2\n16 CHANGE_PED_TYPE 301 0 -1 7 2\n\
+         17 CHANGE_PED_TYPE 302 0 -1 5 300\n18 CHANGE_PED_TYPE 303 0 -1 2 20\n\
+         19 CHANGE_PED_TYPE 304 0 -1 12 0\n20 DONOWT 0 0 0 0 0\n-1\n",
+        px(30),
+        px(29),
+        px(28),
+        px(30),
+        px(24),
+        px(26),
+        px(30),
+        px(27),
+        px(22),
+        px(22),
+    );
+    let section = &ppc_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let fresh = || {
+        let mut w = world(&ped_arena(), south(27, 29));
+        w.load_section(section);
+        assert!(w.start_mission());
+        w
+    };
+    let mut w = fresh();
+    for _ in 0..30 {
+        w.step(TickInput::default());
+    }
+    let vm = w.mission.as_ref().unwrap();
+    assert_eq!(vm.running()[0].1, 20, "every change takes p2");
+    let slot = |w: &World, l: i32| ped_slot(w, l);
+    assert_eq!(w.peds.kill_kind(slot(&w, 300)), kind::TYPE_9);
+    assert_eq!(w.peds.kill_kind(slot(&w, 301)), kind::CIVILIAN);
+    assert_eq!(w.peds.kill_kind(slot(&w, 304)), kind::AI_48);
+    assert_eq!(
+        w.peds.p[slot(&w, 304)].mode,
+        mode::MISSION,
+        "type 12 stands"
+    );
+    let saved = w.checkpoint().unwrap();
+    for restored in [false, true] {
+        let mut w = if restored {
+            let mut w = fresh();
+            w.restore_checkpoint(&saved).unwrap();
+            assert_eq!(w.peds.kill_kind(slot(&w, 304)), kind::AI_48, "TYP1");
+            w
+        } else {
+            w.clone()
+        };
+        w.drain_log();
+        let car = (33.5, 29.5);
+        let from = [301, 302, 303].map(|l| ped_block(&w, l));
+        run(&mut w, Buttons::NONE, 200);
+        assert!(log_has(&mut w, "ped: gunman"), "restored: {restored}");
+        let (fx, fy) = ped_block(&w, 301);
+        assert!(
+            (fx - 27.5).abs().max((fy - 29.5).abs()) > 4.0,
+            "the type 7 runs: {:?} from {:?}",
+            (fx, fy),
+            from[0]
+        );
+        assert_eq!(w.peds.p[slot(&w, 301)].mode, mode::FLEE);
+        let ((gx, gy), (lx, ly)) = (ped_block(&w, 302), ped_block(&w, 300));
+        assert!(
+            (gx - lx).abs().max((gy - ly).abs()) < 1.0,
+            "302 keeps behind 300"
+        );
+        let (cx, cy) = ped_block(&w, 303);
+        assert!(
+            (cx - car.0).abs().max((cy - car.1).abs()) < 1.0,
+            "the type 2 walks to the car: {:?}",
+            (cx, cy)
+        );
+    }
+}
+
 #[test]
 fn destroy_pays_once_the_spawned_pedestrian_is_killed() {
     use ppc_sim::mission::Vm;

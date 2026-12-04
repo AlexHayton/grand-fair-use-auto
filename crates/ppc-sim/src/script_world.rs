@@ -22,6 +22,21 @@
 
 use crate::world::World;
 
+/// What a script's ped type is after: `CHANGE_PED_TYPE`'s `p5`, or a
+/// `PED` declaration's leader. Positions are the original's pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PedGoal {
+    None,
+    Player,
+    /// A pedestrian the script made, by slot, and where he is.
+    Ped {
+        slot: usize,
+        at: [i32; 3],
+    },
+    /// A car, a pedestrian not made yet, or any other place.
+    Point([i32; 3]),
+}
+
 pub enum DriverExit {
     OnFoot { slot: usize, serial: u64 },
     NoDriver,
@@ -177,6 +192,10 @@ pub trait ScriptWorld {
     fn ped_on(&mut self, pos: [i32; 3], turn: i32, remap: i32) -> Option<(usize, u64)>;
     fn ped_remove(&mut self, serial: u64);
     fn ped_remap(&mut self, serial: u64, remap: i32);
+    /// `CHANGE_PED_TYPE`, and a `PED` declaration's type: the mission
+    /// pedestrian with this serial takes the script's type `ty`, after
+    /// `goal` ([`crate::peds::Peds::change_type`]).
+    fn ped_type(&mut self, serial: u64, ty: i32, goal: PedGoal);
     /// Current position of a pedestrian slot in original 16.16 pixels.
     fn ped_pos(&self, slot: usize) -> Option<[i32; 3]>;
     /// `DESTROY`'s test: is the mission pedestrian with this serial dead
@@ -443,8 +462,13 @@ impl ScriptWorld for World {
         self.pickups.first_at(bx, by).is_some()
     }
 
+    /// The file's height counts down from the map's top, and a pedestrian
+    /// at 256 stands on the floor of the layer above it: the street,
+    /// layer 2, where the player walks. GTA8.EXE's RAM has such a ped at
+    /// 254 on the probe level's pavement, a column built as Liberty City's
+    /// streets are (`ped_decls.probe`, docs/M6B_PROBES.md).
     fn ped_on(&mut self, [x, y, z]: [i32; 3], turn: i32, remap: i32) -> Option<(usize, u64)> {
-        let layer = (crate::map::LAYERS - 1 - (z >> 6)).clamp(0, crate::map::LAYERS - 1);
+        let layer = (crate::map::LAYERS - ((z + 63) >> 6)).clamp(0, crate::map::LAYERS - 1);
         let slot = self.peds.spawn_mission_slot(
             i64::from(x) << 15,
             i64::from(y) << 15,
@@ -459,6 +483,24 @@ impl ScriptWorld for World {
         self.peds.set_remap(serial, remap);
     }
 
+    fn ped_type(&mut self, serial: u64, ty: i32, goal: PedGoal) {
+        use crate::peds::Goal;
+        let world = |[x, y, _]: [i32; 3]| (i64::from(x) << 15, i64::from(y) << 15);
+        let goal = match goal {
+            PedGoal::None => Goal::None,
+            PedGoal::Player => Goal::Player,
+            PedGoal::Ped { slot, at } => {
+                let (x, y) = world(at);
+                Goal::Ped { slot, x, y }
+            }
+            PedGoal::Point(at) => {
+                let (x, y) = world(at);
+                Goal::Point { x, y }
+            }
+        };
+        self.peds.change_type(serial, ty, goal);
+    }
+
     fn ped_remove(&mut self, serial: u64) {
         self.peds.take_mission(serial);
     }
@@ -466,15 +508,18 @@ impl ScriptWorld for World {
     fn ped_pos(&self, slot: usize) -> Option<[i32; 3]> {
         let p = self.peds.p.get(slot).filter(|p| p.alive)?;
         let ground = self.map.ground_z(p.x as i32, p.y as i32, p.layer);
-        let z = ((crate::map::LAYERS - 1) * 64 - 2) << 16;
+        // 2 px above his floor, as GTA8.EXE keeps them: 254 on the street.
+        let z = (crate::map::LAYERS * 64 - 2) << 16;
         Some([(p.x << 1) as i32, (p.y << 1) as i32, z - 2 * ground])
     }
 
     /// Mission peds never retire off screen, so a serial the pool no longer
     /// holds was killed or cleaned up. A shot ped counts from the bullet, as
-    /// the ambulance's check does.
+    /// the ambulance's check does, and a drowning one from when he goes
+    /// under: the original's `IS_GOAL_DEAD` found a `PED` placed in the
+    /// water dead a second in (`ped_decls.probe`, docs/M6B_PROBES.md).
     fn ped_dead(&self, serial: u64) -> bool {
-        self.peds.find(serial).is_none_or(|(.., dead)| dead)
+        self.peds.find(serial).is_none_or(|(.., dead)| dead) || self.peds.under_water(serial)
     }
 
     fn ped_killer(&self, serial: u64) -> Option<crate::peds::Killer> {

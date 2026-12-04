@@ -1,0 +1,47 @@
+# The AI type, mode and kill award a CHANGE_PED_TYPE type gives (the
+# `ped_score_<type>` overlays; docs/M6B_PROBES.md, CHANGE_PED_TYPE numbering
+# and score). Run them all with tools/dosprobe/ped_score.sh.
+#
+# Boot with the `suckmyrocket` name (every weapon), as combat_expl_score1c
+# does; the level starts at about 15.4 s. The overlay makes three peds three
+# blocks east and re-types them about 20.2 s in. `types` reads them just
+# before one rocket goes east into the group: three kills in one streak.
+# `after` holds the award.
+3500 tap esc 80
++2000 tap enter 80
++3000 tap delete 60
++300 tap backspace 50
++120 tap backspace 50
++120 tap backspace 50
++120 tap backspace 50
++120 tap backspace 50
++120 tap backspace 50
++120 tap backspace 50
++120 tap backspace 50
++120 tap s 50
++120 tap u 50
++120 tap c 50
++120 tap k 50
++120 tap m 50
++120 tap y 50
++120 tap r 50
++120 tap o 50
++120 tap c 50
++120 tap k 50
++120 tap e 50
++120 tap t 50
++150 tap enter 80
++500 tap enter 80
++1200 tap enter 80
+17000 memdump early 0 a00000
+# Rocket: x three times from the fist, facing east at the group.
+19000 tap x 60
++250 tap x 60
++250 tap x 60
+20450 memdump types 0 a00000
+20451 shot types
+20700 tap lctrl 150
++0 burst kill 12 100
+24000 memdump after 0 a00000
+24001 shot after
+24500 quit

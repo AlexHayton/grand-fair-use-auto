@@ -327,6 +327,7 @@ Because `tools/dosprobe/run.py` mounts the owner's game folder under DOSBox-X wi
     - **Which peds are type 7:** Ordinary peds score by their AI type (observed in `krishna_walk.probe` RAM dumps):
       - Types **21, 22 and 42 → type 7** (Krishna leader, follower, and leaderless). 23 → 8, 24/26–30 → 9, 31–33/39/40/50/51/55 → 2.
       - 41/43–47/49 award a flat 10,000. 25 (a plain passer-by) and the rest → 1.
+      - **Measured since** (CHANGE_PED_TYPE numbering and score, below): the player's kills of 41, 43, 44, 45, 47 and 49 pay **nothing**, and 48 pays five times a doubling type's.
       - Mission scripts cannot spawn them directly: `CHANGE_PED_TYPE` translates its numbers (21 → 24, 22 → 26, 42 → 44, measured), and `PED_ON` gives 25. So types 21, 22 and 42 are only ever Krishnas.
     - **The line (ambient passer-by spawner):**
       - Every ambient passer-by created increments a counter. The **100th**, while no group exists, becomes the **leader**: AI type 21, mode 2 (walking), remap **143**.
@@ -383,11 +384,66 @@ Because `tools/dosprobe/run.py` mounts the owner's game folder under DOSBox-X wi
     - **Left, not read:** traffic stopping for the line. ppc-sim's fleet already stops for anyone on foot in its way.
   - **Earlier bonus-trigger notes:** `ENGLISH.FXT` key `8787` is `GOURANGA!`. The port's earlier `World::run_over` awarded a multiplier-scaled `500` points when a generic civilian run-over streak reached four (since removed). Original mission `[1]` separately declares seven `FUTUREPED`s (`382`–`388`), enables them at command labels `1281`–`1293`, then checks their deaths; text key `1049` says `You were meant to kill 'em all`. No explicit `GOURANGA` command appears in this mission script.
 
+- [x] **CHANGE_PED_TYPE numbering and score**
+  - What each script type a stock `CHANGE_PED_TYPE` uses (its `p4`) becomes in the original: the AI type and mode in the ped record, and what the player is paid for killing such peds.
+  - **Overlay:** `cargo run -p ppc-tool -- probe-overlay ped_score_<type>[_<delay>] --out …` (`ped_score_none` leaves the peds as `PED_ON` made them). It is an all-pavement arena. The player stands at block `(127,129)`, facing east. Three `FUTUREPED`s 6 px apart stand on his row three blocks east, and `PED_ON` makes them when the level starts. `<delay>` frames later (100 when left out) each takes type `<type>`, aimed as the stock scripts aim that type: at the `PLAYER` for 1, 7, 8 and 21–26; at nothing for 0, 4, 6 and 10; at a `PARKED` car seven blocks on along the row for 2, 12 and 13; and at a ped made nine blocks on for 5, 11 and 41–46.
+  - **Probe:** `tools/dosprobe/scripts/ped_score.probe`. It boots with the `suckmyrocket` name (every weapon), as `combat_expl_score1c.probe` does, and selects the rocket launcher. It takes a RAM dump at 17 s, one at 20.45 s just before the shot (`types`), and one at 24 s (`after`). At 20.7 s it holds the fire key for 150 ms (50 ms was missed), so one rocket goes east along the row into the three: three kills of one type in one streak. Three passers-by pay 300 + 600 + 900 = 1,800, and a doubling type 300 + 600 + 1,200 = 2,100.
+  - **Batch:** `PPC_DATA=… bash tools/dosprobe/ped_score.sh [TYPE…]` runs every type headless and prints one line each with `gta8.py pedscore`: the three peds (found by their remap 147 at record +0x58, which holds the remap a declaration or `PED_ON` gives) in each dump, with type (+0x62), mode (+0x66) and place, and the award. A dead ped keeps his type and reads mode 23.
+  - **Two fixes to the setup:** peds even 0.1 block off the row let the rocket through, and those who walk to their goal walked out of its way while the goal was off the row. Types 23 and 26 shot the player dead before the rocket left, so they take their type 13 frames later (`23_113`, `26_113`), as it leaves; the `after` dump still reads their type. Types 12, 41 and 42 stand, and with their goal on the row the third of them slid onto the first and died before the rocket left (500 for a 12, nothing for the others), so their goals stand off the row (a car at `(134,131)`, a ped at `(134,127)`), where all three die to the rocket. The final full batch repeated every other type's AI type, mode and award exactly.
+  - **Measured** (Director's Cut `GTA8.EXE`, ×1, three kills unless stated):
+
+    | Script type | AI type | Mode | Award |
+    | ---: | ---: | --- | ---: |
+    | (`PED_ON`) | 25 | 3, stands | 1,800 |
+    | 0 | 25 | 3, stands | 1,800 |
+    | 1 | 24 | 3, stands and fires | 2,100 |
+    | 2 | 53 | 4, walks to the car, then 7 at it | 1,800 |
+    | 4 | 25 | 3, walks | 1,800 |
+    | 5 | 25 | 4, walks to the ped | 900 (two kills) |
+    | 6 | 36 | 2, walks about | 1,800 |
+    | 7 | 25 | 1, runs from the player | 1,800 |
+    | 8 | 28 | 4, closes in | 2,100 |
+    | 10 | 35 | 2, walks about | 1,800 |
+    | 11 | 49 | 4, walks to the ped | 0 |
+    | 12 | 48 | 3, stands | 10,500 |
+    | 13 | 57 | 4, hardly moves | 1,800 |
+    | 21 | 24 | 3, stands and fires | 2,100 |
+    | 22 | 26 | 3, stands and fires | 2,100 |
+    | 23 | 27 | 3, stands and fires: the player dies first unless changed late | 2,100 |
+    | 24 | 28 | 4, closes in | 2,100 |
+    | 25 | 29 | 4, closes in | 2,100 |
+    | 26 | 30 | 4, closes in | 2,100 |
+    | 41 | 41 | 3, stands | 0 |
+    | 42 | 44 | 3, stands | 0 |
+    | 44 | 43 | 4, walks to the ped | 0 |
+    | 45 | 45 | 4, walks to the ped | 0 |
+    | 46 | 47 | 4, walks to the ped | 0 |
+
+  - **What it settles:**
+    - The three measured renumberings (21 → 24, 22 → 26, 42 → 44) hold, and 1 → 24, 8 → 28, 23 → 27, 24 → 28, 25 → 29, 26 → 30 join them: a script can never make a Hare Krishna.
+    - The class §5 reads as a flat 10,000 (41, 43–47, 49) **pays the player nothing**. The first pop-up for type 12 (AI 48) reads 1,500, so 48 doubles from 500: 1,500 + 3,000 + 6,000.
+    - AI types 35, 36, 53 and 57, which §5's table leaves out, pay as passers-by.
+  - **Not measured:** whether the multiplier scales these awards (the owner's call: it does, as for every award), and whether a kill that pays nothing counts toward a kill frenzy or breaks a streak.
+  - **ppc-sim:** `ppc_sim::peds::ai_type` and `ai_score_kind` hold the table; `score::kind::AI_48` and `UNPAID` are ours. Synthetic tests `change_ped_type_makes_gunmen_and_fleers_and_keeps_them_across_a_checkpoint`, and unit tests `script_types_take_the_originals_numbers_and_score_by_them` and `a_rocket_into_three_of_the_scripts_peds_pays_as_gta8_did`.
+
+- [x] **PED declarations**
+  - What the original does with a `PED` declaration (`label 1 (x,y,z) PED <type> <angle> <remap> [<ped to follow>]`): no stock script ever names one in a `PED_ON`.
+  - **Overlay:** `cargo run -p ppc-tool -- probe-overlay ped_decls --out tools/dosprobe/build/overlays/ped_decls`. An all-pavement arena with a two-by-two pool of water. Ten `PED`s each start a block or more apart, each in its own remap: 40 standing (type 0); 41 a leader (4) with 42 and 43 behind him (5, each naming the one in front, as [203] builds its lines); 44 without the `1`; 45 type 7; 46 type 21; 47 type 42; 48 in the water; 49 at `(352,210,256)`, off the arena, as [102]'s and [103]'s `3810` stands. The script never moves them. It asks `IS_GOAL_DEAD` about 48 and 49 a second in and again about ten seconds in, each answer paying its own bit (1,000, 2,000, 4,000, 8,000).
+  - **Probe:** `tools/dosprobe/scripts/ped_decls.probe` (no shooting): shots every half second from 13 s, and RAM dumps at 15, 17, 19 and 31 s, read with `gta8.py peds [--raw]`.
+  - **Measured:**
+    - **All ten are made when the level loads**, in slots 0 to 9 in file order, before any passer-by: the one without the `1` and the one off the arena too. Each wears the remap it gives.
+    - **Their types are numbered as `CHANGE_PED_TYPE`'s:** 0, 4, 5 and 7 read 25; 21 reads 24 and 42 reads 44.
+    - **They do what the type says:** 40 stands (mode 3). The leader walks off east at walking pace (mode 3); his followers (mode 4) keep about 20 px behind each other along his path, 12 s on. The type 7 runs from the player (mode 1) until the arena's wall stops him. 46 and 47, with nothing to go for, stand (mode 3).
+    - **Water and the edge:** the one in the water was dead at both checks and his slot free 2.5 s in. The one off the arena stood alive at both checks (at the map's bottom, z 318). Final score 6,000.
+    - **Height:** a ped on the pavement reads z = 254 px at record +0x8b (`/0x400000`, as x and y): 2 px above the floor of layer 2 counted from the bottom, the layer ppc-sim's player walks in. The stock `256` means that floor.
+  - **ppc-sim:** `Vm::place_peds` makes them at the mission's start, after the `PARKED` cars, then gives each his type (a follower his leader). `PED_ON`'s height was off by one layer (`256` gave layer 1, under the street), so script peds could not walk; it now gives layer 2, and `ped_pos` reads 254 there. A script ped put in the water goes under, and the script counts him dead from then. Synthetic test `ped_declarations_stand_from_the_start_as_the_originals_do` replays this level.
+
 - [ ] **Gang roles state machine (for M7)**
   - Document the original state machine for script-spawned gang AI types (`gta_peds.c:1111`; AmiGTA1 only decoded police roles) (`IMPLEMENTATION_PLAN.md`, `docs/PARITY.md`).
   - **Probe script:** `tools/dosprobe/scripts/gang_roles.probe`
   - **Measured:** Captured the default Liberty City campaign at `19,006`, `24,000`, `29,008`, `34,002` and `39,010` DOSBox-X PIC ticks, plus a 1 MiB RAM sample. No scripted gunman role or state transition was visible in the sampled frames.
   - **Follow-up / status:** Keep pending. Drive a mission that spawns gang peds and decode the corresponding actor state from RAM.
+  - **Since:** CHANGE_PED_TYPE numbering and score (above) reads the AI type and mode each script type gives, including the gunmen (1, 8, 21–26), from RAM. Their firing (bursts, aim, cool-down) is still AmiGTA1's.
 
 - [x] **Ped anti-pileup departures comparison**
   - Compare AmiGTA1's four anti-bunching departures against `GTA8.EXE` street behaviour: spread corner targets across pavement, ped-ped separation/relax pass, no resting near corners, and per-ped coin flip at T-junctions (`IMPLEMENTATION_PLAN.md` decision log, `docs/PARITY.md`).
