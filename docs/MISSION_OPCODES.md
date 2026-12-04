@@ -185,6 +185,11 @@ them.
     bits 16–23, its extra byte), and `CHANGE_TYPE` one of its face tiles,
     as measured in GTA8.EXE. The city is drawn again where it changed. Both
     pay p5 and take p2.
+  - blasts: `EXPLODE`, `PLAIN_EXPL_BUILDING` and `EXPL_NO_FIRE` set off a
+    blast against face p4 of the block that p1's `DUMMY` (or `TARGET`)
+    stands on, with two fires along the wall; only `EXPLODE` leaves rubble
+    (AmiGTA1, unmeasured). The blast is not the player's. All three pay p5
+    and take p2.
     `STEAL` waits for the player to take the named car. Its timeout also runs
     while the target has no car.
     `IS_PED_IN_CAR` tests the named person and optional car model. A target
@@ -237,9 +242,9 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 72 of them, 17851 of the 20130 lines (88.6%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 75 of them, 18086 of the 20130 lines (89.8%), and 1 more in part (392 lines).
 
-Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 27 of them, 3807 of the 4568 lines (83.3%).
+Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 28 of them, 4195 of the 4568 lines (91.8%).
 
 | No. | Command                    | Lines | [1] | [2] | [102] | [103] | [202] | [203] | ppc-sim |
 | --: | -------------------------- | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
@@ -269,7 +274,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  90 | `IS_PED_IN_CAR`            |   223 |  38 |  56 |    43 |    17 |    46 |    23 | yes     |
 |  98 | `KILL_SIDE_PROC`           |   179 |  79 | 100 |     0 |     0 |     0 |     0 | yes     |
 |  51 | `ARROWPED`                 |   170 |  19 |  12 |    32 |    36 |    35 |    36 | yes     |
-|  65 | `PLAIN_EXPL_BUILDING`      |   167 |  40 |   0 |     0 |    17 |    48 |    62 |         |
+|  65 | `PLAIN_EXPL_BUILDING`      |   167 |  40 |   0 |     0 |    17 |    48 |    62 | yes     |
 | 114 | `PED_WEAPON`               |   164 |   0 |   1 |     4 |    39 |    21 |    99 |         |
 | 133 | `IS_POWERUP_DONE`          |   158 |  18 |  18 |    20 |    22 |    38 |    42 | yes     |
 | 127 | `INCCOUNT`                 |   150 |  24 |  26 |    18 |    19 |    32 |    31 | yes     |
@@ -299,7 +304,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  17 | `DONOWT`                   |    48 |  16 |  27 |     2 |     1 |     1 |     1 | yes     |
 |   2 | `ANSWER`                   |    47 |   5 |   5 |    16 |     8 |     5 |     8 | yes     |
 |   9 | `SENDTO`                   |    46 |   0 |  17 |     3 |    13 |    10 |     3 |         |
-|  12 | `EXPLODE`                  |    45 |  20 |  14 |     0 |    11 |     0 |     0 |         |
+|  12 | `EXPLODE`                  |    45 |  20 |  14 |     0 |    11 |     0 |     0 | yes     |
 |  33 | `CAR_ON`                   |    42 |   0 |   7 |     0 |    15 |     7 |    13 |         |
 |  68 | `P_BRIEF_TIMED`            |    42 |   6 |   7 |    13 |     7 |     2 |     7 | yes     |
 |  27 | `LOCK_DOOR`                |    41 |   0 |   2 |    14 |    10 |     3 |    12 | yes     |
@@ -318,7 +323,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 | 136 | `ADD_A_LIFE`               |    24 |   0 |   0 |    12 |    12 |     0 |     0 | yes     |
 |  22 | `CRANE`                    |    24 |   4 |   4 |     4 |     4 |     4 |     4 | yes     |
 |  53 | `REMAP_PED`                |    24 |   1 |   4 |     1 |     4 |     7 |     7 | yes     |
-|  95 | `EXPL_NO_FIRE`             |    23 |   0 |   0 |    12 |    11 |     0 |     0 |         |
+|  95 | `EXPL_NO_FIRE`             |    23 |   0 |   0 |    12 |    11 |     0 |     0 | yes     |
 | 148 | `INC_HEADS`                |    22 |   0 |   2 |     0 |     0 |    15 |     5 | yes     |
 | 137 | `KF_BRIEF_TIMED`           |    22 |   0 |   0 |     6 |     6 |     5 |     5 |         |
 |  46 | `EXPLODE_CAR`              |    21 |   0 |   2 |     9 |     4 |     0 |     6 | yes     |
@@ -381,7 +386,7 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |   7 | `TELEPHONE`              |   691 | 128 | 128 |    90 |    89 |   128 |   128 | yes     |
 |  24 | `FUTUREPED`              |   424 |  31 |  49 |    57 |    98 |    85 |   104 | yes     |
 |   8 | `TRIGGER`                |   420 |  55 |  79 |    80 |    76 |    55 |    75 | yes     |
-|  15 | `DUMMY`                  |   388 |  95 |  48 |    38 |    50 |    89 |    68 |         |
+|  15 | `DUMMY`                  |   388 |  95 |  48 |    38 |    50 |    89 |    68 | yes     |
 |  51 | `BLOCK_INFO`             |   253 |   0 |   1 |    16 |     2 |   206 |    28 | yes     |
 |  29 | `FUTURECAR`              |   227 |  11 |  36 |    28 |    43 |    67 |    42 | yes     |
 |  10 | `TARGET`                 |   171 |  13 |  25 |    15 |    47 |    20 |    51 | yes     |

@@ -3873,6 +3873,31 @@ impl World {
         self.explode_proc = Some((idx + 1, 1));
     }
 
+    /// The script's blast on face `face` (0 W, 1 E, 2 N, 3 S) of block
+    /// `(bx, by)`, as AmiGTA1's `script_explode` has it: at the height of
+    /// whoever would stand beside that face, else on the block itself, else
+    /// at the player's. Two fires along the wall; `debris` adds rubble. It
+    /// is not the player's blast. Returns where it went off and the layer.
+    pub(crate) fn script_blast(
+        &mut self,
+        bx: i32,
+        by: i32,
+        face: i32,
+        debris: bool,
+    ) -> (i64, i64, i32) {
+        let (dx, dy) = [(-1, 0), (1, 0), (0, -1), (0, 1)][(face & 3) as usize];
+        let z = self
+            .map
+            .stand_layer(bx + dx, by + dy)
+            .or_else(|| self.map.stand_layer(bx, by))
+            .unwrap_or(self.player.layer);
+        let (x, y) = self.street(|w, st| w.explode_face(st, bx, by, z, face, false));
+        if debris {
+            self.marks.debris(bx, by, z, face);
+        }
+        (x, y, z)
+    }
+
     /// A test fixture: place a crate `(dx, dy)` blocks from the player.
     pub fn drop_crate(&mut self, dx: i32, dy: i32, kind: i32, amount: i32) {
         let (pbx, pby) = self.player.block();

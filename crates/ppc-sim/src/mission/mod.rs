@@ -364,6 +364,9 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::ExplodeCar,
     Op::ChangeBlock,
     Op::ChangeType,
+    Op::Explode,
+    Op::PlainExplBuilding,
+    Op::ExplNoFire,
     Op::KillPed,
     Op::UnlockDoor,
     Op::FreezeTimed,
@@ -403,7 +406,8 @@ pub const PARTIAL_OPS: &[Op] = &[Op::PedOn];
 /// VM fires `TRIGGER`s, `MPHONES` and `PHONE_TOGG`s, counts with the
 /// counters, points at `TARGET`s, rings the `TELEPHONE`s, makes the
 /// `FUTURECAR`s' cars, makes the `DOOR`s in the map and opens and shuts
-/// them, and edits the map at the `BLOCK_INFO`s. Every other
+/// them, edits the map at the `BLOCK_INFO`s and sets off
+/// blasts at the `DUMMY`s. Every other
 /// trigger-making kind gets its trigger record, in the original's order,
 /// but none of them fires yet.
 pub const READ_DECLS: &[DeclKind] = &[
@@ -434,6 +438,7 @@ pub const READ_DECLS: &[DeclKind] = &[
     DeclKind::SecretMissionCounter,
     DeclKind::MissionTotal,
     DeclKind::BlockInfo,
+    DeclKind::Dummy,
 ];
 
 impl Op {

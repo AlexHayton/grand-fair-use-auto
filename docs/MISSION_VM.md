@@ -327,6 +327,25 @@ missions.
   - **Guesses:** a face past the lid (`a` of 5 or more) changes nothing, as
     in AmiGTA1; a name that is no `BLOCK_INFO` changes nothing; both pay
     and take `p2`.
+- **`EXPLODE`**, **`PLAIN_EXPL_BUILDING`** and **`EXPL_NO_FIRE`** set off
+  a blast against one face of a block, then pay `p5` and take `p2`. `p1`
+  names the declaration whose `(x,y)` is the block (a `DUMMY`; [102]'s
+  bridge names `TARGET`s), and `p4` the face (0 W, 1 E, 2 N, 3 S; every
+  stock value is 0–3). [1]'s bank job sets off 30 in a row (`1071`–`1100`,
+  one a frame), [102] one before each pair of bridge edits (`5705`
+  `EXPL_NO_FIRE 218`, then `CHANGE_TYPE` and `CHANGE_BLOCK`), and [103] a
+  row of seven (`6705`–`6711`).
+  - **As AmiGTA1 has them** (`gta_script_run.c`, `script_explode`; the
+    owner's call, unmeasured): the blast goes off 20 px outside the face,
+    at the height of whoever would stand beside it (else on the block,
+    else at the player's), and lights two fires 10 px either side along
+    the wall, for 250 ticks. `EXPLODE` also leaves rubble at the wall. The
+    three are otherwise alike: `EXPL_NO_FIRE` lights its fires too.
+  - The blast is not the player's: whoever it kills pays nothing and is no
+    crime. It does not change the map; the scripts do that with
+    `CHANGE_BLOCK` after it.
+  - **Guess:** a name that is no declaration does nothing, and still pays
+    and takes `p2`.
 - **`ARROWPED`** reads the pedestrian slot named by `p1` and resets the
   arrow's easing. With a handle of -1 it leaves the previous marker in place.
   Both cases pay `p5` and take `p2`. In DOSBox-X, an unspawned `FUTUREPED 0

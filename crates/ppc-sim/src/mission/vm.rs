@@ -2111,6 +2111,22 @@ impl Vm {
                 self.log.push(format!("mission: car {p1} exploded"));
                 self.paid(slot, w)
             }
+            // EXPLODE / PLAIN_EXPL_BUILDING / EXPL_NO_FIRE: a blast on face
+            // p4 (0 W, 1 E, 2 N, 3 S) of the block p1's declaration (a DUMMY
+            // or a TARGET) stands on, with two fires; EXPLODE also leaves
+            // rubble. AmiGTA1 (`gta_script_run.c`, `script_explode`); the
+            // three are otherwise alike there, unmeasured. A name that is no
+            // declaration does nothing. Pays p5, takes p2.
+            Op::Explode | Op::PlainExplBuilding | Op::ExplNoFire => {
+                if let Some(d) = self.decl_labels.get(&p1).and_then(|&i| self.decls.get(i)) {
+                    let [x, y, _] = d.pos;
+                    let face = p4 & 3;
+                    w.explode_block(x, y, face, op == Op::Explode);
+                    self.log
+                        .push(format!("mission: block ({x},{y}) face {face} exploded"));
+                }
+                self.paid(slot, w)
+            }
             // CHANGE_BLOCK / CHANGE_TYPE: p1 is a BLOCK_INFO `(x,y,z) a b`.
             // CHANGE_BLOCK makes `a` the block's type word (bits 16 to 23 its
             // extra byte), CHANGE_TYPE makes face `a` (0 W, 1 E, 2 N, 3 S,
@@ -3600,6 +3616,12 @@ mod tests {
             self.map_edits
                 .push(format!("({x},{y},{layer}) face {face} tile {tile}"));
         }
+        fn explode_block(&mut self, x: i32, y: i32, face: i32, debris: bool) {
+            self.map_edits.push(format!(
+                "({x},{y}) face {face} blast{}",
+                if debris { " rubble" } else { "" }
+            ));
+        }
         fn car_remove(&mut self, car: u64) {
             self.parked.push(format!("remove {car}"));
         }
@@ -4781,6 +4803,46 @@ mod tests {
         assert!(w.map_edits.is_empty());
         assert_eq!(w.paid, vec![5]);
         assert_eq!(on(&v), (3, "DONOWT"));
+    }
+
+    #[test]
+    fn the_three_explosions_blow_up_a_face_of_the_declared_block_pay_and_take_p2() {
+        // [1]'s bank (`1077 PLAIN_EXPL_BUILDING 322 0 0 2 0`, `1084 EXPLODE
+        // 343 0 0 3 0`) and [102]'s bridge (`5705 EXPL_NO_FIRE 218`, a
+        // TARGET). Only EXPLODE leaves rubble; the face is p4's low 2 bits.
+        let mut v = vm("322 (181,38,3) DUMMY 0 2\n343 (183,38,3) DUMMY 0 3\n\
+             218 (187,182,3) TARGET 0 0\n-1\n\
+             0 PLAIN_EXPL_BUILDING 322 0 0 2 0\n1 EXPLODE 343 0 0 3 2000\n\
+             2 EXPL_NO_FIRE 218 0 0 5 0\n3 PLAIN_EXPL_BUILDING 322 -1 -1 1 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 4);
+        assert_eq!(
+            w.map_edits,
+            [
+                "(181,38) face 2 blast",
+                "(183,38) face 3 blast rubble",
+                "(187,182) face 1 blast",
+                "(181,38) face 1 blast",
+            ]
+        );
+        assert_eq!(w.paid, vec![2000]);
+        assert!(v.procs.iter().all(|p| !p.in_use), "p2 of -1 ends it");
+        assert!(
+            v.log
+                .iter()
+                .any(|l| l == "mission: block (183,38) face 3 exploded")
+        );
+    }
+
+    #[test]
+    fn an_explosion_at_a_name_that_is_no_declaration_does_nothing_and_takes_p2() {
+        let mut v = vm("7 (1,2,3) DUMMY 0 0\n-1\n\
+             0 EXPLODE 99 2 0 0 5\n1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert!(w.map_edits.is_empty());
+        assert_eq!(w.paid, vec![5]);
+        assert_eq!(on(&v), (2, "DONOWT"));
     }
 
     #[test]

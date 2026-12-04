@@ -1544,6 +1544,54 @@ fn change_block_puts_a_building_in_his_way_across_a_checkpoint() {
 }
 
 #[test]
+fn a_script_explosion_goes_off_against_the_wall_with_two_fires_and_rubble_only_for_explode() {
+    // [1]'s bank: `1077 PLAIN_EXPL_BUILDING 322 0 0 2 0` at a DUMMY on a
+    // building. The blast is outside the north face, at the street's
+    // height, with two fires along the wall (AmiGTA1's `script_explode`).
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    b.set(15, 14, 2, block(BUILDING));
+    for (op, rubble) in [
+        ("PLAIN_EXPL_BUILDING", false),
+        ("EXPLODE", true),
+        ("EXPL_NO_FIRE", false),
+    ] {
+        let text = format!(
+            "[1]\nT, 22, nyc.cmp, 0,\n1 1\n20 (15,14,3) DUMMY 0 2\n-1\n\
+             0 {op} 20 0 0 2 300\n1 DONOWT 0 0 0 0 0\n-1\n"
+        );
+        let mut vm =
+            ppc_sim::mission::Vm::new(&ppc_formats::mission::parse(text.as_bytes()).unwrap()[0]);
+        let mut w = world(&b, south(15, 6));
+        w.peds.clear();
+        w.traffic.clear();
+        let at = |b: i32| i64::from(b * 32 + 16) << 16;
+        let serial = w
+            .peds
+            .spawn_mission(at(15), at(14) - (22 << 16), 2, 0)
+            .unwrap();
+        vm.run_frame(&mut w);
+        let ped = w.peds.p.iter().find(|p| p.serial == serial).unwrap();
+        assert!(!ped.alive || ped.corpse, "{op}: the man at the wall dies");
+        let fires: Vec<_> = w.weapons.fires.iter().filter(|f| f.ticks > 0).collect();
+        assert_eq!(fires.len(), 2, "{op}: two fires");
+        assert!(
+            fires
+                .iter()
+                .all(|f| f.layer == 2 && f.y >> 16 == 14 * 32 - 4)
+        );
+        assert_eq!(w.marks.n_debris > 0, rubble, "{op}: rubble");
+        assert_eq!(w.score.score, 300, "{op}: only p5 is paid");
+        assert_eq!(vm.running()[0].1, 1, "{op}: on to p2");
+        w.mission = Some(Box::new(vm));
+        let saved = w.checkpoint().unwrap();
+        let mut back = world(&b, south(15, 6));
+        back.restore_checkpoint(&saved).unwrap();
+        assert_eq!(back.weapons.fires, w.weapons.fires, "{op}: fires restored");
+    }
+}
+
+#[test]
 fn add_a_life_pays_and_jumps_even_at_the_limit_or_with_endless_lives() {
     let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n-1\n\
         0 ADD_A_LIFE 0 20 -1 -1 37\n1 DONOWT 0 0 0 0 0\n20 DONOWT 0 0 0 0 0\n-1\n";

@@ -322,6 +322,12 @@ pub trait ScriptWorld {
     /// 3 S, 4 lid) := tile `tile`; nothing else changes. Off the map, or a
     /// face past the lid, nothing happens.
     fn map_face(&mut self, _x: i32, _y: i32, _layer: i32, _face: u8, _tile: u8) {}
+
+    /// `EXPLODE` / `PLAIN_EXPL_BUILDING` / `EXPL_NO_FIRE`: a blast on face
+    /// `face` (0 W, 1 E, 2 N, 3 S) of block `(x, y)`, with two fires along
+    /// the wall; `debris` (`EXPLODE`) leaves rubble there too. Not the
+    /// player's blast. The map does not change.
+    fn explode_block(&mut self, _x: i32, _y: i32, _face: i32, _debris: bool) {}
 }
 
 impl ScriptWorld for World {
@@ -913,6 +919,16 @@ impl ScriptWorld for World {
         if usize::from(face) < 5 {
             self.edit_block(x, y, layer, |b| b.faces[usize::from(face)] = tile);
         }
+    }
+
+    fn explode_block(&mut self, x: i32, y: i32, face: i32, debris: bool) {
+        let (bx, by, z) = self.script_blast(x, y, face, debris);
+        self.say(format!(
+            "mission: block ({x},{y}) face {face} blown up at ({},{}) layer {z}{}",
+            bx >> 16,
+            by >> 16,
+            if debris { ", rubble" } else { "" }
+        ));
     }
 }
 
