@@ -2479,12 +2479,14 @@ impl World {
         let (cx, cy) = (i64::from(c.x), i64::from(c.y));
         let layer = self.player.layer;
         let got = if e.bike {
-            // 12 px out to the right, facing away.
+            // 12 px out on the flank away from the mount side, facing away.
+            let away = -cars::door_side(&self.cars[c.model]);
             let (x, y) = (
-                cx + i64::from(cos(c.face)) * 12 * 4,
-                cy + i64::from(sin(c.face)) * 12 * 4,
+                cx + i64::from(cos(c.face)) * away * 12 * 4,
+                cy + i64::from(sin(c.face)) * away * 12 * 4,
             );
-            self.peds.knock_off(x, y, layer, c.face + 64, -1)
+            self.peds
+                .knock_off(x, y, layer, c.face + away as i32 * 64, -1)
         } else {
             self.peds
                 .pull(&self.cars, cx, cy, c.face, c.model, layer, -1)

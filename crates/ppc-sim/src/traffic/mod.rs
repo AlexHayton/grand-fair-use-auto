@@ -476,11 +476,13 @@ pub struct Car {
 }
 
 impl Car {
-    pub(crate) fn driver_exit_position(&self) -> Option<(i64, i64, i32, i32, usize)> {
+    /// Where the driver stands on getting out: 14 px off the door flank
+    /// (`side`, [`crate::cars::door_side`]), facing away from the car.
+    pub(crate) fn driver_exit_position(&self, side: i64) -> Option<(i64, i64, i32, i32, usize)> {
         if self.wrecked || (self.abandoned && !self.driver) {
             return None;
         }
-        let face = (self.face - 64) & 255;
+        let face = (self.face + side as i32 * 64) & 255;
         Some((
             self.x + i64::from(sin(face)) * 14 * 4,
             self.y - i64::from(cos(face)) * 14 * 4,
@@ -3223,9 +3225,11 @@ impl Traffic {
             .map(|c| c.model)
     }
 
-    pub fn driver_out(&mut self, serial: u64) -> Option<(i64, i64, i32, i32, usize)> {
+    /// Put the driver of car `serial` out on its door flank, `side`
+    /// ([`crate::cars::door_side`]).
+    pub fn driver_out(&mut self, serial: u64, side: i64) -> Option<(i64, i64, i32, i32, usize)> {
         let c = self.car_mut(serial)?;
-        let out = c.driver_exit_position()?;
+        let out = c.driver_exit_position(side)?;
         c.stop_after_driver_exit();
         Some(out)
     }
