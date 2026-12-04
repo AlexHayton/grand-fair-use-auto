@@ -75,6 +75,256 @@
       "index": 14,
       "file": "side_bridgehouse.png",
       "has_alpha": false
+    },
+    {
+      "index": 15,
+      "file": "side_sears_black.png",
+      "has_alpha": false
+    },
+    {
+      "index": 16,
+      "file": "side_sears_crown.png",
+      "has_alpha": false
+    },
+    {
+      "index": 17,
+      "file": "side_hancock_xbrace.png",
+      "has_alpha": false
+    },
+    {
+      "index": 18,
+      "file": "side_amoco_marble.png",
+      "has_alpha": false
+    },
+    {
+      "index": 19,
+      "file": "side_wrigley_terracotta.png",
+      "has_alpha": false
+    },
+    {
+      "index": 20,
+      "file": "side_wrigley_clock.png",
+      "has_alpha": false
+    },
+    {
+      "index": 21,
+      "file": "side_tribune_gothic.png",
+      "has_alpha": false
+    },
+    {
+      "index": 22,
+      "file": "side_water_tower.png",
+      "has_alpha": false
+    },
+    {
+      "index": 23,
+      "file": "side_water_tower_base.png",
+      "has_alpha": false
+    },
+    {
+      "index": 24,
+      "file": "side_theatre_marquee.png",
+      "has_alpha": false
+    },
+    {
+      "index": 25,
+      "file": "side_theatre_sign.png",
+      "has_alpha": false
+    },
+    {
+      "index": 26,
+      "file": "side_marina_corncob.png",
+      "has_alpha": false
+    },
+    {
+      "index": 27,
+      "file": "side_parking_garage.png",
+      "has_alpha": false
+    },
+    {
+      "index": 28,
+      "file": "side_colonnade_marble.png",
+      "has_alpha": false
+    },
+    {
+      "index": 29,
+      "file": "side_beaux_arts.png",
+      "has_alpha": false
+    },
+    {
+      "index": 30,
+      "file": "side_glass_green.png",
+      "has_alpha": false
+    },
+    {
+      "index": 31,
+      "file": "side_glass_blue.png",
+      "has_alpha": false
+    },
+    {
+      "index": 32,
+      "file": "side_mies_steel.png",
+      "has_alpha": false
+    },
+    {
+      "index": 33,
+      "file": "side_cbot_deco.png",
+      "has_alpha": false
+    },
+    {
+      "index": 34,
+      "file": "side_dept_store.png",
+      "has_alpha": false
+    },
+    {
+      "index": 35,
+      "file": "side_dept_store_clock.png",
+      "has_alpha": false
+    },
+    {
+      "index": 36,
+      "file": "side_chicago_window.png",
+      "has_alpha": false
+    },
+    {
+      "index": 37,
+      "file": "side_ivy_wall.png",
+      "has_alpha": false
+    },
+    {
+      "index": 38,
+      "file": "side_ballpark_marquee.png",
+      "has_alpha": false
+    },
+    {
+      "index": 39,
+      "file": "side_ballpark_concrete.png",
+      "has_alpha": false
+    },
+    {
+      "index": 40,
+      "file": "side_arena_brick.png",
+      "has_alpha": false
+    },
+    {
+      "index": 41,
+      "file": "side_stadium_old.png",
+      "has_alpha": false
+    },
+    {
+      "index": 42,
+      "file": "side_greystone.png",
+      "has_alpha": false
+    },
+    {
+      "index": 43,
+      "file": "side_warehouse_loft.png",
+      "has_alpha": false
+    },
+    {
+      "index": 44,
+      "file": "side_loading_dock.png",
+      "has_alpha": false
+    },
+    {
+      "index": 45,
+      "file": "side_mural.png",
+      "has_alpha": false
+    },
+    {
+      "index": 46,
+      "file": "side_storefront_hotdog.png",
+      "has_alpha": false
+    },
+    {
+      "index": 47,
+      "file": "side_storefront_pizza.png",
+      "has_alpha": false
+    },
+    {
+      "index": 48,
+      "file": "side_storefront_pawn.png",
+      "has_alpha": false
+    },
+    {
+      "index": 49,
+      "file": "side_storefront_taqueria.png",
+      "has_alpha": false
+    },
+    {
+      "index": 50,
+      "file": "side_storefront_chinatown.png",
+      "has_alpha": false
+    },
+    {
+      "index": 51,
+      "file": "side_storefront_records.png",
+      "has_alpha": false
+    },
+    {
+      "index": 52,
+      "file": "side_storefront_liquor.png",
+      "has_alpha": false
+    },
+    {
+      "index": 53,
+      "file": "side_firehouse.png",
+      "has_alpha": false
+    },
+    {
+      "index": 54,
+      "file": "side_hospital.png",
+      "has_alpha": false
+    },
+    {
+      "index": 55,
+      "file": "side_highrise_concrete.png",
+      "has_alpha": false
+    },
+    {
+      "index": 56,
+      "file": "side_greenhouse.png",
+      "has_alpha": false
+    },
+    {
+      "index": 57,
+      "file": "side_thompson_glass.png",
+      "has_alpha": false
+    },
+    {
+      "index": 58,
+      "file": "side_corten.png",
+      "has_alpha": false
+    },
+    {
+      "index": 59,
+      "file": "side_carbide.png",
+      "has_alpha": false
+    },
+    {
+      "index": 60,
+      "file": "side_spray_shop.png",
+      "has_alpha": false
+    },
+    {
+      "index": 61,
+      "file": "side_bomb_shop.png",
+      "has_alpha": false
+    },
+    {
+      "index": 62,
+      "file": "side_container_red.png",
+      "has_alpha": false
+    },
+    {
+      "index": 63,
+      "file": "side_container_blue.png",
+      "has_alpha": false
+    },
+    {
+      "index": 64,
+      "file": "side_container_green.png",
+      "has_alpha": false
     }
   ],
   "lid": [
@@ -167,6 +417,316 @@
       "index": 17,
       "file": "lid_plaza_brick.png",
       "has_alpha": false
+    },
+    {
+      "index": 18,
+      "file": "lid_grass.png",
+      "has_alpha": false
+    },
+    {
+      "index": 19,
+      "file": "lid_grass_trees.png",
+      "has_alpha": false
+    },
+    {
+      "index": 20,
+      "file": "lid_tree_canopy.png",
+      "has_alpha": false
+    },
+    {
+      "index": 21,
+      "file": "lid_park_path.png",
+      "has_alpha": false
+    },
+    {
+      "index": 22,
+      "file": "lid_fountain_corner.png",
+      "has_alpha": false
+    },
+    {
+      "index": 23,
+      "file": "lid_fountain_edge_n.png",
+      "has_alpha": false
+    },
+    {
+      "index": 24,
+      "file": "lid_fountain_edge_w.png",
+      "has_alpha": false
+    },
+    {
+      "index": 25,
+      "file": "lid_fountain_center.png",
+      "has_alpha": false
+    },
+    {
+      "index": 26,
+      "file": "lid_flowerbed.png",
+      "has_alpha": false
+    },
+    {
+      "index": 27,
+      "file": "lid_beach_sand.png",
+      "has_alpha": false
+    },
+    {
+      "index": 28,
+      "file": "lid_beach_umbrellas.png",
+      "has_alpha": false
+    },
+    {
+      "index": 29,
+      "file": "lid_beach_surf.png",
+      "has_alpha": false
+    },
+    {
+      "index": 30,
+      "file": "lid_rail_tracks.png",
+      "has_alpha": false
+    },
+    {
+      "index": 31,
+      "file": "lid_parking_lot.png",
+      "has_alpha": false
+    },
+    {
+      "index": 32,
+      "file": "lid_runway.png",
+      "has_alpha": false
+    },
+    {
+      "index": 33,
+      "file": "lid_runway_threshold.png",
+      "has_alpha": false
+    },
+    {
+      "index": 34,
+      "file": "lid_market_stalls.png",
+      "has_alpha": false
+    },
+    {
+      "index": 35,
+      "file": "lid_basketball_court.png",
+      "has_alpha": false
+    },
+    {
+      "index": 36,
+      "file": "lid_boardwalk.png",
+      "has_alpha": false
+    },
+    {
+      "index": 37,
+      "file": "lid_vacant_lot.png",
+      "has_alpha": false
+    },
+    {
+      "index": 38,
+      "file": "lid_sidewalk_tree.png",
+      "has_alpha": false
+    },
+    {
+      "index": 39,
+      "file": "lid_sidewalk_planter.png",
+      "has_alpha": false
+    },
+    {
+      "index": 40,
+      "file": "lid_helipad.png",
+      "has_alpha": false
+    },
+    {
+      "index": 41,
+      "file": "lid_roof_watertank.png",
+      "has_alpha": false
+    },
+    {
+      "index": 42,
+      "file": "lid_roof_hvac_dark.png",
+      "has_alpha": false
+    },
+    {
+      "index": 43,
+      "file": "lid_roof_antenna.png",
+      "has_alpha": false
+    },
+    {
+      "index": 44,
+      "file": "lid_roof_white.png",
+      "has_alpha": false
+    },
+    {
+      "index": 45,
+      "file": "lid_roof_sawtooth.png",
+      "has_alpha": false
+    },
+    {
+      "index": 46,
+      "file": "lid_roof_copper.png",
+      "has_alpha": false
+    },
+    {
+      "index": 47,
+      "file": "lid_roof_slate.png",
+      "has_alpha": false
+    },
+    {
+      "index": 48,
+      "file": "lid_dome_copper.png",
+      "has_alpha": false
+    },
+    {
+      "index": 49,
+      "file": "lid_dome_glass.png",
+      "has_alpha": false
+    },
+    {
+      "index": 50,
+      "file": "lid_roof_glass_atrium.png",
+      "has_alpha": false
+    },
+    {
+      "index": 51,
+      "file": "lid_roof_pagoda.png",
+      "has_alpha": false
+    },
+    {
+      "index": 52,
+      "file": "lid_roof_corncob.png",
+      "has_alpha": false
+    },
+    {
+      "index": 53,
+      "file": "lid_stadium_seats.png",
+      "has_alpha": false
+    },
+    {
+      "index": 54,
+      "file": "lid_ballfield_grass.png",
+      "has_alpha": false
+    },
+    {
+      "index": 55,
+      "file": "lid_infield.png",
+      "has_alpha": false
+    },
+    {
+      "index": 56,
+      "file": "lid_plaza_granite.png",
+      "has_alpha": false
+    },
+    {
+      "index": 57,
+      "file": "lid_plaza_picasso.png",
+      "has_alpha": false
+    },
+    {
+      "index": 58,
+      "file": "lid_plaza_flamingo.png",
+      "has_alpha": false
+    },
+    {
+      "index": 59,
+      "file": "lid_stage_shell.png",
+      "has_alpha": false
+    },
+    {
+      "index": 60,
+      "file": "lid_pavement_cracked.png",
+      "has_alpha": false
+    },
+    {
+      "index": 61,
+      "file": "lid_pavement_brick_herringbone.png",
+      "has_alpha": false
+    },
+    {
+      "index": 62,
+      "file": "lid_kerb_gutter.png",
+      "has_alpha": false
+    },
+    {
+      "index": 63,
+      "file": "lid_manhole.png",
+      "has_alpha": false
+    },
+    {
+      "index": 64,
+      "file": "lid_storm_grate.png",
+      "has_alpha": false
+    },
+    {
+      "index": 65,
+      "file": "lid_cellar_hatch.png",
+      "has_alpha": false
+    },
+    {
+      "index": 66,
+      "file": "lid_hydrant.png",
+      "has_alpha": false
+    },
+    {
+      "index": 67,
+      "file": "lid_pavement_leaves.png",
+      "has_alpha": false
+    },
+    {
+      "index": 68,
+      "file": "lid_pavement_bench.png",
+      "has_alpha": false
+    },
+    {
+      "index": 69,
+      "file": "lid_brick_street.png",
+      "has_alpha": false
+    },
+    {
+      "index": 70,
+      "file": "lid_alley_puddles.png",
+      "has_alpha": false
+    },
+    {
+      "index": 71,
+      "file": "lid_pavement_shadow_n.png",
+      "has_alpha": false
+    },
+    {
+      "index": 72,
+      "file": "lid_pavement_newsstand.png",
+      "has_alpha": false
+    },
+    {
+      "index": 73,
+      "file": "lid_respray_bay.png",
+      "has_alpha": false
+    },
+    {
+      "index": 74,
+      "file": "lid_bomb_bay.png",
+      "has_alpha": false
+    },
+    {
+      "index": 75,
+      "file": "lid_export_bay.png",
+      "has_alpha": false
+    },
+    {
+      "index": 76,
+      "file": "lid_quay.png",
+      "has_alpha": false
+    },
+    {
+      "index": 77,
+      "file": "lid_roof_container_red.png",
+      "has_alpha": false
+    },
+    {
+      "index": 78,
+      "file": "lid_roof_container_blue.png",
+      "has_alpha": false
+    },
+    {
+      "index": 79,
+      "file": "lid_roof_container_green.png",
+      "has_alpha": false
     }
   ],
   "aux": [
@@ -224,6 +784,66 @@
       "index": 10,
       "file": "aux_precinct_lantern_2.png",
       "has_alpha": false
+    },
+    {
+      "index": 11,
+      "file": "aux_theatre_marquee_1.png",
+      "has_alpha": false
+    },
+    {
+      "index": 12,
+      "file": "aux_theatre_marquee_2.png",
+      "has_alpha": false
+    },
+    {
+      "index": 13,
+      "file": "aux_fountain_center_1.png",
+      "has_alpha": false
+    },
+    {
+      "index": 14,
+      "file": "aux_fountain_center_2.png",
+      "has_alpha": false
+    },
+    {
+      "index": 15,
+      "file": "aux_garage_door_1.png",
+      "has_alpha": false
+    },
+    {
+      "index": 16,
+      "file": "aux_garage_door_2.png",
+      "has_alpha": false
+    },
+    {
+      "index": 17,
+      "file": "aux_garage_door_3.png",
+      "has_alpha": false
+    },
+    {
+      "index": 18,
+      "file": "aux_garage_door_4.png",
+      "has_alpha": false
+    },
+    {
+      "index": 19,
+      "file": "aux_garage_door_5.png",
+      "has_alpha": false
+    },
+    {
+      "index": 20,
+      "file": "aux_garage_door_6.png",
+      "has_alpha": false
+    },
+    {
+      "index": 21,
+      "file": "aux_garage_door_7.png",
+      "has_alpha": false
+    },
+    {
+      "index": 22,
+      "file": "aux_garage_door_8.png",
+      "has_alpha": false
     }
   ],
   "animations": [
@@ -276,6 +896,26 @@
       "frames": [
         9,
         10
+      ]
+    },
+    {
+      "name": "theatre_marquee",
+      "which": "side",
+      "tile": 24,
+      "speed": 4,
+      "frames": [
+        11,
+        12
+      ]
+    },
+    {
+      "name": "fountain_spray",
+      "which": "lid",
+      "tile": 25,
+      "speed": 6,
+      "frames": [
+        13,
+        14
       ]
     }
   ]
