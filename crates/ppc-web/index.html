@@ -344,6 +344,10 @@
         will-change: transform;
       }
       .stick.firing .knob { background: rgba(255, 120, 70, .85); }
+      #steering-wheel { display: none; }
+      html[data-control-mode="car"] #stick-left { display: none; }
+      html[data-control-mode="car"] #steering-wheel { display: grid; }
+      #steering-wheel svg { width: 92%; pointer-events: none; }
 
       .pedals { display: none; gap: 10px; align-items: flex-end; }
       #touch .pedals button { width: clamp(58px, 15vw, 76px); height: clamp(58px, 15vw, 76px); border-radius: 16px; }
@@ -450,6 +454,16 @@
         <div id="stick-left" class="stick" data-stick="left" aria-label="Move or steer">
           <div class="knob"></div>
           <span class="stick-label">Move</span>
+        </div>
+        <div id="steering-wheel" class="stick" data-stick="left" role="group" aria-label="Steering wheel">
+          <svg viewBox="0 0 100 100" aria-hidden="true" fill="none">
+            <g stroke="rgba(255, 255, 255, .72)" stroke-width="8">
+              <circle cx="50" cy="50" r="43"/>
+              <path d="M8 42 L50 50 L92 42 M50 50 V93"/>
+            </g>
+            <circle cx="50" cy="50" r="12" fill="#b89a54"/>
+            <path d="M50 4 V11" stroke="#f2c14e" stroke-width="6"/>
+          </svg>
         </div>
       </div>
       <div class="modern-right modern-only">
@@ -975,9 +989,11 @@
           dx = (dx / dist) * maxR;
           dy = (dy / dist) * maxR;
         }
-        info.knob.style.transform = `translate(${dx}px, ${dy}px)`;
         const nx = maxR > 0 ? dx / maxR : 0;
         const ny = maxR > 0 ? dy / maxR : 0;
+        info.indicator.style.transform = info.isWheel
+          ? `rotate(${nx * 90}deg)`
+          : `translate(${dx}px, ${dy}px)`;
         el.classList.toggle("firing", info.isRight && Math.hypot(nx, ny) > 0.65);
         if (wasm && wasm.ppc_touch_stick) wasm.ppc_touch_stick(info.isRight, nx, ny);
       }
@@ -985,17 +1001,18 @@
         const info = sticks.get(el);
         if (!info) return;
         sticks.delete(el);
-        info.knob.style.transform = "";
+        info.indicator.style.transform = "";
         el.classList.remove("firing");
         if (wasm && wasm.ppc_touch_stick) wasm.ppc_touch_stick(info.isRight, 0, 0);
       }
       for (const el of touchPad.querySelectorAll(".stick[data-stick]")) {
         const isRight = el.dataset.stick === "right";
-        const knob = el.querySelector(".knob");
+        const isWheel = el.id === "steering-wheel";
+        const indicator = el.querySelector(isWheel ? "svg" : ".knob");
         el.addEventListener("pointerdown", (e) => {
           e.preventDefault();
           if (sticks.has(el)) return;
-          sticks.set(el, { pointerId: e.pointerId, isRight, knob });
+          sticks.set(el, { pointerId: e.pointerId, isRight, isWheel, indicator });
           try { el.setPointerCapture(e.pointerId); } catch (_) {}
           updateStick(el, e.clientX, e.clientY);
         });
@@ -1015,6 +1032,11 @@
         el.addEventListener("lostpointercapture", end);
         el.addEventListener("contextmenu", (e) => e.preventDefault());
       }
+      new MutationObserver(() => {
+        for (const el of sticks.keys()) {
+          if (!el.getClientRects().length) releaseStick(el);
+        }
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-control-mode"] });
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) {
           for (const b of [...pressed.keys()]) release(b);
