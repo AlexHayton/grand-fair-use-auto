@@ -89,7 +89,7 @@ jumps (for example `[1] 779 WAIT_FOR_PED … 780`).
   `DECCOUNT`, `ADD_A_LIFE`, `POWERUP_OFF`, `IS_POWERUP_DONE`, `PARKED_ON`,
   `ARROWCAR`, `ARROWPED`, `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`,
   `IS_GOAL_DEAD`, `DESTROY`, `PARK`, `FREEZE_TIMED`, `INC_HEADS`.
-- **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`,
+- **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`, `NEXT_KICK`,
   `POWERUP_ON`, `PED_ON`, `ANSWER`. In the brief commands, `p5` is the text
   key.
 - **From AmiGTA1:** `CANCEL_BRIEFING` pays; `P_BRIEF`, `P_BRIEF_TIMED` and
@@ -152,6 +152,18 @@ missions.
        `p5`.
   - Whatever the script writes in `p4` is therefore overwritten (`-1` 1,011
     times, `0` 162 times, `10452` once across the stock scripts).
+- **`NEXT_KICK`** starts a child at label `p1` (0 selects the next command in
+  file order). The caller takes `p2` without pay. The child inherits the
+  caller's keep class. The VM also propagates the caller's job membership.
+  The first empty entry among selectors 1–4 in the `KICKSTART` named by
+  `p4` receives the child slot. A naturally ended child still occupies its
+  entry. A selective kill clears the entry for reuse.
+  - In DOSBox-X, four children with delayed payouts of 1, 2, 4 and 8 scored
+    15 together. Killing selectors 1 through 4 separately gave 14, 13, 11
+    and 7. After filling those entries, two extra children survived both
+    kinds of group kill. A child also ran when the named launcher had never
+    executed. In separate `RESET` controls the sibling survived when its
+    caller had keep class 1, including when the original launcher did not.
 - **`KILL_SIDE_PROC`**:
   - Reads the `KICKSTART` named by `p1`, then that command's `p4` record.
   - Ends each of the up to five processes recorded there; ending one re-arms
@@ -204,7 +216,6 @@ missions.
   `p4 = -1`) the original exited before the final observation; the VM logs
   and waits. In Mandarin Mayhem, eight calls serve the four restaurant
   collections and one cancels the first-death checks on No Chin's gang.
-  Running the missions end to end also requires `NEXT_KICK`.
 - **`KILL_SPEC_PROC`** selects a child from the `KICKSTART` at `p1`. Selector
   1 targets its direct child. Selectors 2–4 address additional entries, which
   a plain `KICKSTART` leaves empty. All 36 Liberty City calls use selector 0.
@@ -212,7 +223,9 @@ missions.
   selectors 0 and 2–4. Selector 1 ended only the child, even when it issued
   the command itself. Further score and branch checks showed that selector -1
   and a never-run target both pay `p5` and take `p2`. A child selecting
-  itself with 1 also pays before it stops.
+  itself with 1 also pays before it stops. If a recorded child ended naturally
+  and another process reused its slot, selecting that entry ends its current
+  occupant. A cleared entry spares a later occupant.
 - **`ARROW`**:
   - `p1` of -1 clears the arrow.
   - Otherwise points the arrow at `p1`'s position (in 64 px/block pixels). A

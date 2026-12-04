@@ -326,6 +326,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::Survive,
     Op::Startup,
     Op::Kickstart,
+    Op::NextKick,
     Op::KeepThisProc,
     Op::KillProcess,
     Op::KillSideProc,

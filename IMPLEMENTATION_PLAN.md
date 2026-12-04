@@ -413,7 +413,7 @@ Ref, for the HUD and text: `gta_hud.c`, `gta_font.c`, `gta_text.c`, `gta_main.c:
 - [x] **Phase 3 — Kill Frenzies (all 6 sections):** done 2026-12-04 (`docs/MISSION_VM.md`, Kill frenzies), with `CARTRIGGER` and `PARKED_PIXELS` for Vice City's tank frenzies.
   - Replaced the 1,500-tick infinite-MG stand-in with `FRENZY_SET`, `FRENZY_CHECK`, `FRENZY_BRIEF`, `STOP_FRENZY`, `RESET_KF`, `KF_PROCESS`, `KF_BRIEF_TIMED`, `KF_CANCEL_BRIEFING`, `KF_BRIEF_GENERAL`, `KF_CANCEL_GENERAL`.
 - [ ] **Phase 4 — San Andreas `[102]`/`[103]` & Vice City `[202]`/`[203]` coverage:**
-  - Process/control: `NEXT_KICK`, `SET_KILLTRIG`, `RESET_WITH_BRIEFS`, `RETURN_CONTROL`.
+  - Process/control: `NEXT_KICK` (done 2026-12-04), `SET_KILLTRIG`, `RESET_WITH_BRIEFS`, `RETURN_CONTROL`.
   - Vehicles/map/objects: `CHANGE_TYPE`, `BLOCK_INFO`, `CHANGE_BLOCK`, `DUMMYON`, `DUMMY_DRIVE_ON`, `SENDTO`, `CAR_ON`, `LOCATE`, `LOCK_DOOR`/`UNLOCK_DOOR`, `EXPL_NO_FIRE`, `EXPLODE_CAR`, `EXPL_PED`, `MAKEOBJ`, `SET_NO_COLLIDE`, `GET_CAR_INFO`, `PIXEL_CAR_ON`, `PARKED_PIXELS_ON`.
   - RC/Model car & hunt: `START_MODEL`, `DO_MODEL`, `MODEL_HUNT`, `HUNTON`, `HUNTOFF`.
   - Remaining declarations & watch triggers: `CORRECT_CAR_TRIG`, `PED`, `CARDESTROY_TRIG`, `GUN_SCREEN_TRIG`, `CARWAIT_TRIG`, `MOVING_TRIG_HIRED`, `CARBOMB_TRIG`, `MOVING_TRIG`, `CARSTUCK_TRIG`, `PARKED_PIXELS` (done 2026-12-04), `DUM_PED_BLOCK_TRIG`, `CHOPPER_ENDPOINT`, `CORRECT_MOD_TRIG`, `DAMAGE_TRIG`, `PEDCAR_TRIG`, `ALT_DAMAGE_TRIG`.

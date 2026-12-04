@@ -56,8 +56,9 @@ pub const SLOTS: usize = 32;
 pub const FIRST_SCRIPT_SLOT: usize = 4;
 /// Trigger records, at most (the original refuses a higher index).
 pub const MAX_TRIGGERS: usize = 210;
-/// Children a `KICKSTART`'s record holds.
+/// Stored record width. NEXT_KICK and KILL_SPEC_PROC address the first four entries.
 const KICK_SLOTS: usize = 5;
+const SELECTABLE_CHILDREN: usize = 4;
 /// The player whose processes these are. Single player only.
 const PLAYER_SLOT: i32 = 0;
 /// Door records, at most (the original keeps 64 of them).
@@ -401,8 +402,7 @@ pub struct Vm {
     #[serde(with = "serde_big_array::BigArray")]
     pub procs: [Proc; SLOTS],
     pub triggers: Vec<Trigger>,
-    /// Child slots, -1 for empty, or the bitwise complement of a reused slot.
-    /// KILL_PROCESS addresses the recorded slot even after reuse.
+    /// Child slots, or -1 for an empty entry.
     kicks: Vec<[i32; KICK_SLOTS]>,
     /// `STARTUP` has run: it runs once a game.
     started: bool,
@@ -1483,15 +1483,6 @@ impl Vm {
             self.trigger_set(trigger, TriggerState::Started);
         }
         let slot = (FIRST_SCRIPT_SLOT..SLOTS).find(|&s| !self.procs[s].in_use)?;
-        // The selective child commands ignore a successor in a reused slot,
-        // but KILL_PROCESS still needs the original slot number.
-        for record in &mut self.kicks {
-            for child in record {
-                if *child == slot as i32 {
-                    *child = !*child;
-                }
-            }
-        }
         let Proc { keep, x2, .. } = self.procs[slot];
         self.procs[slot] = Proc {
             in_use: true,
@@ -1564,6 +1555,16 @@ impl Vm {
         }
     }
 
+    fn start_kick_child(&mut self, caller: usize, label: i32) -> Option<usize> {
+        let child = self.start(self.root(caller) as i32, -1, label)?;
+        if label == 0 {
+            self.procs[child].cmd = self.procs[caller].cmd + 1;
+        }
+        self.procs[child].keep = self.procs[caller].keep;
+        self.jobs |= ((self.jobs >> caller) & 1) << child;
+        Some(child)
+    }
+
     fn kick_record(&mut self, label: i32) -> Option<&mut [i32; KICK_SLOTS]> {
         let cmd = &self.cmds[*self.cmd_labels.get(&label)?];
         if cmd.op != Some(Op::Kickstart) {
@@ -1572,14 +1573,23 @@ impl Vm {
         self.kicks.get_mut(usize::try_from(cmd.p[3]).ok()?)
     }
 
+    /// Older VM saves complemented a recorded slot when a new process reused it.
+    fn recorded_slot(child: i32) -> Option<usize> {
+        if child == -1 {
+            return None;
+        }
+        let slot = if child < 0 { !child } else { child } as usize;
+        (slot < SLOTS).then_some(slot)
+    }
+
     /// Take one child from the named KICKSTART. Its first child is selector 1.
     fn take_kick_child(&mut self, label: i32, selector: i32) -> Option<usize> {
-        if !(1..=4).contains(&selector) {
+        if !(1..=SELECTABLE_CHILDREN as i32).contains(&selector) {
             return None;
         }
         let record = self.kick_record(label)?;
         let child = std::mem::replace(&mut record[(selector - 1) as usize], -1);
-        let slot = usize::try_from(child).ok()?;
+        let slot = Self::recorded_slot(child)?;
         self.procs.get(slot)?.in_use.then_some(slot)
     }
 
@@ -1924,13 +1934,7 @@ impl Vm {
             // moves on by p2 without pay. Its children go in a record whose
             // index it writes into its own p4, and its slot into its p5.
             Op::Kickstart => {
-                let root = self.root(slot) as i32;
-                let child = self.start(root, -1, p1);
-                if let Some(ch) = child {
-                    self.procs[ch].cmd = if p1 == 0 { ci + 1 } else { self.cmd_index(p1) };
-                    self.procs[ch].keep = self.procs[slot].keep;
-                    self.jobs |= ((self.jobs >> slot) & 1) << ch;
-                }
+                let child = self.start_kick_child(slot, p1);
                 let s = self.success(slot);
                 let mut rec = [-1; KICK_SLOTS];
                 rec[0] = child.map_or(-1, |c| c as i32);
@@ -1938,6 +1942,17 @@ impl Vm {
                 self.cmds[ci].p[3] = (self.kicks.len() - 1) as i32;
                 self.cmds[ci].p[4] = slot as i32;
                 s
+            }
+            Op::NextKick => {
+                // Start even when the launcher has no record or its entries are full.
+                if let Some(child) = self.start_kick_child(slot, p1)
+                    && let Some(record) = self.kick_record(p4)
+                    && let Some(entry) =
+                        record[..SELECTABLE_CHILDREN].iter_mut().find(|e| **e == -1)
+                {
+                    *entry = child as i32;
+                }
+                self.success(slot)
             }
             // Keep class 1, then pay and move on.
             Op::KeepThisProc => {
@@ -1953,7 +1968,7 @@ impl Vm {
                 if let Some(r) = usize::try_from(rec).ok().filter(|&r| r < self.kicks.len()) {
                     for k in 0..KICK_SLOTS {
                         let child = self.kicks[r][k];
-                        if let Ok(c) = usize::try_from(child) {
+                        if let Some(c) = Self::recorded_slot(child) {
                             self.kill(c);
                         }
                         self.kicks[r][k] = -1;
@@ -1967,12 +1982,8 @@ impl Vm {
                 };
                 let children = std::mem::replace(record, [-1; KICK_SLOTS]);
                 self.pay(slot, w);
-                for child in children {
-                    if child == -1 {
-                        continue;
-                    }
-                    let target = if child < 0 { !child } else { child } as usize;
-                    if self.procs.get(target).is_some_and(|p| p.in_use) {
+                for target in children.into_iter().filter_map(Self::recorded_slot) {
+                    if self.procs[target].in_use {
                         self.kill(target);
                     }
                 }
@@ -4096,18 +4107,71 @@ mod tests {
     }
 
     #[test]
+    fn next_kick_siblings_can_be_selected_individually() {
+        for selector in 1..=4 {
+            let mut v = vm(&format!(
+                "-1\n0 KICKSTART 100 10 0 -1 -1\n\
+                10 NEXT_KICK 0 20 -1 0 256\n110 SURVIVE 0 -1 0 20 2\n\
+                20 NEXT_KICK 120 0 -1 0 0\n30 NEXT_KICK 130 40 -1 0 0\n\
+                40 KILL_SPEC_PROC 0 50 0 {selector} 0\n50 DONOWT 0 0 0 0 0\n\
+                100 SURVIVE 0 -1 0 20 1\n120 SURVIVE 0 -1 0 20 4\n\
+                130 SURVIVE 0 -1 0 20 8\n-1\n"
+            ));
+            let mut w = Fake::default();
+            frames(&mut v, &mut w, 30);
+            assert_eq!(w.paid.iter().sum::<i32>(), 15 - (1 << (selector - 1)));
+            assert_eq!(on(&v), (50, "DONOWT"));
+        }
+    }
+
+    #[test]
+    fn next_kick_reuses_cleared_entries_and_runs_unrecorded_when_full() {
+        let mut v = vm("-1\n0 KICKSTART 100 0 0 -1 -1\n1 NEXT_KICK 101 0 0 0 0\n\
+            2 KILL_SPEC_PROC 0 0 0 1 0\n3 NEXT_KICK 102 0 0 0 0\n\
+            4 NEXT_KICK 103 0 0 0 0\n5 NEXT_KICK 104 0 0 0 0\n\
+            6 NEXT_KICK 105 0 0 0 0\n7 KILL_SPEC_PROC 0 0 0 1 0\n\
+            8 KILL_PROCESS 0 0 0 0 0\n9 DONOWT 0 0 0 0 0\n\
+            100 DONOWT 0 0 0 0 0\n101 DONOWT 0 0 0 0 0\n102 DONOWT 0 0 0 0 0\n\
+            103 DONOWT 0 0 0 0 0\n104 DONOWT 0 0 0 0 0\n105 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 8);
+        assert_eq!(
+            jobs(&v),
+            [
+                (5, 101, "DONOWT"),
+                (6, 103, "DONOWT"),
+                (7, 104, "DONOWT"),
+                (8, 105, "DONOWT")
+            ]
+        );
+        frames(&mut v, &mut w, 1);
+        assert_eq!(jobs(&v), [(8, 105, "DONOWT")]);
+    }
+
+    #[test]
+    fn next_kick_without_a_record_inherits_the_callers_job_and_keep_class() {
+        let mut v = vm("-1\n0 KICKSTART 10 1 0 -1 -1\n1 DONOWT 0 0 0 0 0\n\
+            10 KEEP_THIS_PROC 0 11 0 0 0\n11 NEXT_KICK 30 -1 0 20 0\n\
+            20 KICKSTART 30 0 0 -1 -1\n30 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        v.jobs |= 1 << 4;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(jobs(&v), [(5, 30, "DONOWT")]);
+        assert_eq!((v.procs[5].parent, v.procs[5].keep), (PLAYER_SLOT, 1));
+        assert!(v.mission_active());
+        assert!(v.kick_record(20).is_none());
+    }
+
+    #[test]
     fn kill_process_ends_the_watchers_and_leaves_the_failure_sequence_running() {
         // Restaurant failure sequence: watcher 403 starts 452, then cancels 327.
         let mut v = vm("-1\n0 KICKSTART 327 1 0 -1 -1\n1 DONOWT 0 0 0 0 0\n\
-            327 KICKSTART 403 328 0 -1 -1\n328 DONOWT 0 0 0 0 0\n\
+            327 KICKSTART 403 329 0 -1 -1\n329 NEXT_KICK 400 328 -1 327 -1\n328 DONOWT 0 0 0 0 0\n\
             403 KICKSTART 452 405 0 -1 -1\n405 KILL_PROCESS 327 -1 -1 -1 100\n\
             452 DONOWT 0 0 0 0 0\n400 DONOWT 0 0 0 0 0\n-1\n");
         let mut w = Fake::default();
-        frames(&mut v, &mut w, 1);
-        // NEXT_KICK is a separate unsupported opcode. Supply its sibling slot.
-        let sibling = v.start(PLAYER_SLOT, -1, 400).unwrap();
-        v.kick_record(327).unwrap()[1] = sibling as i32;
-        frames(&mut v, &mut w, 1);
+        frames(&mut v, &mut w, 2);
         assert_eq!(jobs(&v), [(4, 328, "DONOWT"), (6, 452, "DONOWT")]);
         assert_eq!(w.paid, [100]);
     }
@@ -4161,7 +4225,7 @@ mod tests {
     }
 
     #[test]
-    fn kill_spec_proc_leaves_unrelated_and_reused_slots_running() {
+    fn kill_spec_proc_spares_cleared_entries_and_targets_reused_slots() {
         let mut v = vm("-1\n0 KICKSTART 100 1 0 0 0\n1 KICKSTART 101 2 0 0 0\n\
             2 KILL_SPEC_PROC 90 3 -1 1 10\n3 KILL_SPEC_PROC 0 4 -1 1 20\n\
             4 KICKSTART 102 5 0 -1 0\n5 KILL_SPEC_PROC 0 6 -1 1 30\n\
@@ -4176,7 +4240,7 @@ mod tests {
         assert_eq!(jobs(&v), [(4, 102, "DONOWT"), (5, 101, "DONOWT")]);
         frames(&mut v, &mut w, 4);
         assert_eq!(on(&v), (10, "DONOWT"));
-        assert_eq!(jobs(&v), [(4, 100, "DONOWT"), (5, 101, "DONOWT")]);
+        assert_eq!(jobs(&v), [(5, 101, "DONOWT")]);
         assert_eq!(w.paid, [10, 20, 30, 40, 50]);
     }
 
