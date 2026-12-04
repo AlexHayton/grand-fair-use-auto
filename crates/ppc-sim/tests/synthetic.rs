@@ -799,6 +799,114 @@ fn enter_does_nothing_at_a_locked_car_until_unlock_door_across_a_checkpoint() {
 }
 
 #[test]
+fn explode_car_blows_up_the_parked_car_across_a_checkpoint_and_pays_no_wreck_bonus() {
+    // [102]'s row of parked cars: `1008 PARKED_ON 148` ... `1055 EXPLODE_CAR
+    // 148 0 0 0 0`, then a DESTROY on it, as [203] follows its EXPLODE_CAR.
+    // The car goes up as any wreck does; nobody pays the player for it.
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+         1 (20,15,4) FUTURECAR 0 512\n2 1 (15,15,4) PLAYER 1 256\n-1\n\
+         10 PARKED_ON 1 0 0 0 0\n11 SURVIVE 0 0 0 5 0\n\
+         12 EXPLODE_CAR 1 0 0 0 500\n13 DESTROY 1 0 0 0 1000\n\
+         14 EXPLODE_CAR 1 0 0 0 0\n15 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &ppc_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    let fresh = || {
+        let mut w = world(&b, south(15, 15));
+        w.load_section(section);
+        assert!(w.start_mission());
+        w.drain_log();
+        w
+    };
+    let mut w = fresh();
+    let mut ticks = 0;
+    loop {
+        let log: Vec<String> = w.drain_log().into_iter().map(|l| l.text).collect();
+        if log.iter().any(|l| l.contains("mission: car 1 exploded")) {
+            // Written off and gone up on the tick it runs, as any write-off.
+            assert!(log.iter().any(|l| l.contains("blew up")), "{log:?}");
+            break;
+        }
+        run(&mut w, Buttons::NONE, 1);
+        ticks += 1;
+        assert!(ticks < 200, "EXPLODE_CAR never ran");
+    }
+    assert_eq!(w.score.score, 500, "p5 only");
+    // Saved as a wreck, it is still one, and DESTROY sees it.
+    let saved = w.checkpoint().unwrap();
+    let mut w = fresh();
+    w.restore_checkpoint(&saved).unwrap();
+    w.drain_log();
+    let wrecks = w.traffic.standing().filter(|c| c.wrecked).count();
+    assert_eq!(wrecks, 1, "the script's car is a wreck");
+    run(&mut w, Buttons::NONE, 20);
+    assert_eq!(w.score.score, 1500, "DESTROY pays; the blast pays nothing");
+    // A second EXPLODE_CAR finds a wreck, which takes no more harm.
+    let log: Vec<String> = w.drain_log().into_iter().map(|l| l.text).collect();
+    assert!(
+        log.iter().any(|l| l == "mission: car 1 exploded"),
+        "{log:?}"
+    );
+    assert!(
+        !log.iter()
+            .any(|l| l.contains("blew up") || l.contains("written off"))
+    );
+    run(&mut w, Buttons::NONE, 20);
+    assert!(!log_has(&mut w, "blew up"), "it goes up once");
+    assert_eq!(w.score.score, 1500);
+}
+
+#[test]
+fn explode_car_blows_up_the_car_he_drives_and_the_blast_wastes_him() {
+    // [203]'s car bomb: `17282 SURVIVE 0 0 0 1500 0`, then `17320 EXPLODE_CAR
+    // 8000`, with him still at the wheel of car 8000.
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+         1 (16,15,4) FUTURECAR 0 512\n2 1 (15,15,4) PLAYER 1 256\n-1\n\
+         10 PARKED_ON 1 0 0 0 0\n11 IS_PED_IN_CAR 2 12 11 -1 0\n\
+         12 SURVIVE 0 0 0 10 0\n13 EXPLODE_CAR 1 0 0 0 0\n\
+         14 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &ppc_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    let mut w = world(&b, south(15, 15));
+    w.load_section(section);
+    assert!(w.start_mission());
+    run(&mut w, Buttons::NONE, 4);
+    w.step(press(Buttons::ENTER));
+    assert!(matches!(w.doing, Doing::Entering(e) if e.mission));
+    let mut ticks = 0;
+    while w.doing != Doing::Driving {
+        run(&mut w, Buttons::NONE, 1);
+        ticks += 1;
+        assert!(ticks < 200, "he never got in");
+    }
+    w.drain_log();
+    let mut ticks = 0;
+    let log = loop {
+        let log: Vec<String> = w.drain_log().into_iter().map(|l| l.text).collect();
+        if log.iter().any(|l| l == "mission: car 1 exploded") {
+            break log;
+        }
+        assert_eq!(w.doing, Doing::Driving, "until it goes up");
+        run(&mut w, Buttons::NONE, 1);
+        ticks += 1;
+        assert!(ticks < 200, "EXPLODE_CAR never ran");
+    };
+    // It goes up on that tick, as a bomb in his car does: he is thrown
+    // clear and the blast is his end.
+    assert!(log.iter().any(|l| l.contains("blew up")), "{log:?}");
+    assert!(log.iter().any(|l| l == "player: wasted"), "{log:?}");
+    assert_ne!(w.doing, Doing::Driving, "the car is gone from under him");
+    assert!(w.driven.is_none());
+    assert_eq!(
+        w.traffic.standing().filter(|c| c.wrecked).count(),
+        1,
+        "it stays as a wreck"
+    );
+    assert_eq!(w.score.score, 0);
+}
+
+#[test]
 fn destroy_pays_once_the_spawned_pedestrian_is_killed() {
     use ppc_sim::mission::Vm;
 

@@ -261,6 +261,10 @@ pub trait ScriptWorld {
     /// The player's Enter beside a locked car does nothing.
     fn car_lock(&mut self, _car: u64, _locked: bool) {}
 
+    /// `EXPLODE_CAR`: car `car` blows up as any wrecked car does. A burnt-out
+    /// wreck takes no more harm.
+    fn car_explode(&mut self, _car: u64) {}
+
     /// Car `car` taken away (0x1eb60), if it is still there.
     fn car_remove(&mut self, _car: u64) {}
 
@@ -751,6 +755,48 @@ impl ScriptWorld for World {
 
     fn car_lock(&mut self, car: u64, locked: bool) {
         self.traffic.set_locked(car, locked);
+    }
+
+    /// The owner's call (docs/M6B_PROBES.md, EXPLODE_CAR): it goes up as
+    /// any wrecked car does. The car he drives goes up as a bomb in it does:
+    /// a write-off with its fuse at 1, which `burn` blows up this tick,
+    /// throwing him clear into its blast. While he gets out it is still his;
+    /// the damage goes back to the fleet with it, and the fleet's sweep
+    /// blows it up. A car he is getting into is a write-off once he is in.
+    /// Any other car is written off in the fleet, and the sweep blows it up
+    /// on the next game frame. A wreck is left alone. Nobody is paid for it:
+    /// the player did not cause it.
+    fn car_explode(&mut self, car: u64) {
+        if car == 0 {
+            return;
+        }
+        if let Some(d) = self.driven.as_mut().filter(|d| d.serial == car) {
+            if d.veh.damage < crate::cars::WRECKED {
+                d.veh.damage = crate::cars::WRECKED;
+                if self.doing == crate::world::Doing::Driving {
+                    d.veh.fuse = 1;
+                }
+                self.say(format!("car: {car} blown up with the player in it"));
+            }
+            return;
+        }
+        if let crate::world::Doing::Entering(e) = &mut self.doing
+            && e.serial == car
+        {
+            if !e.car.wrecked && e.car.damage < crate::cars::WRECKED {
+                e.car.damage = crate::cars::WRECKED;
+                self.say(format!("car: {car} written off as the player gets in"));
+            }
+            return;
+        }
+        if self
+            .traffic
+            .find_car(car)
+            .is_some_and(|(.., wrecked)| !wrecked)
+            && self.traffic.write_off(car)
+        {
+            self.say(format!("car: {car} written off - it goes up"));
+        }
     }
 
     fn car_unmark(&mut self, car: u64) {

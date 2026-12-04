@@ -826,6 +826,75 @@ fn build_ped_back() -> Result<GeneratedOverlay> {
     })
 }
 
+/// Where the player is when `build_explode_car`'s script blows the car up.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Boarded {
+    Inside,
+    Never,
+    GotOut,
+}
+
+/// What `EXPLODE_CAR` does to the player sitting in the car it names
+/// (docs/M6B_PROBES.md, EXPLODE_CAR). The `getin` layout, so
+/// `mission_incar.probe`'s boarding times hold: the Bulldog east of the
+/// player is a `FUTURECAR` made by `PARKED_ON`. Two seconds after he is in,
+/// the script blows it up. The score keeps bits: 10 once `EXPLODE_CAR` has
+/// run, then three seconds later 100 if he is still in a car or 1,000 if he
+/// is not. `explode_car_parked` is the control: he stands three blocks west
+/// and the script waits two seconds instead. In `explode_car_left` the
+/// script waits for him to get out again, then two seconds more.
+fn build_explode_car(mode: Boarded) -> Result<GeneratedOverlay> {
+    let mut b = fill_arena(|x, y| {
+        if (124..=130).contains(&x) && (124..=132).contains(&y) {
+            Cell::Road
+        } else {
+            Cell::Pavement
+        }
+    });
+    let (cmp_bytes, cmp) = finish_cmp(&mut b, "Probe EXPLODE_CAR")?;
+    let ini_bytes = build_mission_ini_with_cmds(
+        "Probe EXPLODE_CAR",
+        &[
+            "1 (128,128,4) FUTURECAR 31 0",
+            if mode == Boarded::Never {
+                "5 1 (125,128,4) PLAYER 1 256"
+            } else {
+                "5 1 (127,128,4) PLAYER 1 256"
+            },
+            if mode == Boarded::Never {
+                "9 1 (125,128,4) TRIGGER 100 1"
+            } else {
+                "9 1 (127,128,4) TRIGGER 100 1"
+            },
+        ],
+        &[
+            "0 DONOWT 0 0 0 0 0",
+            "100 DISABLE 9 0 0 0 0",
+            "101 PARKED_ON 1 0 0 0 0",
+            match mode {
+                Boarded::Never => "102 SURVIVE 0 0 0 47 0",
+                _ => "102 IS_PED_IN_CAR 5 103 102 -1 0",
+            },
+            match mode {
+                Boarded::GotOut => "103 IS_PED_IN_CAR 5 103 110 -1 0",
+                _ => "103 SURVIVE 0 0 0 47 0",
+            },
+            "104 EXPLODE_CAR 1 0 0 0 10",
+            "105 SURVIVE 0 0 0 70 0",
+            "106 IS_PED_IN_CAR 5 107 108 -1 0",
+            "107 ARROW_OFF 0 109 0 0 100",
+            "108 ARROW_OFF 0 109 0 0 1000",
+            "109 DONOWT 0 0 0 0 0",
+            "110 SURVIVE 0 104 0 47 0",
+        ],
+    )?;
+    Ok(GeneratedOverlay {
+        cmp_bytes,
+        ini_bytes,
+        cmp,
+    })
+}
+
 /// The AI type, mode and score a `CHANGE_PED_TYPE` type gives
 /// (docs/M6B_PROBES.md, CHANGE_PED_TYPE numbering and score). Three
 /// pedestrians are made at the start, three blocks east of the player, 6
@@ -1338,10 +1407,13 @@ pub fn probe_overlay(preset: &str, out: &Path) -> Result<()> {
         "camera_runway" => build_camera_runway()?,
         "ped_decls" => build_ped_decls()?,
         "ped_back" => build_ped_back()?,
+        "explode_car" => build_explode_car(Boarded::Inside)?,
+        "explode_car_parked" => build_explode_car(Boarded::Never)?,
+        "explode_car_left" => build_explode_car(Boarded::GotOut)?,
         _ => match ped_score_preset(preset) {
             Some(built) => built?,
             None => bail!(
-                "unknown probe overlay preset {preset:?} (available: arena, corners, shooting, getin, vault, blocked_exit, combat_water, combat_score, combat_score_nonplayer, combat_score_script, combat_score_npc, combat_score_npc_parked, combat_punch, combat_tanker, combat_tanker_drive, combat_tanker_npc, combat_tanker_bomb, combat_tank, tank_drive, tank_turn, camera_runway, ped_decls, ped_back, ped_score_<type>[_<delay>], ped_score_none[_<delay>])"
+                "unknown probe overlay preset {preset:?} (available: arena, corners, shooting, getin, vault, blocked_exit, combat_water, combat_score, combat_score_nonplayer, combat_score_script, combat_score_npc, combat_score_npc_parked, combat_punch, combat_tanker, combat_tanker_drive, combat_tanker_npc, combat_tanker_bomb, combat_tank, tank_drive, tank_turn, camera_runway, ped_decls, ped_back, explode_car, explode_car_parked, explode_car_left, ped_score_<type>[_<delay>], ped_score_none[_<delay>])"
             ),
         },
     };

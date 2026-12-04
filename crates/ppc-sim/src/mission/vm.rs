@@ -2074,6 +2074,17 @@ impl Vm {
                 self.log.push(format!("mission: car {p1} {what}"));
                 self.paid(slot, w)
             }
+            // EXPLODE_CAR: p1's car blows up as any wrecked car does
+            // (docs/MISSION_VM.md); a burnt-out wreck takes no more harm.
+            // An unmade car, or a name that is no car, changes nothing.
+            // Pays p5, takes p2.
+            Op::ExplodeCar => {
+                if let Some(i) = self.bound_car(self.decl_index(p1)) {
+                    w.car_explode(self.cars[i]);
+                }
+                self.log.push(format!("mission: car {p1} exploded"));
+                self.paid(slot, w)
+            }
             Op::BankAlarmOff => {
                 if let Some(d) = self.decls.get(self.decl_index(p1))
                     && let Some(source) = self.bank_alarms.get_mut(d.second as usize)
@@ -3217,6 +3228,8 @@ mod tests {
         robberies: usize,
         /// What `car_lock` was asked, in order.
         locks: Vec<(u64, bool)>,
+        /// The cars `car_explode` blew up, in order.
+        exploded: Vec<u64>,
     }
 
     /// A car `car_on` made: its handle, what it was asked for, and where it
@@ -3438,6 +3451,9 @@ mod tests {
         }
         fn car_lock(&mut self, car: u64, locked: bool) {
             self.locks.push((car, locked));
+        }
+        fn car_explode(&mut self, car: u64) {
+            self.exploded.push(car);
         }
         fn car_remove(&mut self, car: u64) {
             self.parked.push(format!("remove {car}"));
@@ -4521,6 +4537,34 @@ mod tests {
         let mut w = Fake::default();
         frames(&mut v, &mut w, 1);
         assert!(w.locks.is_empty());
+        assert_eq!(w.paid, vec![5]);
+        assert_eq!(on(&v), (2, "DONOWT"));
+    }
+
+    #[test]
+    fn explode_car_blows_up_the_made_car_pays_and_takes_p2() {
+        // [203]'s `1190 EXPLODE_CAR 1000 0 0 0 20000`, and [102]'s
+        // `3220 EXPLODE_CAR 190 -1 0 0 0`, whose p2 of -1 ends the process.
+        let mut v = vm(&format!(
+            "{CAR_189}0 PARKED_ON 189 0 0 0 0\n1 EXPLODE_CAR 189 3 0 0 20000\n\
+             2 DONOWT 0 0 0 0 0\n3 EXPLODE_CAR 189 -1 0 0 0\n4 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert_eq!(w.exploded, vec![7000, 7000]);
+        assert_eq!(w.paid, vec![20000]);
+        assert!(v.procs.iter().all(|p| !p.in_use), "p2 of -1 ends it");
+        assert!(v.log.iter().any(|l| l == "mission: car 189 exploded"));
+    }
+
+    #[test]
+    fn explode_car_of_an_unmade_car_changes_nothing_and_takes_p2() {
+        let mut v = vm(&format!(
+            "{CAR_189}0 EXPLODE_CAR 189 2 1 0 5\n1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert!(w.exploded.is_empty());
         assert_eq!(w.paid, vec![5]);
         assert_eq!(on(&v), (2, "DONOWT"));
     }

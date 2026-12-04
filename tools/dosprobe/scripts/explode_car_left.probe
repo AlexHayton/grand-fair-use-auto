@@ -1,0 +1,29 @@
+# EXPLODE_CAR on a car the player has been in (the `explode_car_left`
+# overlay; docs/M6B_PROBES.md, EXPLODE_CAR). He gets into the Bulldog and
+# out again at mission_incar.probe's times; two seconds after he is out, the
+# script blows it up while he stands at its door.
+#
+#     cargo run -p ppc-tool -- probe-overlay explode_car_left --out tools/dosprobe/build/overlays/explode_car_left
+#     python3 tools/dosprobe/run.py --overlay tools/dosprobe/build/overlays/explode_car_left \
+#         --script tools/dosprobe/scripts/explode_car_left.probe --out tools/dosprobe/out/explode_car_left \
+#         --cycles 150000 --fast --png
+#     python3 tools/dosprobe/gta8.py peds tools/dosprobe/out/explode_car_left/*.bin
+#
+# The score bits as in explode_car.probe.
+3500 tap esc 80
++2000 tap enter 80
++3000 tap enter 80
++1500 tap enter 80
+
+17000 shot start
+17130 tap enter 70
+19430 tap enter 70
+19300 burst x 90 100
+19300 memdump b193 0 a00000
+21000 memdump b210 0 a00000
+22000 memdump b220 0 a00000
+23000 memdump b230 0 a00000
+25000 memdump b250 0 a00000
+28500 memdump b285 0 a00000
+28501 shot s285
+29000 quit

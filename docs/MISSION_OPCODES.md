@@ -166,6 +166,10 @@ them.
     outside, closes the door, and pays the reward.
     `LOCK_DOOR` and `UNLOCK_DOOR` lock and unlock the named car; beside a
     locked car the player's Enter does nothing. Both pay p5 and take p2.
+    `EXPLODE_CAR` blows up the named car as any wrecked car blows up (the
+    owner's call; DOSBox-X left the probe's car whole), with the player in
+    it if he drives it. Nobody is paid for the blast; a wreck takes no more
+    harm. It pays p5 and takes p2.
     `STEAL` waits for the player to take the named car. Its timeout also runs
     while the target has no car.
     `IS_PED_IN_CAR` tests the named person and optional car model. A target
@@ -218,7 +222,7 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 65 of them, 17257 of the 20130 lines (85.7%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 66 of them, 17278 of the 20130 lines (85.8%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 26 of them, 3554 of the 4568 lines (77.8%).
 
@@ -302,7 +306,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  95 | `EXPL_NO_FIRE`             |    23 |   0 |   0 |    12 |    11 |     0 |     0 |         |
 | 148 | `INC_HEADS`                |    22 |   0 |   2 |     0 |     0 |    15 |     5 | yes     |
 | 137 | `KF_BRIEF_TIMED`           |    22 |   0 |   0 |     6 |     6 |     5 |     5 |         |
-|  46 | `EXPLODE_CAR`              |    21 |   0 |   2 |     9 |     4 |     0 |     6 |         |
+|  46 | `EXPLODE_CAR`              |    21 |   0 |   2 |     9 |     4 |     0 |     6 | yes     |
 |  43 | `KILL_OBJ`                 |    21 |   1 |   4 |    10 |     2 |     4 |     0 |         |
 |  73 | `OPEN_DOOR`                |    21 |   0 |   6 |     8 |     7 |     0 |     0 | yes     |
 | 124 | `SET_PED_SPEED`            |    20 |   2 |   2 |     5 |     1 |     2 |     8 |         |

@@ -276,6 +276,31 @@ missions.
     `3921 UNLOCK_DOOR 1020`), whose second number is the car. What the
     original reads from a trigger's record there is unknown; the VM
     unlocks nothing. Until `CAR_ON` runs, those cars are not made at all.
+- **`EXPLODE_CAR`** blows up the car `p1` names, then pays `p5` and takes
+  `p2`. Every stock use names a `FUTURECAR`, nearly always one the player
+  has stolen: [2]'s bomb cars (`2948 EXPLODE_CAR 265`), [102]'s row of
+  parked cars (`1055`–`1080`), and [203]'s car bomb, whose timer can run out
+  while he drives it (`17282 SURVIVE 0 0 0 1500 0`, `17320 EXPLODE_CAR
+  8000`). [203]'s `1190 EXPLODE_CAR 1000 0 0 0 20000` pays 20,000 for
+  doing it on screen.
+  - **What it does here is the owner's call, not a measurement.** In
+    DOSBox-X the command ran (it paid), but the Bulldog it named stayed
+    whole. That held with the player at its wheel, standing clear, and
+    after he had been in it, and a pistol hit on it afterwards paid
+    nothing (docs/M6B_PROBES.md, _EXPLODE_CAR_). That does not fit the
+    stock scripts, so the owner decided: an exploded car behaves as any
+    other exploded car, and takes no more damage after.
+  - **Any other car** is written off in the fleet and goes up on the next
+    game frame, the same tick here, with the usual blasts. It stays as a
+    wreck, so `DESTROY` and `IS_GOAL_DEAD` see it dead.
+  - **The car he drives** goes up as a car bomb in it does: he is thrown
+    clear and the blast kills him. While he gets out it is still his; the
+    write-off goes back to the fleet with it, and the fleet blows it up.
+    A car he is getting into becomes a write-off that burns once he is in.
+  - **Nobody is paid** for the blast (the measured rule: only a wreck the
+    player caused pays). A burnt-out wreck takes no more harm, so a second
+    `EXPLODE_CAR` on it does nothing. An unmade car, or a name that is no
+    car, changes nothing; both pay and take `p2`.
 - **`ARROWPED`** reads the pedestrian slot named by `p1` and resets the
   arrow's easing. With a handle of -1 it leaves the previous marker in place.
   Both cases pay `p5` and take `p2`. In DOSBox-X, an unspawned `FUTUREPED 0

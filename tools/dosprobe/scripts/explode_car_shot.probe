@@ -1,0 +1,47 @@
+# Was the car EXPLODE_CAR names written off without blowing up? (the
+# `explode_car_parked` overlay; docs/M6B_PROBES.md, EXPLODE_CAR). Boot with
+# the `suckmyrocket` name (every weapon), as ped_score.probe does; the level
+# starts at about 15.4 s and EXPLODE_CAR runs about two seconds later. At
+# 20.5 s the player, three blocks west of the Bulldog and facing it, takes
+# out the pistol and fires once. A whole Bulldog takes 16 pistol shots.
+#
+#     python3 tools/dosprobe/run.py --overlay tools/dosprobe/build/overlays/explode_car_parked \
+#         --script tools/dosprobe/scripts/explode_car_shot.probe --out tools/dosprobe/out/explode_car_shot \
+#         --cycles 150000 --fast --png
+#     python3 tools/dosprobe/gta8.py peds tools/dosprobe/out/explode_car_shot/*.bin
+3500 tap esc 80
++2000 tap enter 80
++3000 tap delete 60
++300 tap backspace 50
++120 tap backspace 50
++120 tap backspace 50
++120 tap backspace 50
++120 tap backspace 50
++120 tap backspace 50
++120 tap backspace 50
++120 tap backspace 50
++120 tap s 50
++120 tap u 50
++120 tap c 50
++120 tap k 50
++120 tap m 50
++120 tap y 50
++120 tap r 50
++120 tap o 50
++120 tap c 50
++120 tap k 50
++120 tap e 50
++120 tap t 50
++150 tap enter 80
++500 tap enter 80
++1200 tap enter 80
+
+17000 shot start
+19500 memdump b195 0 a00000
+19600 shot before
+20000 tap x 60
+20400 burst x 40 100
+20500 tap lctrl 50
+24500 memdump b245 0 a00000
+24501 shot after
+25000 quit

@@ -453,6 +453,17 @@ Because `tools/dosprobe/run.py` mounts the owner's game folder under DOSBox-X wi
   - **Not measured (guesses, docs/MISSION_VM.md):** a far car, a moving one, an empty one, and the car wrecked with him in it.
   - **ppc-sim:** `Op::PedBack` and `Vm::step_boarding`. He walks at pace 3 (1.5 blocks a second, the nearest) to the car's centre and gets in within 24 px of it. A car with no back door is the original's error, so the process stops there. Synthetic test `ped_back_walks_him_into_the_taxi_and_he_stays_across_checkpoints` replays this level.
 
+- [x] **EXPLODE_CAR**
+  - What the original does to the player sitting in the car `EXPLODE_CAR` names: [203]'s car bomb (`17320 EXPLODE_CAR 8000`) can go off while he drives it.
+  - **Overlays:** `cargo run -p ppc-tool -- probe-overlay <preset> --out tools/dosprobe/build/overlays/<preset>`, each the `getin` layout with the Bulldog east of the player a `FUTURECAR` made by `PARKED_ON`, so `mission_incar.probe`'s boarding times hold. `explode_car`: two seconds after he is in, the script blows it up. `explode_car_parked` (the control): he stands three blocks west, and it goes two seconds after it is made. `explode_car_left`: he gets in and out, and it goes two seconds after he is out. The score keeps bits: 10 once `EXPLODE_CAR` has run, then three seconds later 100 if he is in a car, 1,000 if not.
+  - **Probes:** `tools/dosprobe/scripts/explode_car.probe`, `explode_car_parked.probe`, `explode_car_left.probe`, and `explode_car_shot.probe` (on `explode_car_parked`, booted as `suckmyrocket`: one pistol shot at the car after it ran). Frames every 100 ms; RAM dumps read with `gta8.py peds` for the score.
+  - **Measured:**
+    - **The command runs** in all three: the score reads 10, then 110 with him at the wheel, 1,010 in the other two.
+    - **The car stays whole** in all three: no fire, no blast, no dents, for 7 to 10 s after. He sits on at the wheel, or stands at its door.
+    - **It takes no harm:** the pistol bullet visibly hits it, but the score does not move. A hit on a parked car pays 10 (_Explosion score attribution_), so this car took none.
+  - **The owner's call:** the result does not fit the stock scripts, which blow up these cars (and [203] pays 20,000 for it), so the synthetic level is likely missing whatever makes them vulnerable. Assume an exploded car behaves as any other exploded car, and takes no more damage after. Nor does its blast pay the player: as measured for wrecks he did not cause.
+  - **ppc-sim:** `Op::ExplodeCar` and `ScriptWorld::car_explode`. The car he drives goes up as a car bomb in it does, and the blast kills him; any other car is written off and goes up on the next game frame; a wreck is left alone. Synthetic tests `explode_car_blows_up_the_parked_car_across_a_checkpoint_and_pays_no_wreck_bonus` and `explode_car_blows_up_the_car_he_drives_and_the_blast_wastes_him`.
+
 - [ ] **Gang roles state machine (for M7)**
   - Document the original state machine for script-spawned gang AI types (`gta_peds.c:1111`; AmiGTA1 only decoded police roles) (`IMPLEMENTATION_PLAN.md`, `docs/PARITY.md`).
   - **Probe script:** `tools/dosprobe/scripts/gang_roles.probe`
