@@ -296,7 +296,7 @@ fn has_gtadata_dir(root: &Path) -> bool {
 }
 
 /// Locate the compiled Windy City campaign folder (`campaigns/windy_city/dist`,
-/// or `windy_city/` beside the executable) if present and containing `GTADATA/`.
+/// or `windy_city/` beside the executable, or `Contents/Resources/windy_city` in a macOS bundle) if present and containing `GTADATA/`.
 pub fn find_windy_city_dir() -> Option<PathBuf> {
     let cwd = std::env::current_dir().ok();
     let manifest = std::env::var_os("CARGO_MANIFEST_DIR")
@@ -323,7 +323,12 @@ fn find_windy_city_dir_from(
         }
     }
     for dir in exe_dirs {
-        for sub in ["windy_city", "campaigns/windy_city/dist"] {
+        // `../Resources/windy_city` is the macOS bundle layout (exe in Contents/MacOS).
+        for sub in [
+            "windy_city",
+            "campaigns/windy_city/dist",
+            "../Resources/windy_city",
+        ] {
             let cand = dir.join(sub);
             if cand.is_dir() && has_gtadata_dir(&cand) {
                 return Some(cand);
