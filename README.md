@@ -54,6 +54,19 @@ roadmap, decision log and progress log.
    split into parts are not read; `cargo run -p ppc-tool -- archive <file>`
    says whether an archive will do.
 
+### Opening the macOS download
+
+The macOS builds on the GitHub Releases page are signed ad hoc, not with an
+Apple Developer ID, and are not notarized. On first launch macOS will refuse to
+open the app. To open it, drag **Payphone City** into Applications, then
+right-click (or Control-click) it, choose **Open**, and confirm. You can also
+go to System Settings → Privacy & Security and choose **Open Anyway**. If macOS
+still says the app is "damaged", clear the download quarantine flag:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Payphone City.app"
+```
+
 ### Windows native builds
 
 If `rustup show active-toolchain` reports `x86_64-pc-windows-gnu`, install
