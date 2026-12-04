@@ -90,7 +90,7 @@ jumps (for example `[1] 779 WAIT_FOR_PED … 780`).
   `ARROWCAR`, `ARROWPED`, `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`,
   `IS_GOAL_DEAD`, `DESTROY`, `PARK`, `FREEZE_TIMED`, `INC_HEADS`.
 - **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`, `NEXT_KICK`,
-  `POWERUP_ON`, `PED_ON`, `ANSWER`. In the brief commands, `p5` is the text
+  `POWERUP_ON`, `PED_ON`, `ANSWER`, `LOCATE`. In the brief commands, `p5` is the text
   key.
 - **From AmiGTA1:** `CANCEL_BRIEFING` pays; `P_BRIEF`, `P_BRIEF_TIMED` and
   `MESSAGE_BRIEF` do not.
@@ -126,6 +126,22 @@ missions.
   get-in test map the player walked the same distance as the zero-duration
   control and boarded the Bulldog with 37 frames still on the timer. In a
   separate run he was back on foot with 61 frames remaining after exiting.
+- **`LOCATE`** waits for the player on foot to reach `p1`. It takes `p2`
+  when both X and Y distances are strictly less than `p5` original pixels
+  (64 per block). Zero selects 16 pixels. A negative radius cannot succeed.
+  Height is ignored. A positive `p4` sets the timeout in frames and takes
+  `p3` on expiry. Arrival takes precedence and neither branch pays.
+  - In the DOSBox-X arena, offsets (15, 15) passed at radius 16 and (16, 0)
+    failed. At radius 32, (31, 31) passed and (32, 0) failed. At radius 1
+    only the same pixel passed. Changing the target height from 0 to 512
+    left the result unchanged.
+  - From the centre of the player's block, a `DUMMY` in that block failed at
+    radius 32 and passed at 33, placing it at the block corner. A telephone
+    in the same block passed at 16. A spawned pedestrian sent towards the
+    stationary player satisfied `LOCATE` after leaving his starting position.
+  - In section 102, command 333 uses a radius of 16 to check whether the
+    player reached the object at (9670, 7075). All 55 stock single-player
+    uses have an unlimited timeout.
 - **`SURVIVE`**:
   - The counter lives in the command's own `p3`, not in the process, so two
     processes on the same line share it.

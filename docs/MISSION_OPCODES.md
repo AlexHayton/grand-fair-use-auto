@@ -126,6 +126,8 @@ them.
   - `GOTO` waits for the player to enter the target’s X/Y block, on foot or
     in a car. Arrival pays p5 and takes p2, even on the final frame. A
     positive p4 sets the timeout in frames and expiry takes p3 without pay.
+  - `LOCATE` waits for the player to reach a target on foot. Its p5 sets the
+    distance in original pixels. Arrival takes p2 and timeout takes p3.
   - `GENERAL_ONSCREEN` tests the current target position against the camera
     rectangle on each visit, using declaration coordinates for unspawned targets;
   - `ARROW` marks a fixed position, including the declared position of an
@@ -242,7 +244,7 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 87 of them, 19182 of the 20130 lines (95.2%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 88 of them, 19237 of the 20130 lines (95.5%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 30 of them, 4270 of the 4568 lines (93.4%).
 
@@ -296,7 +298,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 | 103 | `FRENZY_SET`               |    70 |   7 |   7 |    12 |    12 |    15 |    17 | yes     |
 |  85 | `CHECK_CAR`                |    59 |  22 |  31 |     4 |     1 |     0 |     1 | yes     |
 |   8 | `DUMMYON`                  |    55 |   0 |   8 |     6 |    17 |     9 |    15 |         |
-| 109 | `LOCATE`                   |    55 |   0 |   0 |    21 |    18 |    15 |     1 |         |
+| 109 | `LOCATE`                   |    55 |   0 |   0 |    21 |    18 |    15 |     1 | yes     |
 |  71 | `DOOR_OFF`                 |    54 |   2 |  12 |     6 |     4 |    15 |    15 | yes     |
 | 138 | `KF_CANCEL_BRIEFING`       |    54 |   0 |   0 |    12 |    12 |    15 |    15 | yes     |
 |  79 | `KILL_PED`                 |    54 |  10 |  12 |     1 |     3 |    12 |    16 | yes     |

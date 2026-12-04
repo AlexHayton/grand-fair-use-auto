@@ -372,6 +372,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::UnlockDoor,
     Op::FreezeTimed,
     Op::Goto,
+    Op::Locate,
     Op::Steal,
     Op::Mphone,
     Op::Reset,

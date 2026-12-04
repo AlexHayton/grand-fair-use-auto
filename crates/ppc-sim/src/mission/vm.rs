@@ -1738,12 +1738,16 @@ impl Vm {
         self.success(slot)
     }
 
-    /// The timeout shared by `GOTO`, `IS_POWERUP_DONE`, `STEAL` and
+    /// The timeout shared by `LOCATE`, `GOTO`, `IS_POWERUP_DONE`, `STEAL` and
     /// `DESTROY`. Arriving, the state becomes p4 + 5, or 0 when p4 is not
     /// above 0.
     fn arm_timeout(&mut self, slot: usize, p4: i32) {
         if self.procs[slot].state == 1 {
-            self.procs[slot].state = if p4 > 0 { (p4 + 5) as u16 } else { 0 };
+            self.procs[slot].state = if p4 > 0 {
+                (p4 as u16).wrapping_add(5)
+            } else {
+                0
+            };
         }
     }
 
@@ -2518,6 +2522,24 @@ impl Vm {
                     self.paid(slot, w)
                 } else {
                     self.failure(slot)
+                }
+            }
+            Op::Locate => {
+                self.arm_timeout(slot, p4);
+                let radius = if p5 == 0 { 16 } else { p5.max(0) as u32 };
+                let (x, y, _) = w.player_pos();
+                // 16.16 world coordinates to the mission's 64 pixels per block.
+                let (px, py) = (x >> 15, y >> 15);
+                if w.player_on_foot()
+                    && self.target_pixels(p1, w).is_some_and(|[tx, ty, _]| {
+                        tx.abs_diff(px) < radius && ty.abs_diff(py) < radius
+                    })
+                {
+                    self.success(slot)
+                } else if self.timeout_over(slot) {
+                    self.failure(slot)
+                } else {
+                    Step::Stay
                 }
             }
             // AmiGTA1's GOTO checks the target's current X/Y block. Reaching
@@ -4634,6 +4656,68 @@ mod tests {
         frames(&mut v, &mut w, 1);
         assert_eq!(v.triggers[0].state, TriggerState::Started);
         assert!(jobs(&v).iter().any(|j| j.1 == 100));
+    }
+
+    #[test]
+    fn locate_section_102_waits_for_the_player_to_get_out_at_target_122() {
+        let mut v = vm("122 (9670,7075,256) FUTURE 41 768\n-1\n\
+            333 LOCATE 122 0 0 0 16\n334 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake {
+            at: Some((9670, 7075)),
+            car: Some(7),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 50);
+        assert_eq!(on(&v), (333, "LOCATE"));
+        w.car = None;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (334, "DONOWT"));
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn locate_uses_a_strict_square_in_original_pixels_around_the_target() {
+        // The DUMMY's block (10, 20) resolves to the corner (640, 1280).
+        for (p5, dx, dy, reached) in [
+            (0, -15, 15, true),
+            (0, 16, 0, false),
+            (16, 0, -16, false),
+            (32, 31, -31, true),
+            (32, 0, 32, false),
+            (1, 1, 0, false),
+            (1, 0, 0, true),
+            (-1, 0, 0, false),
+        ] {
+            let mut v = vm(&format!(
+                "3 (10,20,4) DUMMY 0 0\n-1\n\
+                1 LOCATE 3 8 9 2 {p5}\n8 DONOWT 0 0 0 0 0\n9 DONOWT 0 0 0 0 0\n-1\n"
+            ));
+            let mut w = Fake {
+                at: Some((640 + dx, 1280 + dy)),
+                ..Fake::default()
+            };
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v).0, if reached { 8 } else { 1 });
+            frames(&mut v, &mut w, 1);
+            assert_eq!(on(&v).0, if reached { 8 } else { 9 });
+            assert!(w.paid.is_empty());
+        }
+    }
+
+    #[test]
+    fn locate_rechecks_a_live_target_before_taking_the_timeout_branch() {
+        let mut v = vm("3 (100,100,4) FUTURECAR 18 0\n-1\n\
+            1 PARKED_ON 3 0 0 0 0\n2 LOCATE 3 8 -1 2 1\n8 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake {
+            at: Some((672, 672)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert_eq!(on(&v), (2, "LOCATE"));
+        w.made[0].at = (672 << 16, 672 << 16);
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (8, "DONOWT"));
+        assert!(w.paid.is_empty());
     }
 
     #[test]
