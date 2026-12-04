@@ -185,6 +185,14 @@ const DOOR_FRAME_DELAY: u8 = 15;
 /// axes.
 const DOOR_RADIUS: i32 = 2;
 
+/// How near a `PED_BACK` walker comes to his car's centre before he gets in,
+/// in the original's pixels: GTA8.EXE's took his mode 6 (in) 22 pixels from
+/// the taxi's, at its back door (`ped_back.probe`, docs/M6B_PROBES.md).
+const BOARD_REACH: i32 = 24;
+/// His pace there: 1.5 blocks a second, the nearest to the 1.4 GTA8.EXE's
+/// made (`ped_back.probe`).
+const BOARD_PACE: i32 = 3;
+
 /// A phone (object 0x28 in the style's object list, one for each `TELEPHONE`).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Phone {
@@ -418,6 +426,14 @@ pub struct Vm {
     /// GET_DRIVER_INFO aliases an occupied vehicle without spawning a pedestrian.
     #[serde(skip)]
     pub(crate) seated_drivers: BTreeMap<i32, u64>,
+    /// `PED_BACK`'s orders not carried out yet: a pedestrian's label, and
+    /// the label and serial of the car he walks to.
+    #[serde(skip)]
+    pub(crate) boarding: BTreeMap<i32, (i32, u64)>,
+    /// `PED_BACK`'s passengers by label, and the car each sits in. Like a
+    /// seated driver, he has no slot in the pedestrian pool while in it.
+    #[serde(skip)]
+    pub(crate) passengers: BTreeMap<i32, u64>,
     /// Five positional sound sources in original game pixels, in allocation order.
     #[serde(skip)]
     pub bank_alarms: [Option<[i32; 3]>; 5],
@@ -478,6 +494,8 @@ impl Vm {
             temporary_peds: Vec::new(),
             ped_serials: BTreeMap::new(),
             seated_drivers: BTreeMap::new(),
+            boarding: BTreeMap::new(),
+            passengers: BTreeMap::new(),
             park_car: None,
             clock: 0,
             events: Vec::new(),
@@ -836,6 +854,61 @@ impl Vm {
     /// animation counts its frame; every [`DOOR_FRAME_DELAY`] it steps, and
     /// on its last frame the door is open or shut, with
     /// the garage door's sound (sample 0x26).
+    /// `PED_BACK`'s walkers, each frame: one whose car has gone or been
+    /// written off stops where he is; one within [`BOARD_REACH`] of his car
+    /// gets in and leaves the pool, as a seated driver has; the rest go on
+    /// towards where it is now.
+    fn step_boarding(&mut self, w: &mut dyn ScriptWorld) {
+        let orders: Vec<_> = self.boarding.iter().map(|(&l, &o)| (l, o)).collect();
+        for (label, (car_label, car)) in orders {
+            let index = self.decl_index(label);
+            let slot = self
+                .decls
+                .get(index)
+                .and_then(|d| usize::try_from(d.handle).ok());
+            let serial = self.ped_serials.get(&label).copied();
+            let (Some(serial), Some([x, y, z])) = (serial, slot.and_then(|s| w.ped_pos(s))) else {
+                self.boarding.remove(&label);
+                continue;
+            };
+            if w.ped_dead(serial) {
+                self.boarding.remove(&label);
+                continue;
+            }
+            let Some((cx, cy)) = w.car_pos(car).filter(|_| w.car_health(car) > 0) else {
+                self.boarding.remove(&label);
+                w.ped_sendto(serial, [x >> 16, y >> 16, z >> 16], 0);
+                continue;
+            };
+            let reach = ((x - cx) >> 16).abs().max(((y - cy) >> 16).abs());
+            if reach > BOARD_REACH {
+                w.ped_sendto(serial, [cx >> 16, cy >> 16, z >> 16], BOARD_PACE);
+                continue;
+            }
+            w.ped_remove(serial);
+            self.boarding.remove(&label);
+            self.ped_serials.remove(&label);
+            self.decls[index].handle = -1;
+            self.passengers.insert(label, car);
+            if let Some(arrow) = &mut self.arrow
+                && slot.is_some_and(|s| arrow.follows == Follows::Ped(s))
+            {
+                arrow.follows = Follows::Driver(car);
+            }
+            self.log.push(format!(
+                "mission: pedestrian {label} gets into car {car_label}"
+            ));
+        }
+    }
+
+    /// The car a seated driver or a passenger sits in.
+    fn seat_of(&self, label: i32) -> Option<u64> {
+        self.seated_drivers
+            .get(&label)
+            .or_else(|| self.passengers.get(&label))
+            .copied()
+    }
+
     fn step_doors(&mut self, w: &mut dyn ScriptWorld) {
         for k in 0..self.doors.len() {
             let d = &mut self.doors[k];
@@ -991,10 +1064,13 @@ impl Vm {
         let [x, y, z] = original_pixels(d);
         let live = match d.kind {
             Some(DeclKind::Player) => Some(w.player_view().at),
-            Some(DeclKind::Ped) => self.seated_drivers.get(&d.label).and_then(|&car| {
-                w.driver_model(car)?;
-                w.car_pos(car)
-            }),
+            Some(DeclKind::Ped) => match self.passengers.get(&d.label) {
+                Some(&car) => w.car_pos(car),
+                None => self.seated_drivers.get(&d.label).and_then(|&car| {
+                    w.driver_model(car)?;
+                    w.car_pos(car)
+                }),
+            },
             Some(DeclKind::Car) => self.bound_car(index).and_then(|i| w.car_pos(self.cars[i])),
             _ => None,
         };
@@ -1076,6 +1152,7 @@ impl Vm {
     pub fn run_frame(&mut self, w: &mut dyn ScriptWorld) {
         self.run_events(w);
         self.step_doors(w);
+        self.step_boarding(w);
         for (index, crane) in self.cranes.iter_mut().enumerate() {
             crane.tick(index, w);
         }
@@ -1117,6 +1194,15 @@ impl Vm {
     /// declaration's z, so a fixed point never passes the test.
     fn place_arrow(&mut self, w: &dyn ScriptWorld) {
         use ppc_fixed::dos_trig::{cos, sin, towards};
+        // A passenger's car needs no driver to be followed.
+        let carries = |car: u64| self.passengers.values().any(|&c| c == car);
+        let held = match self.arrow {
+            Some(Arrow {
+                follows: Follows::Driver(car),
+                ..
+            }) => carries(car),
+            _ => false,
+        };
         let Some(arrow) = &mut self.arrow else {
             return;
         };
@@ -1132,7 +1218,8 @@ impl Vm {
             }
         }
         if let Follows::Driver(car) = arrow.follows {
-            let Some((x, y)) = w.driver_model(car).and_then(|_| w.car_pos(car)) else {
+            let seated = held || w.driver_model(car).is_some();
+            let Some((x, y)) = w.car_pos(car).filter(|_| seated) else {
                 arrow.at = None;
                 return;
             };
@@ -1417,6 +1504,13 @@ impl Vm {
     /// has taken. Fleet serials remain stable for scheduled removal events.
     fn clean_up(&mut self, w: &mut dyn ScriptWorld) {
         self.bank_alarms.fill(None);
+        // The temporary go with their cars too.
+        let temporary = |label: &i32, decls: &[Decl], labels: &BTreeMap<i32, usize>| {
+            labels.get(label).is_some_and(|&i| decls[i].flag == 0)
+        };
+        let (decls, labels) = (&self.decls, &self.decl_labels);
+        self.boarding.retain(|l, _| !temporary(l, decls, labels));
+        self.passengers.retain(|l, _| !temporary(l, decls, labels));
         for serial in self.temporary_peds.drain(..) {
             w.ped_remove(serial);
         }
@@ -1562,7 +1656,7 @@ impl Vm {
         match d.kind {
             Some(DeclKind::Player) => w.player_health() == 0,
             Some(DeclKind::Ped) => {
-                if let Some(&car) = self.seated_drivers.get(&d.label) {
+                if let Some(car) = self.seat_of(d.label) {
                     w.car_health(car) == 0
                 } else {
                     self.ped_serials
@@ -1588,7 +1682,7 @@ impl Vm {
         if d.kind != Some(DeclKind::Ped) {
             return true;
         }
-        if self.seated_drivers.contains_key(&d.label) {
+        if self.seat_of(d.label).is_some() {
             return false;
         }
         let Some(&serial) = self.ped_serials.get(&d.label) else {
@@ -1596,9 +1690,7 @@ impl Vm {
         };
         let by = match self.decls.get(self.decl_index(killer)) {
             Some(k) if k.kind == Some(DeclKind::Player) => Killer::Player,
-            Some(k)
-                if k.kind == Some(DeclKind::Ped) && !self.seated_drivers.contains_key(&k.label) =>
-            {
+            Some(k) if k.kind == Some(DeclKind::Ped) && self.seat_of(k.label).is_none() => {
                 match self.ped_serials.get(&k.label) {
                     Some(&s) => Killer::Ped(s),
                     None => return false,
@@ -1961,6 +2053,13 @@ impl Vm {
                 }
                 self.success(slot)
             }
+            // BANK_ROBBERY: the heat and four heads; pays p5, takes p2.
+            // Its car (p1) and alarm (p4) change nothing ported.
+            Op::BankRobbery => {
+                w.bank_robbery();
+                self.log.push("mission: bank robbery".into());
+                self.paid(slot, w)
+            }
             Op::BankAlarmOff => {
                 if let Some(d) = self.decls.get(self.decl_index(p1))
                     && let Some(source) = self.bank_alarms.get_mut(d.second as usize)
@@ -1986,6 +2085,8 @@ impl Vm {
                 d.kind = Some(DeclKind::Ped);
                 d.handle = ped as i32;
                 self.seated_drivers.remove(&d.label);
+                self.passengers.remove(&d.label);
+                self.boarding.remove(&d.label);
                 self.ped_serials.insert(d.label, serial);
                 if d.flag == 0 {
                     self.temporary_peds.push(serial);
@@ -2012,6 +2113,8 @@ impl Vm {
                 d.kind = Some(DeclKind::Ped);
                 d.handle = -1; // A seated driver has no pedestrian pool slot.
                 self.ped_serials.remove(&p4);
+                self.passengers.remove(&p4);
+                self.boarding.remove(&p4);
                 self.seated_drivers.insert(p4, car);
                 self.paid(slot, w)
             }
@@ -2079,6 +2182,34 @@ impl Vm {
                     .push(format!("mission: pedestrian {p1} becomes type {p4}"));
                 self.success(slot)
             }
+            // PED_BACK car _ _ ped: p4's pedestrian walks to p1's car and
+            // gets in by its back door (step_boarding); the scripts wait for
+            // that with IS_PED_IN_CAR. It takes p2 at once, as GTA8.EXE's
+            // did (`ped_back.probe`); p3 when either is not there to do it,
+            // and a car with no back door is the original's fatal error.
+            Op::PedBack => {
+                let label = self.decls.get(self.decl_index(p4)).map(|d| d.label);
+                if label.is_some_and(|l| self.passengers.contains_key(&l)) {
+                    return self.paid(slot, w);
+                }
+                let car = self.bound_car(self.decl_index(p1)).map(|i| self.cars[i]);
+                let serial = label.and_then(|l| self.ped_serials.get(&l).copied());
+                let (Some(car), Some(label), Some(serial)) = (car, label, serial) else {
+                    return self.failure(slot);
+                };
+                if w.ped_dead(serial) || w.car_health(car) == 0 {
+                    return self.failure(slot);
+                }
+                if !w.car_back_door(car) {
+                    return Step::Wait(
+                        "PED_BACK into a car with no back door: the original stops here (error 224.254)",
+                    );
+                }
+                self.boarding.insert(label, (p1, car));
+                self.log
+                    .push(format!("mission: pedestrian {p4} goes to car {p1}"));
+                self.paid(slot, w)
+            }
             // ARROWPED reads the raw slot even before PED_ON. A handle of
             // -1 leaves the existing marker alone. Both setters restart the
             // easing, pay p5 and take p2.
@@ -2086,7 +2217,7 @@ impl Vm {
                 let index = self.decl_index(p1);
                 let follows = if op == Op::Arrowped {
                     self.decls.get(index).and_then(|d| {
-                        if let Some(&car) = self.seated_drivers.get(&d.label) {
+                        if let Some(car) = self.seat_of(d.label) {
                             return Some(Follows::Driver(car));
                         }
                         let handle = if d.kind == Some(DeclKind::Dummy) {
@@ -2129,10 +2260,13 @@ impl Vm {
                 let target = self.decls.get(self.decl_index(p1));
                 let model = match target.and_then(|d| d.kind) {
                     Some(DeclKind::Player) => w.player_in_car(),
-                    Some(DeclKind::Ped) => self
-                        .seated_drivers
-                        .get(&p1)
-                        .and_then(|&car| w.driver_model(car)),
+                    Some(DeclKind::Ped) => match self.passengers.get(&p1) {
+                        Some(&car) => w.car_model(car),
+                        None => self
+                            .seated_drivers
+                            .get(&p1)
+                            .and_then(|&car| w.driver_model(car)),
+                    },
                     _ => None,
                 };
                 match model {
@@ -2840,6 +2974,21 @@ impl Vm {
                 h.bytes(&serial.to_le_bytes());
             }
         }
+        if !self.boarding.is_empty() {
+            h.bytes(b"BRD1");
+            for (&label, &(car, serial)) in &self.boarding {
+                h.i32(label);
+                h.i32(car);
+                h.bytes(&serial.to_le_bytes());
+            }
+        }
+        if !self.passengers.is_empty() {
+            h.bytes(b"PAS1");
+            for (&label, &serial) in &self.passengers {
+                h.i32(label);
+                h.bytes(&serial.to_le_bytes());
+            }
+        }
         for &serial in &self.temporary_peds {
             h.bytes(&serial.to_le_bytes());
         }
@@ -3047,6 +3196,11 @@ mod tests {
         killers: Vec<(u64, Killer)>,
         /// What `ped_type` was asked, in order.
         ped_types: Vec<(u64, i32, PedGoal)>,
+        /// Where `ped_sendto` sent whom, in order.
+        sent: Vec<(u64, [i32; 3])>,
+        /// Pedestrians `ped_remove` took away.
+        removed: Vec<u64>,
+        robberies: usize,
     }
 
     /// A car `car_on` made: its handle, what it was asked for, and where it
@@ -3105,6 +3259,9 @@ mod tests {
         fn inc_heads(&mut self, count: i32) {
             self.head_increments.push(count);
         }
+        fn bank_robbery(&mut self) {
+            self.robberies += 1;
+        }
         fn drop_wanted_level(&mut self) {
             self.wanted = false;
         }
@@ -3144,10 +3301,15 @@ mod tests {
         fn ped_killer(&self, serial: u64) -> Option<Killer> {
             self.killers.iter().find(|k| k.0 == serial).map(|k| k.1)
         }
-        fn ped_remove(&mut self, _: u64) {}
+        fn ped_remove(&mut self, serial: u64) {
+            self.removed.push(serial);
+        }
         fn ped_remap(&mut self, _: u64, _: i32) {}
         fn ped_type(&mut self, serial: u64, ty: i32, goal: PedGoal) {
             self.ped_types.push((serial, ty, goal));
+        }
+        fn ped_sendto(&mut self, serial: u64, at: [i32; 3], _: i32) {
+            self.sent.push((serial, at));
         }
         fn car_on(&mut self, model: i32, block: [i32; 3], turn: i32) -> Option<u64> {
             if self.no_room {
@@ -3170,6 +3332,14 @@ mod tests {
         }
         fn driver_model(&self, _: u64) -> Option<u8> {
             None
+        }
+        fn car_model(&self, car: u64) -> Option<u8> {
+            let c = self.made.iter().find(|c| c.handle == car)?;
+            u8::try_from(c.model).ok()
+        }
+        fn car_back_door(&self, car: u64) -> bool {
+            // The taxi, as in the style's table; the Bulldog has none.
+            self.car_model(car) == Some(22)
         }
         fn car_pos(&self, car: u64) -> Option<(i32, i32)> {
             self.made.iter().find(|c| c.handle == car).map(|c| c.at)
@@ -4870,6 +5040,121 @@ mod tests {
         frames(&mut v, &mut w, 4);
         assert_eq!(on(&v), (2, "DONOWT"));
         assert!(w.ped_types.is_empty());
+    }
+
+    #[test]
+    fn ped_back_walks_him_to_the_taxi_and_seats_him_for_good() {
+        // [1]'s shape: `333 PED_BACK 253 0 400 252`, then the poll. 20 is a
+        // taxi (it has a back door), 21 a Bulldog, 22 a car never made,
+        // 267 the man PED_ON makes (serial 9001), 268 one never made.
+        let decls = "2 1 (6,9,1) PLAYER 84 256\n\
+             20 1 (7,9,4) PARKED 22 0\n\
+             21 1 (9,9,4) PARKED 31 0\n\
+             22 (8,9,4) FUTURECAR 22 0\n\
+             267 1 (2915,2395,256) FUTUREPED 0 0\n\
+             268 1 (3000,2400,256) FUTUREPED 0 0\n-1\n\
+             0 PED_ON 267 0 0 146 0\n";
+        let script = |args: &str| {
+            vm(&format!(
+                "{decls}1 PED_BACK {args} 0\n2 IS_PED_IN_CAR 267 3 2 22 0\n\
+                 3 DONOWT 0 0 0 0 0\n9 DONOWT 0 0 0 0 0\n-1\n"
+            ))
+        };
+        let taxi = [7 * 64 + 32, 9 * 64 + 32];
+        let mut v = script("20 0 9 267");
+        let mut w = Fake {
+            spawns_peds: true,
+            ped: Some([(taxi[0] + 100) << 16, taxi[1] << 16, 254 << 16]),
+            ..Fake::default()
+        };
+        v.place_parked(&mut w);
+        frames(&mut v, &mut w, 4);
+        // An order, not a wait: the poll waits for him.
+        assert_eq!(on(&v), (2, "IS_PED_IN_CAR"));
+        assert!(w.sent.contains(&(9001, [taxi[0], taxi[1], 254])));
+        assert!(w.removed.is_empty());
+        assert!(
+            v.drain_log()
+                .iter()
+                .any(|l| l == "mission: pedestrian 267 goes to car 20")
+        );
+        // 22 pixels off, at the back door, he is in.
+        w.ped = Some([(taxi[0] + 22) << 16, taxi[1] << 16, 254 << 16]);
+        frames(&mut v, &mut w, 2);
+        assert_eq!(w.removed, vec![9001]);
+        assert_eq!(on(&v), (3, "DONOWT"));
+        assert_eq!(v.passengers, BTreeMap::from([(267, 7000)]));
+        assert!(v.ped_serials.is_empty() && v.boarding.is_empty());
+        assert!(
+            v.drain_log()
+                .iter()
+                .any(|l| l == "mission: pedestrian 267 gets into car 20")
+        );
+        // Where he is is where the taxi is, and he dies with it.
+        w.made[0].at = (1000 << 16, 2000 << 16);
+        assert_eq!(v.target_pixels(267, &w), Some([1000, 2000, 256]));
+        assert!(!v.destroyed(267, &w));
+        w.made[0].health = 0;
+        assert!(v.destroyed(267, &w));
+
+        // Nobody to send, or no car to send him to: p3.
+        for args in ["20 0 9 268", "22 0 9 267"] {
+            let mut v = script(args);
+            let mut w = Fake {
+                spawns_peds: true,
+                ..Fake::default()
+            };
+            v.place_parked(&mut w);
+            frames(&mut v, &mut w, 4);
+            assert_eq!(on(&v), (9, "DONOWT"), "{args}");
+            assert!(w.sent.is_empty(), "{args}");
+        }
+        // A car with no back door is the original's fatal error.
+        let mut v = script("21 0 9 267");
+        let mut w = Fake {
+            spawns_peds: true,
+            ..Fake::default()
+        };
+        v.place_parked(&mut w);
+        frames(&mut v, &mut w, 4);
+        assert_eq!(on(&v), (1, "PED_BACK"));
+        assert!(v.boarding.is_empty());
+    }
+
+    #[test]
+    fn ped_back_lets_him_stop_when_the_taxi_is_written_off() {
+        let mut v = vm("20 1 (7,9,4) PARKED 22 0\n\
+             267 1 (2915,2395,256) FUTUREPED 0 0\n-1\n\
+             0 PED_ON 267 0 0 146 0\n1 PED_BACK 20 0 0 267 0\n2 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake {
+            spawns_peds: true,
+            ped: Some([600 << 16, 608 << 16, 254 << 16]),
+            ..Fake::default()
+        };
+        v.place_parked(&mut w);
+        frames(&mut v, &mut w, 3);
+        assert_eq!(v.boarding.len(), 1);
+        w.made[0].health = 0;
+        w.sent.clear();
+        frames(&mut v, &mut w, 1);
+        assert!(v.boarding.is_empty() && v.passengers.is_empty());
+        // Sent to where he stands: he stops there.
+        assert_eq!(w.sent, vec![(9001, [600, 608, 254])]);
+        assert!(w.removed.is_empty());
+    }
+
+    #[test]
+    fn bank_robbery_pays_and_takes_p2() {
+        let mut v = vm(
+            "-1\n0 BANK_ROBBERY -1 0 0 0 7\n1 BANK_ROBBERY 253 -1 -1 241 0\n\
+             2 DONOWT 0 0 0 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 4);
+        assert_eq!(w.robberies, 2);
+        assert_eq!(w.paid, vec![7]);
+        // [202]'s `2479 BANK_ROBBERY 279 -1 -1`: p2 of -1 ends the process.
+        assert!(jobs(&v).is_empty());
     }
 
     #[test]

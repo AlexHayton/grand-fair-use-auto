@@ -120,7 +120,7 @@ AmiGTA1 references are to `native/` in a sibling `../AmiGTA1` checkout.
 | SPECIFIC_DOOR remap (5th number)              | ✓                  | none    | —   | M1  | `parse_line` keeps 4 numbers                                                                                                |
 | First job of each level                       | ✓                  | full    | —   | M7  | `threejobs`, `sa1`, `vc1`… scripts                                                                                          |
 | Every job of every chapter                    | ✓                  | none    | —   | M7  | only first jobs played through                                                                                              |
-| Cranes, garages, doors, bank robbery          | ✓                  | full    | —   | M7  | in `gta_main.c`                                                                                                             |
+| Cranes, garages, doors, bank robbery          | ✓                  | full    | wip | M7  | in `gta_main.c`. `BANK_ROBBERY` gives +1,000 heat and four heads; `PED_BACK` walks the robber into the getaway car's back door (`ped_back.probe`), and Liberty City's bank job plays through (`mission_job2_bank.txt`) |
 | Races (checkpoints, win/lose)                 | ✓ multiplayer only | n/a     | n/a | —   | the "Canonball Run" sections [1002]–[1004] etc. are multiplayer; FXT `win_race`, `lost_race`. Out of scope with multiplayer |
 | HUD (cop heads, pager, brief box, cards)      | ✓                  | full    | —   | M7  | `gta_hud.c`                                                                                                                 |
 

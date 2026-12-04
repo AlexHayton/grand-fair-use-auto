@@ -377,6 +377,14 @@ macro_rules! checkpoint_fields {
                         bytes.extend_from_slice(b"DRV1");
                         bincode::options().serialize_into(&mut bytes, &vm.seated_drivers)?;
                     }
+                    if !vm.boarding.is_empty() {
+                        bytes.extend_from_slice(b"BRD1");
+                        bincode::options().serialize_into(&mut bytes, &vm.boarding)?;
+                    }
+                    if !vm.passengers.is_empty() {
+                        bytes.extend_from_slice(b"PAS1");
+                        bincode::options().serialize_into(&mut bytes, &vm.passengers)?;
+                    }
                 }
                 // Who killed the named dead, after the mission's tails.
                 if !self.peds.killers.is_empty() {
@@ -421,6 +429,14 @@ macro_rules! checkpoint_fields {
                         if let Some(mut drivers) = input.strip_prefix(b"DRV1") {
                             vm.seated_drivers = codec.deserialize_from(&mut drivers)?;
                             input = drivers;
+                        }
+                        if let Some(mut boarding) = input.strip_prefix(b"BRD1") {
+                            vm.boarding = codec.deserialize_from(&mut boarding)?;
+                            input = boarding;
+                        }
+                        if let Some(mut passengers) = input.strip_prefix(b"PAS1") {
+                            vm.passengers = codec.deserialize_from(&mut passengers)?;
+                            input = passengers;
                         }
                     } else if input.is_empty() {
                         // Older VMs loaded FUTUREPED with an empty handle.

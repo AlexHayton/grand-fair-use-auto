@@ -151,6 +151,13 @@ them.
     stops the car and rebinds all names for the driver to one pedestrian at
     the left door. When the pedestrian pool is full the command retries.
     An empty car takes p3. An already dismounted pedestrian takes paid success.
+  - `PED_BACK` sends the made pedestrian p4 to car p1. He walks there and
+    gets in by its back door as a passenger, and the scripts wait with
+    `IS_PED_IN_CAR`. It takes p2 at once. If he or the car is missing, it
+    takes p3. A car with no back door is the original's fatal error 224.254
+    (`MISSION_VM.md`).
+  - `BANK_ROBBERY` adds 1,000 heat and sets four cop heads, pays p5 and
+    takes p2.
   - doors: `DOOR_ON` enables automatic operation for garage doors and barriers,
     including their vehicle checks. `DOOR_OFF` disables it.
     `OPEN_DOOR` starts opening them immediately, and `CLOSE_DOOR` closes them.
@@ -209,7 +216,7 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 61 of them, 17158 of the 20130 lines (85.2%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 63 of them, 17189 of the 20130 lines (85.3%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 26 of them, 3554 of the 4568 lines (77.8%).
 
@@ -298,7 +305,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  73 | `OPEN_DOOR`                |    21 |   0 |   6 |     8 |     7 |     0 |     0 | yes     |
 | 124 | `SET_PED_SPEED`            |    20 |   2 |   2 |     5 |     1 |     2 |     8 |         |
 | 118 | `PED_POLICE`               |    19 |   0 |   0 |     6 |    10 |     3 |     0 |         |
-|  40 | `PED_BACK`                 |    18 |   4 |   4 |     2 |     0 |     4 |     4 |         |
+|  40 | `PED_BACK`                 |    18 |   4 |   4 |     2 |     0 |     4 |     4 | yes     |
 |  81 | `BANK_ALARM_OFF`           |    16 |   9 |   1 |     1 |     0 |     5 |     0 | yes     |
 |  11 | `MAKEOBJ`                  |    16 |   0 |   0 |    10 |     2 |     4 |     0 |         |
 | 113 | `SET_NO_COLLIDE`           |    15 |   0 |   0 |     0 |     5 |     5 |     5 |         |
@@ -306,7 +313,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 | 149 | `IS_PED_STUNNED`           |    14 |   0 |   0 |     8 |     1 |     0 |     5 |         |
 |  99 | `SET_KILLTRIG`             |    14 |   0 |   0 |     3 |     0 |     7 |     4 |         |
 |  94 | `UNFREEZE_ENTER`           |    14 |   5 |   4 |     0 |     5 |     0 |     0 |         |
-|  76 | `BANK_ROBBERY`             |    13 |   3 |   3 |     1 |     5 |     1 |     0 |         |
+|  76 | `BANK_ROBBERY`             |    13 |   3 |   3 |     1 |     5 |     1 |     0 | yes     |
 |  48 | `DO_MODEL`                 |    12 |   0 |   1 |     2 |     3 |     3 |     3 |         |
 |  87 | `EXPL_PED`                 |    12 |   0 |   0 |     6 |     3 |     1 |     2 |         |
 |  16 | `MPHONE`                   |    12 |   1 |   1 |     2 |     2 |     3 |     3 | yes     |

@@ -167,6 +167,9 @@ pub trait ScriptWorld {
     fn pay(&mut self, points: i32);
     fn score(&self) -> i64;
     fn inc_heads(&mut self, count: i32);
+    /// `BANK_ROBBERY`: the heat and four heads
+    /// ([`crate::score::Score::bank_robbery`]).
+    fn bank_robbery(&mut self);
     fn drop_wanted_level(&mut self);
     fn add_life(&mut self);
     fn player_train(&self) -> Option<usize>;
@@ -196,6 +199,10 @@ pub trait ScriptWorld {
     /// pedestrian with this serial takes the script's type `ty`, after
     /// `goal` ([`crate::peds::Peds::change_type`]).
     fn ped_type(&mut self, serial: u64, ty: i32, goal: PedGoal);
+    /// `PED_BACK`'s walk: the mission pedestrian with this serial walks to
+    /// `at`, in the original's whole pixels, keeping his type and his gun;
+    /// at `pace` ([`crate::peds::Peds::set_speed`]), or his own with 0.
+    fn ped_sendto(&mut self, serial: u64, at: [i32; 3], pace: i32);
     /// Current position of a pedestrian slot in original 16.16 pixels.
     fn ped_pos(&self, slot: usize) -> Option<[i32; 3]>;
     /// `DESTROY`'s test: is the mission pedestrian with this serial dead
@@ -217,6 +224,13 @@ pub trait ScriptWorld {
 
     /// Model of the traffic car if an NPC occupies its driver seat.
     fn driver_model(&self, car: u64) -> Option<u8>;
+    /// Car `car`'s model wherever it is: standing, in traffic, being got
+    /// into or driven. `None` once it is gone.
+    fn car_model(&self, car: u64) -> Option<u8>;
+    /// Has car `car` a back door, a second door in the style's car table?
+    /// `PED_BACK` puts its passenger in through it (a taxi has one, a
+    /// Bulldog none).
+    fn car_back_door(&self, car: u64) -> bool;
     fn driver_out(&mut self, car: u64) -> DriverExit;
 
     /// Where car `car` is now, in the original's pixels, 16.16; while he
@@ -404,6 +418,11 @@ impl ScriptWorld for World {
         }
     }
 
+    fn bank_robbery(&mut self) {
+        let line = self.score.bank_robbery();
+        self.say(line);
+    }
+
     fn drop_wanted_level(&mut self) {
         if let Some(line) = self.score.clear_heat() {
             self.say(line);
@@ -505,6 +524,14 @@ impl ScriptWorld for World {
         self.peds.take_mission(serial);
     }
 
+    fn ped_sendto(&mut self, serial: u64, [x, y, _]: [i32; 3], pace: i32) {
+        if pace > 0 {
+            self.peds.set_speed(serial, pace);
+        }
+        self.peds
+            .mission_ai(serial, 2, i64::from(x) << 15, i64::from(y) << 15, false);
+    }
+
     fn ped_pos(&self, slot: usize) -> Option<[i32; 3]> {
         let p = self.peds.p.get(slot).filter(|p| p.alive)?;
         let ground = self.map.ground_z(p.x as i32, p.y as i32, p.layer);
@@ -563,6 +590,14 @@ impl ScriptWorld for World {
         self.cars
             .get(self.traffic.driven_model(car)?)
             .map(|c| c.model)
+    }
+
+    fn car_model(&self, car: u64) -> Option<u8> {
+        self.car_info(car).map(|c| c.model)
+    }
+
+    fn car_back_door(&self, car: u64) -> bool {
+        self.car_info(car).is_some_and(|c| c.doors.len() >= 2)
     }
 
     fn driver_out(&mut self, serial: u64) -> DriverExit {
@@ -821,6 +856,23 @@ impl World {
         f(&mut b);
         self.map.set_block(x, y, z, b);
     }
+    /// Car `car`'s entry in the style's car table, wherever the car is.
+    fn car_info(&self, car: u64) -> Option<&ppc_formats::style::CarInfo> {
+        if let crate::world::Doing::Entering(e) = &self.doing
+            && e.serial == car
+        {
+            return self.cars.get(e.car.model);
+        }
+        if let Some(d) = self.driven.as_ref().filter(|d| d.serial == car) {
+            return self.cars.iter().find(|c| c.model == d.veh.model_id);
+        }
+        let n = self.traffic.n;
+        let c = self.traffic.cars[..n]
+            .iter()
+            .find(|c| car != 0 && !c.done && c.serial == car)?;
+        self.cars.get(c.model)
+    }
+
     /// His car while he sits at its wheel with the door shut: GTA8.EXE's
     /// player state 0.
     fn at_wheel(&self) -> Option<&crate::cars::Driven> {

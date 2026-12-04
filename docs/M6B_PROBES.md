@@ -438,6 +438,20 @@ Because `tools/dosprobe/run.py` mounts the owner's game folder under DOSBox-X wi
     - **Height:** a ped on the pavement reads z = 254 px at record +0x8b (`/0x400000`, as x and y): 2 px above the floor of layer 2 counted from the bottom, the layer ppc-sim's player walks in. The stock `256` means that floor.
   - **ppc-sim:** `Vm::place_peds` makes them at the mission's start, after the `PARKED` cars, then gives each his type (a follower his leader). `PED_ON`'s height was off by one layer (`256` gave layer 1, under the street), so script peds could not walk; it now gives layer 2, and `ped_pos` reads 254 there. A script ped put in the water goes under, and the script counts him dead from then. Synthetic test `ped_declarations_stand_from_the_start_as_the_originals_do` replays this level.
 
+- [x] **PED_BACK**
+  - What the original does with `PED_BACK <car> <p2> <p3> <ped>`, Liberty City job 2's `333 PED_BACK 253 0 400 252` (Jimmy and the cab outside the bank). Every stock use is followed by an `IS_PED_IN_CAR` poll on the ped.
+  - **Overlay:** `cargo run -p ppc-tool -- probe-overlay ped_back --out tools/dosprobe/build/overlays/ped_back`. The `getin` layout, so `mission_incar.probe`'s boarding times hold, with a taxi (model 22) east of the player and a `FUTUREPED` (remap 147) two blocks east of it. Once the player is in, the script orders the ped into the taxi. The score keeps bits: 10 for `p2`, 100 for `p3`, 1,000 once `IS_PED_IN_CAR` sees him in, and 10,000 if it still does two seconds after the player got out.
+  - **Probe:** `tools/dosprobe/scripts/ped_back.probe`: the player boards at 17.1 s; RAM dumps every half second from 17.5 s to 24 s, and the player gets out at 24.3 s. Read them with `gta8.py peds`.
+  - **Measured:**
+    - **A car with no back door is fatal.** The first run used `getin`'s Bulldog (model 31, one door in the style's car table). GTA8.EXE stopped with `Error 224.254: Attempting to send a ped to car with no back door.` The taxi has two doors; the second is the back door.
+    - **An order, not a wait:** the process took `p2` at once (score 10), never `p3`.
+    - **He walks to the car:** AI type 52, mode 4. He walks at about 1.4 blocks a second (0.69 of a block in the half second between dumps).
+    - **He gets in at the back door:** mode 6 at 22 px east of the taxi's centre and 3 px north of it, on its right-hand side, beside the second door. `IS_PED_IN_CAR` already counts him then (score 1,010). The screenshot shows him in the door.
+    - **He leaves the pool:** half a second later his record is no longer in use, and he is not drawn.
+    - **He stays in** after the player gets out: `IS_PED_IN_CAR` still sees him two seconds later (score 11,010).
+  - **Not measured (guesses, docs/MISSION_VM.md):** a far car, a moving one, an empty one, and the car wrecked with him in it.
+  - **ppc-sim:** `Op::PedBack` and `Vm::step_boarding`. He walks at pace 3 (1.5 blocks a second, the nearest) to the car's centre and gets in within 24 px of it. A car with no back door is the original's error, so the process stops there. Synthetic test `ped_back_walks_him_into_the_taxi_and_he_stays_across_checkpoints` replays this level.
+
 - [ ] **Gang roles state machine (for M7)**
   - Document the original state machine for script-spawned gang AI types (`gta_peds.c:1111`; AmiGTA1 only decoded police roles) (`IMPLEMENTATION_PLAN.md`, `docs/PARITY.md`).
   - **Probe script:** `tools/dosprobe/scripts/gang_roles.probe`

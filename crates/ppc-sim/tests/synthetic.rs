@@ -658,6 +658,90 @@ fn change_ped_type_makes_gunmen_and_fleers_and_keeps_them_across_a_checkpoint() 
     }
 }
 
+/// A taxi: the style's model 22, which has a back door (a second door).
+fn taxi() -> CarInfo {
+    let door = |rpy, rpx| CarDoor {
+        rpy,
+        rpx,
+        object: 9,
+        delta: 7,
+    };
+    CarInfo {
+        model: 22,
+        width: 30,
+        length: 64,
+        doors: vec![door(23, 4), door(24, -7)],
+        ..saloon()
+    }
+}
+
+#[test]
+fn ped_back_walks_him_into_the_taxi_and_he_stays_across_checkpoints() {
+    // Job 2's `333 PED_BACK 253 0 400 252` and the poll after it, on the
+    // `ped_back` probe's layout: the man two blocks east of the taxi.
+    let text = format!(
+        "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+         2 1 (25,29,4) PLAYER 1 256\n20 1 (28,29,4) PARKED 22 0\n\
+         252 1 ({},{},256) FUTUREPED 0 0\n-1\n\
+         10 PED_ON 252 0 -1 147 0\n11 PED_BACK 20 0 9 252 0\n\
+         12 IS_PED_IN_CAR 252 13 12 22 1000\n13 DONOWT 0 0 0 0 0\n\
+         9 DONOWT 0 0 0 0 0\n-1\n",
+        px(30),
+        px(29),
+    );
+    let section = &ppc_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let fresh = || {
+        let cmp = Cmp::parse(&ped_arena().build()).unwrap();
+        let mut w = World::new(
+            SimMap::new(cmp, WallTiles::gta(1)),
+            vec![saloon(), bus(), taxi()],
+            SimView::GAME,
+            south(25, 29),
+        );
+        w.load_section(section);
+        assert!(w.start_mission());
+        w.drain_log();
+        w
+    };
+    let at = |w: &World| w.mission.as_ref().unwrap().running()[0].1;
+    let mut w = fresh();
+    run(&mut w, Buttons::NONE, 10);
+    assert!(log_has(&mut w, "pedestrian 252 goes to car 20"));
+    assert_eq!(at(&w), 12, "an order: the poll waits for him");
+    let (x0, _) = ped_block(&w, 252);
+    run(&mut w, Buttons::NONE, 20);
+    let (x1, _) = ped_block(&w, 252);
+    assert!(x1 < x0, "he walks to the taxi: {x0} -> {x1}");
+    // Saved on his way, he still gets there.
+    let walking = w.checkpoint().unwrap();
+    let mut w = fresh();
+    w.restore_checkpoint(&walking).unwrap();
+    w.drain_log();
+    run(&mut w, Buttons::NONE, 200);
+    assert!(log_has(&mut w, "pedestrian 252 gets into car 20"));
+    assert_eq!(at(&w), 13);
+    assert_eq!(w.score.score, 1000);
+    let vm = w.mission.as_ref().unwrap();
+    assert_eq!(vm.decls.iter().find(|d| d.label == 252).unwrap().handle, -1);
+    assert!(
+        !w.peds.p.iter().any(|p| p.alive && p.remap == 147),
+        "out of the pool while he sits in it"
+    );
+    // Saved in his seat, he is still in it.
+    let seated = w.checkpoint().unwrap();
+    let mut w = fresh();
+    w.restore_checkpoint(&seated).unwrap();
+    assert_eq!(
+        w.checkpoint().unwrap(),
+        seated,
+        "PAS1 comes back as it went"
+    );
+    assert!(
+        !w.peds.p.iter().any(|p| p.alive && p.remap == 147),
+        "and he is not put back on the street"
+    );
+}
+
 #[test]
 fn destroy_pays_once_the_spawned_pedestrian_is_killed() {
     use ppc_sim::mission::Vm;

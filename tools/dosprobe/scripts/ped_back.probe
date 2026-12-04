@@ -1,0 +1,45 @@
+# What PED_BACK does in GTA8.EXE (the `ped_back` overlay; docs/M6B_PROBES.md,
+# PED_BACK). The player gets into the Bulldog as mission_incar.probe does; the
+# script then orders the pedestrian two blocks east into it. He gets out again
+# at 24.3 s.
+#
+#     cargo run -p ppc-tool -- probe-overlay ped_back --out tools/dosprobe/build/overlays/ped_back
+#     python3 tools/dosprobe/run.py --overlay tools/dosprobe/build/overlays/ped_back \
+#         --script tools/dosprobe/scripts/ped_back.probe --out tools/dosprobe/out/ped_back \
+#         --cycles 150000 --fast
+#     python3 tools/dosprobe/gta8.py peds tools/dosprobe/out/ped_back/*.bin
+#
+# The dumps give the pedestrian's mode, whether his record is in use and where
+# he is, every half second; the score holds the bits (10: p2, 100: p3, 1000:
+# he is in, 10000: still in two seconds after the player got out).
+3500 tap esc 80
++2000 tap enter 80
++3000 tap enter 80
++1500 tap enter 80
+
+17000 shot start
+17130 tap enter 70
+17500 memdump b175 0 a00000
+18000 memdump b180 0 a00000
+18500 memdump b185 0 a00000
+18501 shot s185
+19000 memdump b190 0 a00000
+19500 memdump b195 0 a00000
+19501 shot s195
+20000 memdump b200 0 a00000
+20500 memdump b205 0 a00000
+20501 shot s205
+21000 memdump b210 0 a00000
+21500 memdump b215 0 a00000
+22000 memdump b220 0 a00000
+22001 shot s220
+23000 memdump b230 0 a00000
+24000 memdump b240 0 a00000
+24001 shot s240
+24300 tap enter 70
+25000 memdump b250 0 a00000
+25001 shot s250
+26000 memdump b260 0 a00000
+27500 memdump b275 0 a00000
+27501 shot s275
+28000 quit

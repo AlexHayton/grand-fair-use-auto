@@ -776,6 +776,56 @@ fn build_ped_decls() -> Result<GeneratedOverlay> {
     })
 }
 
+/// What `PED_BACK` does (docs/M6B_PROBES.md, PED_BACK): `getin`'s layout,
+/// so `mission_incar.probe`'s boarding times hold, with a taxi for its
+/// Bulldog and a pedestrian two blocks east of it. Once the player is in it the script orders
+/// him into it. The score keeps the bits: 10 for `p2`, 100 for `p3`, 1000
+/// once `IS_PED_IN_CAR` sees him in, and 10000 if it still does two seconds
+/// after the player got out.
+fn build_ped_back() -> Result<GeneratedOverlay> {
+    let mut b = fill_arena(|x, y| {
+        if (124..=130).contains(&x) && (124..=132).contains(&y) {
+            Cell::Road
+        } else {
+            Cell::Pavement
+        }
+    });
+    let (cmp_bytes, cmp) = finish_cmp(&mut b, "Probe PED_BACK")?;
+    let ped = format!("20 1 ({},{},256) FUTUREPED 0 0", px(130), px(128));
+    let ini_bytes = build_mission_ini_with_cmds(
+        "Probe PED_BACK",
+        &[
+            // A taxi, as in job 2: a car with no back door is the
+            // original's error 224.254 ("Attempting to send a ped to car
+            // with no back door").
+            "1 1 (128,128,4) PARKED 22 0",
+            "5 1 (127,128,4) PLAYER 1 256",
+            "9 1 (127,128,4) TRIGGER 100 1",
+            &ped,
+        ],
+        &[
+            "0 DONOWT 0 0 0 0 0",
+            "100 DISABLE 9 0 0 0 0",
+            "101 PED_ON 20 0 -1 147 0",
+            "102 IS_PED_IN_CAR 5 103 102 -1 0",
+            "103 PED_BACK 1 104 105 20 0",
+            "104 ARROW_OFF 0 106 0 0 10",
+            "105 ARROW_OFF 0 106 0 0 100",
+            "106 IS_PED_IN_CAR 20 107 106 -1 1000",
+            // He waits while the player stays in, then two seconds more.
+            "107 IS_PED_IN_CAR 5 107 108 -1 0",
+            "108 SURVIVE 0 0 0 47 0",
+            "109 IS_PED_IN_CAR 20 110 110 -1 10000",
+            "110 DONOWT 0 0 0 0 0",
+        ],
+    )?;
+    Ok(GeneratedOverlay {
+        cmp_bytes,
+        ini_bytes,
+        cmp,
+    })
+}
+
 /// The AI type, mode and score a `CHANGE_PED_TYPE` type gives
 /// (docs/M6B_PROBES.md, CHANGE_PED_TYPE numbering and score). Three
 /// pedestrians are made at the start, three blocks east of the player, 6
@@ -1287,10 +1337,11 @@ pub fn probe_overlay(preset: &str, out: &Path) -> Result<()> {
         "tank_turn" => build_tank_turn()?,
         "camera_runway" => build_camera_runway()?,
         "ped_decls" => build_ped_decls()?,
+        "ped_back" => build_ped_back()?,
         _ => match ped_score_preset(preset) {
             Some(built) => built?,
             None => bail!(
-                "unknown probe overlay preset {preset:?} (available: arena, corners, shooting, getin, vault, blocked_exit, combat_water, combat_score, combat_score_nonplayer, combat_score_script, combat_score_npc, combat_score_npc_parked, combat_punch, combat_tanker, combat_tanker_drive, combat_tanker_npc, combat_tanker_bomb, combat_tank, tank_drive, tank_turn, camera_runway, ped_decls, ped_score_<type>[_<delay>], ped_score_none[_<delay>])"
+                "unknown probe overlay preset {preset:?} (available: arena, corners, shooting, getin, vault, blocked_exit, combat_water, combat_score, combat_score_nonplayer, combat_score_script, combat_score_npc, combat_score_npc_parked, combat_punch, combat_tanker, combat_tanker_drive, combat_tanker_npc, combat_tanker_bomb, combat_tank, tank_drive, tank_turn, camera_runway, ped_decls, ped_back, ped_score_<type>[_<delay>], ped_score_none[_<delay>])"
             ),
         },
     };

@@ -338,6 +338,22 @@ impl Score {
         })
     }
 
+    /// `BANK_ROBBERY`: 1,000 more heat, up to the cap, and four heads. From
+    /// none it leaves 1,000 heat and level 4 (a DOSBox-X probe,
+    /// docs/MISSION_VM.md); adding rather than setting is AmiGTA1's reading,
+    /// and plays the same, as the heat never cools and 1,000 is past every
+    /// city's level 4. The police cheat still hides the level.
+    pub fn bank_robbery(&mut self) -> String {
+        let before = self.level;
+        self.heat = (self.heat + 1000).min(HEAT_CAP);
+        self.heat = self.heat.max(self.threshold(WANTED_MAX));
+        self.relevel();
+        format!(
+            "score: wanted level {before} -> {} (bank robbery, heat {})",
+            self.level, self.heat
+        )
+    }
+
     /// Heat and level to nothing: a respray, a bribe, a bust, a death. The
     /// crime counters are kept for the pager.
     pub fn clear_heat(&mut self) -> Option<String> {
@@ -594,5 +610,30 @@ mod tests {
             s.crime(crime::MURDER);
         }
         assert_eq!((s.heat, s.level), (HEAT_CAP, 0));
+    }
+
+    #[test]
+    fn a_bank_robbery_adds_a_thousand_heat_and_four_heads() {
+        for style in 1..=3 {
+            let mut s = Score::new(style);
+            s.bank_robbery();
+            assert_eq!((s.heat, s.level), (1000, 4));
+            // An INC_HEADS at four heads keeps all of it (DOSBox-X).
+            s.inc_heads(1);
+            assert_eq!((s.heat, s.level), (1000, 4));
+            s.bank_robbery();
+            assert_eq!((s.heat, s.level), (2000, 4));
+            s.bank_robbery();
+            assert_eq!((s.heat, s.level), (HEAT_CAP, 4));
+        }
+        let mut s = Score::new(1);
+        s.inc_heads(1);
+        let line = s.bank_robbery();
+        assert_eq!((s.heat, s.level), (1153, 4));
+        assert_eq!(line, "score: wanted level 1 -> 4 (bank robbery, heat 1153)");
+        let mut s = Score::new(1);
+        s.no_police = true;
+        s.bank_robbery();
+        assert_eq!((s.heat, s.level), (1000, 0));
     }
 }

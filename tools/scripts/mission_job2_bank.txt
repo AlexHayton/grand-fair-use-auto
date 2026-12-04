@@ -1,0 +1,60 @@
+# Liberty City's second job to its end: Jimmy's bank job (docs/MISSION_VM.md:
+# PED_BACK, BANK_ROBBERY).
+#
+# He plays job 2's call as mission_job2.txt does, takes the cab with fake
+# plates (car 253, a taxi) and drives it onto trigger 255 outside the bank.
+# - 333 PED_BACK sends Jimmy (252) to the cab; he walks to it, gets in by
+#   its back door and leaves the street, and 341 IS_PED_IN_CAR sees him in.
+# - 350 BANK_ROBBERY puts the heat up by 1000 and the wanted level at four
+#   heads; 360 shows brief 1006 and the arrow goes to Bubby's garage, 254.
+# - He drives in: 382 PARK pays 50000, the heat is dropped and 392 shows
+#   brief 1009.
+#
+# section: 1
+# mission: on
+# expect: mission: brief 1005 (speech)
+# expect: mission: car 253 parked
+# expect: car: in - model 22
+# expect: mission: he has car 253
+# expect: mission: trigger 255 starts line 330
+# expect: mission: pedestrian 252 goes to car 253
+# expect: mission: pedestrian 252 gets into car 253
+# expect: score: wanted level 0 -> 4 (bank robbery, heat 1000)
+# expect: mission: bank robbery
+# expect: mission: brief 1006 (speech)
+# expect: mission: arrow at 254
+# expect: mission: trigger 265 starts line 375
+# expect: mission: car parked at door 254
+# expect: score: mission +50000
+# expect: score: wanted level cleared (was 4, heat 1000)
+# expect: mission: brief 1009 (speech)
+# reject: PED_BACK waits
+# reject: BANK_ROBBERY waits
+# reject: no back door
+# reject: no free slot
+wait 400
+goto 122 136
+wait 240
+goto 167 96
+enter
+wait 400
+goto 117 104 192
+run 30 1 0 0 0
+wait 300
+run 40 1 0 0 0
+wait 400
+wait 100
+goto 109 121
+wait 400
+wait 200
+goto 78 216
+wait 30
+enter
+wait 200
+goto 127 140
+wait 300
+goto 173 82 0
+run 30 1 0 0 0
+wait 300
+run 40 1 0 0 0
+wait 500

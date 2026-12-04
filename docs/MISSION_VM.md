@@ -239,6 +239,17 @@ missions.
   separate declaration at A's coordinates left all three active. The slot
   number survives OFF: after B reused slot 2, another OFF on A silenced it
   again. OFF pays `p5` and takes `p2` even with no active alarm.
+- **`BANK_ROBBERY`** adds 1,000 heat, up to the cap of 2,000, and puts the
+  wanted level at four heads; it pays `p5` and takes `p2`. From no heat a
+  DOSBox-X probe read 1,000 heat and four heads (see `INC_HEADS`). These
+  are guesses, from AmiGTA1 and the stock scripts:
+  - **Adding rather than setting.** It plays the same: heat never cools,
+    and 1,000 is past level 4 in every city.
+  - **The branch.** [202]'s `2479 BANK_ROBBERY 279 -1 -1` ends its process
+    there, while a second trigger runs `2481 PED_BACK`.
+  - **`p1` and `p4`.** `p1` (the getaway car) and `p4` (the bell's `DUMMY`)
+    change nothing ported. AmiGTA1 notes a sound for the car.
+  - **The police cheat** still hides the level.
 - **`ARROWPED`** reads the pedestrian slot named by `p1` and resets the
   arrow's easing. With a handle of -1 it leaves the previous marker in place.
   Both cases pay `p5` and take `p2`. In DOSBox-X, an unspawned `FUTUREPED 0
@@ -250,8 +261,8 @@ missions.
   Repeating it makes a second pedestrian and replaces the declaration's
   handle. A DOSBox-X run with `p5` values 13 and 17 for the two spawns scored
   only the subsequent arrow and success-branch rewards. The VM keeps the
-  serial of each temporary spawn for cleanup. Mission NPC boarding is
-  separate opcode work.
+  serial of each temporary spawn for cleanup. `PED_BACK` puts one into
+  a car as a passenger.
 
   The declaration's height counts down from the map's top. At the stock
   `256` the pedestrian stands on the floor of layer 2, the street, where
@@ -259,6 +270,40 @@ missions.
   probe level's pavement, a column built as Liberty City's streets are
   (docs/M6B_PROBES.md, _PED declarations_). ppc-sim's first port gave
   layer 1, under the street, where a script pedestrian could not walk.
+- **`PED_BACK`** sends the pedestrian `p4` names to the car `p1` names. He
+  walks there and gets in by its back door as a passenger. The process takes
+  `p2` at once, and the stock scripts then wait with an `IS_PED_IN_CAR` poll
+  on him (`340 SURVIVE 40` / `341 IS_PED_IN_CAR 252 0 340 -1` in Liberty
+  City's job 2). A DOSBox-X probe (docs/M6B_PROBES.md, _PED_BACK_) measured
+  the following:
+  - **He walks** at about 1.4 blocks a second.
+  - **He is in** 22 px from the car's centre, at the door on its right-hand
+    side; `IS_PED_IN_CAR` counts him from then.
+  - **He leaves the pool** and is not drawn.
+  - **He stays in** when the player gets out. Job 2 then says brief 1018
+    ("Get ya fat bitch ass back here") and points back at the cab.
+  - **A car with no back door** (a second door in the style's car table: a
+    taxi has one, a Bulldog none) stops the original with error 224.254,
+    "Attempting to send a ped to car with no back door". The VM stops the
+    process there.
+
+  ppc-sim walks him to the car's centre at pace 3 and seats him within 24
+  px of it. Like a seated driver he has no pool slot. He goes where the car
+  goes (`target_pixels`, `ARROWPED`) and dies when it is written off or
+  gone (`IS_GOAL_DEAD`). `IS_PED_IN_CAR` reads the car's model, whoever
+  drives it. These are guesses, not measured:
+  - **`p3`** is taken when the ped is not made or is dead, or the car is not
+    bound or is written off. [1]'s `p3` is its failure brief, 1019.
+  - **A far car:** he walks however far it is. Every stock use comes after
+    the player has driven up beside him.
+  - **A moving car:** he goes after where it is now, and gets in when he
+    reaches it.
+  - **An empty car** still takes him. The stock scripts always check
+    `IS_PED_IN_CAR <player>` first.
+  - **A wrecked or gone car:** he dies with the car once seated. If it goes
+    before he reaches it, he stops where he is.
+  - **`p5`** is paid, as AmiGTA1 has it. Every stock `p5` is 0.
+
 - **`CHANGE_PED_TYPE`** gives the pedestrian `p1` names the script's type
   `p4`, after the goal `p5` names, and takes `p2` without pay (AmiGTA1's
   `CHANGE_PED_TYPE`; it never takes `p3`). A pedestrian not made, or a
@@ -382,8 +427,10 @@ missions.
 - **`IS_PED_IN_CAR`**: if `p1`'s ped is in a car and, with `p4` above -1, the
   car's model matches `p4`, it pays and takes `p2`. Otherwise, or with a
   handle of -1, it takes `p3`. GTA's scripts name the `PLAYER` in all but 24
-  uses (`FUTUREPED`s, once a `DUMMY`). These declarations have no bound ped
-  in the current VM, so they take `p3`.
+  uses (`FUTUREPED`s, once a `DUMMY`). A made pedestrian on foot takes `p3`.
+  A driver bound by `GET_DRIVER_INFO` or a `PED_BACK` passenger is in his
+  car, and `p4` is that car's model (`2482 IS_PED_IN_CAR 281 0 2482 78`
+  names a `FUTURECAR 78`).
 - **`CHECK_CAR`**: if the root player is driving `p1`'s car and, with `p4`
   above -1, the car's paint colour matches `p4`, it pays and takes `p2`;
   otherwise `p3`. Liberty City command 4084 asks for colour 3 after directing
@@ -931,13 +978,21 @@ level's `POWERUP`s are cleared and the script's `POWERUP_ON`s spawn them
     spawns ped 252, parks car 253, starts bank bell at 241, points arrow at
     car 253. Missing the call shows `422 MESSAGE_BRIEF` 2501 and runs
     `475 RESET`.
+  - **Job 2's bank:** driving the cab onto trigger 255 runs line 330.
+    `333 PED_BACK` walks Jimmy into it, and `350 BANK_ROBBERY` gives four
+    heads. `360 SPEECH_BRIEF` 1006 is shown and `363 ARROW` points to garage
+    254. There, `382 PARK` pays 50000, `389 DROP_WANTED_LEVEL` clears the
+    heat, and `392 SPEECH_BRIEF` 1009 is shown.
   - **Train:** `6120` waits for boarding, saves train in declaration 506,
     shows mobile brief 1126, and `6160` wrecks the train (+50000).
   - **Regression scripts:** `tools/scripts/mission_opening.txt`,
     `mission_crates.txt`, `mission_phones.txt`, `mission_job1.txt`,
-    `mission_job2.txt`, `mission_job2_missed.txt`, and `mission_train.txt`.
+    `mission_job2.txt`, `mission_job2_crowd.txt`, `mission_job2_bank.txt`,
+    `mission_job2_missed.txt`, and `mission_train.txt`.
 - **Remaining / open items:**
-  - `PED_BACK`, `BANK_ROBBERY`, `IS_PED_ARRESTED`, and remaining trigger types;
+  - `IS_PED_ARRESTED` (job 2's side process 235: busted mid-job, the job
+    goes on) and `KILL_PED` (its failure path, line 501), and remaining
+    trigger types;
   - phone orientation verification via DOS screenshot (comparing against
     [Carnage3D](https://github.com/codenamecpp/carnage3d)'s object rotation
     convention);
