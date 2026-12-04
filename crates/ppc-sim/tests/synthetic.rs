@@ -743,6 +743,62 @@ fn ped_back_walks_him_into_the_taxi_and_he_stays_across_checkpoints() {
 }
 
 #[test]
+fn enter_does_nothing_at_a_locked_car_until_unlock_door_across_a_checkpoint() {
+    // San Andreas's getaway car ([102]): `602 PARKED_ON 136` / `16242 LOCK_DOOR 136`, and
+    // `647 UNLOCK_DOOR 136` once it has stopped. A locked car beside him and
+    // an unlocked one a little farther off, both in reach.
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+         1 (16,15,4) FUTURECAR 0 512\n2 1 (15,15,4) PLAYER 1 256\n-1\n\
+         10 PARKED_ON 1 0 0 0 0\n11 LOCK_DOOR 1 0 -1 -1 0\n\
+         12 SURVIVE 0 0 0 100 0\n13 UNLOCK_DOOR 1 0 -1 -1 0\n\
+         14 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &ppc_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    let fresh = || {
+        let mut w = world(&b, south(15, 15));
+        w.park(0, -40, 0, 128);
+        w.load_section(section);
+        assert!(w.start_mission());
+        w.drain_log();
+        w
+    };
+    let mut w = fresh();
+    run(&mut w, Buttons::NONE, 4);
+    assert!(log_has(&mut w, "mission: car 1 locked"));
+    assert_eq!(
+        w.traffic.standing().filter(|c| c.locked).count(),
+        1,
+        "the script's car, and only it"
+    );
+    // Saved while it is locked, it is still locked.
+    let saved = w.checkpoint().unwrap();
+    let mut w = fresh();
+    w.restore_checkpoint(&saved).unwrap();
+    assert_eq!(w.traffic.standing().filter(|c| c.locked).count(), 1);
+    w.drain_log();
+    let at = (w.player.x, w.player.y);
+    w.step(press(Buttons::ENTER));
+    assert!(log_has(&mut w, "car: locked - cannot get in"));
+    assert_eq!(w.doing, Doing::OnFoot, "nor for the other car");
+    run(&mut w, Buttons::NONE, 20);
+    assert_eq!((w.player.x, w.player.y), at, "he does not move");
+    assert_eq!(w.traffic.standing().count(), 2);
+    // Unlocked, Enter takes the script's car, the nearer.
+    let mut ticks = 0;
+    while !log_has(&mut w, "mission: car 1 unlocked") {
+        run(&mut w, Buttons::NONE, 1);
+        ticks += 1;
+        assert!(ticks < 400, "UNLOCK_DOOR never ran");
+    }
+    assert_eq!(w.traffic.standing().filter(|c| c.locked).count(), 0);
+    w.step(press(Buttons::ENTER));
+    assert!(matches!(w.doing, Doing::Entering(e) if e.mission));
+    run(&mut w, Buttons::NONE, 200);
+    assert_eq!(w.doing, Doing::Driving);
+}
+
+#[test]
 fn destroy_pays_once_the_spawned_pedestrian_is_killed() {
     use ppc_sim::mission::Vm;
 

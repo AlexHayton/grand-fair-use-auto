@@ -250,6 +250,32 @@ missions.
   - **`p1` and `p4`.** `p1` (the getaway car) and `p4` (the bell's `DUMMY`)
     change nothing ported. AmiGTA1 notes a sound for the car.
   - **The police cheat** still hides the level.
+- **`LOCK_DOOR`** and **`UNLOCK_DOOR`** lock and unlock the car `p1` names;
+  each pays `p5` and takes `p2`. Beside a locked car the player's Enter
+  does nothing: he does not move, and he does not go for another car in
+  reach instead (the owner's knowledge of the original). Of the 68 stock
+  uses, 65 name a `FUTURECAR` made just before, to keep the player out of
+  a car until the script wants him in it. San Andreas's bank job ([102])
+  locks the getaway car (`602 PARKED_ON 136 16242`,
+  `16242 LOCK_DOOR 136 603 -1 -1 0`) while it is driven to the bank, and
+  unlocks it once it has stopped (`647 UNLOCK_DOOR 136 614`), before
+  `GET_DRIVER_INFO`, `PED_OUT_OF_CAR` and `STEAL`. AmiGTA1 calls a
+  `car_lock` hook its world never fills. These are guesses:
+  - **An unmade car** (a `FUTURECAR` before its `PARKED_ON`) changes
+    nothing, and the command still pays and takes `p2`.
+  - **Its driver can still get out.** Every stock `PED_OUT_OF_CAR` on a
+    locked car comes after its `UNLOCK_DOOR`, so no script depends on it.
+  - **An entry under way finishes**, and locking the car the player is
+    driving does nothing: no stock script does either.
+  - **A doorless vehicle** stays passed over, as before, even when
+    unlocked.
+  - **Names that are not a car change nothing.** [103]'s three convoy cars
+    are made by `CAR_ON` (not run yet) and locked, and `3671 LOCK_DOOR 950`
+    locks the first again where the second, 960, was meant. Each is then
+    "unlocked" through its `CARWAIT_TRIG` (`1020 CARWAIT_TRIG 3920 950`,
+    `3921 UNLOCK_DOOR 1020`), whose second number is the car. What the
+    original reads from a trigger's record there is unknown; the VM
+    unlocks nothing. Until `CAR_ON` runs, those cars are not made at all.
 - **`ARROWPED`** reads the pedestrian slot named by `p1` and resets the
   arrow's easing. With a handle of -1 it leaves the previous marker in place.
   Both cases pay `p5` and take `p2`. In DOSBox-X, an unspawned `FUTUREPED 0

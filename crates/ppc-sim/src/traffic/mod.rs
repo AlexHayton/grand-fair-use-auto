@@ -375,7 +375,9 @@ pub struct Car {
     /// One of the map's parked cars, kept however far away the player goes
     /// (ours; AmiGTA1 has none).
     pub resident: bool,
-    /// The doors are locked (a mission's).
+    /// The doors are locked: a vehicle with no door to get in by, or a car
+    /// a mission locked (`LOCK_DOOR`), at which the player's Enter does
+    /// nothing.
     pub locked: bool,
     /// Takes no damage (a mission's).
     pub invuln: bool,

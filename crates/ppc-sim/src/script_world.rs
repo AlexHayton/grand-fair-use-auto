@@ -257,6 +257,10 @@ pub trait ScriptWorld {
     /// Car `car` is no longer the mission's (+0x12b -1).
     fn car_unmark(&mut self, _car: u64) {}
 
+    /// `LOCK_DOOR` / `UNLOCK_DOOR`: car `car`'s doors locked or unlocked.
+    /// The player's Enter beside a locked car does nothing.
+    fn car_lock(&mut self, _car: u64, _locked: bool) {}
+
     /// Car `car` taken away (0x1eb60), if it is still there.
     fn car_remove(&mut self, _car: u64) {}
 
@@ -742,6 +746,10 @@ impl ScriptWorld for World {
             self.player.angle
         ));
         true
+    }
+
+    fn car_lock(&mut self, car: u64, locked: bool) {
+        self.traffic.set_locked(car, locked);
     }
 
     fn car_unmark(&mut self, car: u64) {

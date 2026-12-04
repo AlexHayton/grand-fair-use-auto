@@ -2385,13 +2385,19 @@ impl World {
     /// standing or moving, and walk to its door (unless the door is blocked).
     fn try_enter(&mut self) {
         let p = &self.player;
-        let Some(slot) = self
-            .traffic
-            .nearest_enterable(p.x.into(), p.y.into(), p.layer, REACH)
+        let Some(slot) =
+            self.traffic
+                .nearest_enterable(&self.cars, p.x.into(), p.y.into(), p.layer, REACH)
         else {
             self.say("car: no car within reach".into());
             return;
         };
+        // A mission's locked car (`LOCK_DOOR`): Enter does nothing, as in
+        // the original; he does not go for another car instead.
+        if self.traffic.cars[slot].locked {
+            self.say("car: locked - cannot get in".into());
+            return;
+        }
         let (model, cx, cy, face, layer) = {
             let c = &self.traffic.cars[slot];
             (c.model, c.x, c.y, c.face, c.layer)

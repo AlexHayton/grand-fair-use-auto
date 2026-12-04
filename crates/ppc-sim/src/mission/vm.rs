@@ -2060,6 +2060,20 @@ impl Vm {
                 self.log.push("mission: bank robbery".into());
                 self.paid(slot, w)
             }
+            // LOCK_DOOR / UNLOCK_DOOR: p1's car locked or unlocked, so the
+            // player's Enter beside it does nothing until it is unlocked.
+            // Stock uses name a FUTURECAR just made; an unmade one, or a
+            // name that is no car, changes nothing (a guess). Pays p5,
+            // takes p2.
+            Op::LockDoor | Op::UnlockDoor => {
+                let lock = op == Op::LockDoor;
+                if let Some(i) = self.bound_car(self.decl_index(p1)) {
+                    w.car_lock(self.cars[i], lock);
+                }
+                let what = if lock { "locked" } else { "unlocked" };
+                self.log.push(format!("mission: car {p1} {what}"));
+                self.paid(slot, w)
+            }
             Op::BankAlarmOff => {
                 if let Some(d) = self.decls.get(self.decl_index(p1))
                     && let Some(source) = self.bank_alarms.get_mut(d.second as usize)
@@ -3201,6 +3215,8 @@ mod tests {
         /// Pedestrians `ped_remove` took away.
         removed: Vec<u64>,
         robberies: usize,
+        /// What `car_lock` was asked, in order.
+        locks: Vec<(u64, bool)>,
     }
 
     /// A car `car_on` made: its handle, what it was asked for, and where it
@@ -3419,6 +3435,9 @@ mod tests {
         }
         fn car_unmark(&mut self, car: u64) {
             self.parked.push(format!("unmark {car}"));
+        }
+        fn car_lock(&mut self, car: u64, locked: bool) {
+            self.locks.push((car, locked));
         }
         fn car_remove(&mut self, car: u64) {
             self.parked.push(format!("remove {car}"));
@@ -4475,6 +4494,35 @@ mod tests {
         assert_eq!((d.kind, d.handle), (Some(DeclKind::Car), 0), "now a CAR");
         assert_eq!(w.paid, vec![30]);
         assert_eq!(on(&v), (1, "DONOWT"));
+    }
+
+    #[test]
+    fn lock_door_and_unlock_door_lock_the_made_car_pay_and_take_p2() {
+        // [102]'s `602 PARKED_ON 136 16242` / `16242 LOCK_DOOR 136 603 -1 -1 0`,
+        // later `647 UNLOCK_DOOR 136 614 -1 -1 0`.
+        let mut v = vm(&format!(
+            "{CAR_189}0 PARKED_ON 189 0 0 0 0\n1 LOCK_DOOR 189 3 -1 -1 20\n\
+             2 DONOWT 0 0 0 0 0\n3 UNLOCK_DOOR 189 4 -1 -1 40\n4 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert_eq!(w.locks, vec![(7000, true), (7000, false)]);
+        assert_eq!(w.paid, vec![20, 40]);
+        assert_eq!(on(&v), (4, "DONOWT"), "each takes p2");
+        assert!(v.log.iter().any(|l| l == "mission: car 189 locked"));
+        assert!(v.log.iter().any(|l| l == "mission: car 189 unlocked"));
+    }
+
+    #[test]
+    fn lock_door_of_an_unmade_car_changes_nothing_and_takes_p2() {
+        let mut v = vm(&format!(
+            "{CAR_189}0 LOCK_DOOR 189 2 1 0 5\n1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert!(w.locks.is_empty());
+        assert_eq!(w.paid, vec![5]);
+        assert_eq!(on(&v), (2, "DONOWT"));
     }
 
     #[test]

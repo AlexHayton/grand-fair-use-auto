@@ -283,13 +283,25 @@ impl Traffic {
         true
     }
 
-    /// Nearest non-wrecked, unlocked car within `range` px of `(x, y)` on
-    /// `layer` (without removing it from the fleet).
-    pub fn nearest_enterable(&self, x: i64, y: i64, layer: i32, range: i32) -> Option<usize> {
+    /// Nearest non-wrecked car within `range` px of `(x, y)` on `layer`
+    /// (without removing it from the fleet). A vehicle with no door to get
+    /// in by is passed over; a car a mission locked is not, and the player
+    /// is refused at it (`LOCK_DOOR`).
+    pub fn nearest_enterable(
+        &self,
+        cars: &[CarInfo],
+        x: i64,
+        y: i64,
+        layer: i32,
+        range: i32,
+    ) -> Option<usize> {
         let mut best = None;
         let mut bd = i64::from(range) << FP;
         for (i, c) in self.cars[..self.n].iter().enumerate() {
-            if c.done || c.wrecked || c.locked || c.layer != layer {
+            if c.done || c.wrecked || c.layer != layer {
+                continue;
+            }
+            if c.locked && !cars::enterable(&cars[c.model]) {
                 continue;
             }
             let d = (c.x - x).abs().max((c.y - y).abs());
@@ -324,8 +336,18 @@ impl Traffic {
     /// Take the nearest car within `range` px of `(x, y)` on `layer` out of
     /// the fleet for the player to get into: any car, moving or not, that
     /// is not a wreck and not locked. The tick drops it from the fleet.
-    pub fn grab(&mut self, x: i64, y: i64, layer: i32, range: i32) -> Option<Taken> {
-        let slot = self.nearest_enterable(x, y, layer, range)?;
+    pub fn grab(
+        &mut self,
+        cars: &[CarInfo],
+        x: i64,
+        y: i64,
+        layer: i32,
+        range: i32,
+    ) -> Option<Taken> {
+        let slot = self.nearest_enterable(cars, x, y, layer, range)?;
+        if self.cars[slot].locked {
+            return None;
+        }
         Some(self.take_car(slot))
     }
 
