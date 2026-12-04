@@ -96,7 +96,7 @@ jobs:
           chmod +x "$APP/Contents/MacOS/payphone-city"
           cp LICENSE THIRD-PARTY.md "$APP/Contents/Resources/"
           cp assets/icon/payphone-city.icns "$APP/Contents/Resources/payphone-city.icns"
-          cp -R campaigns/windy_city/dist "$APP/Contents/MacOS/windy_city"
+          cp -R campaigns/windy_city/dist "$APP/Contents/Resources/windy_city"
           cat > "$APP/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -129,6 +129,10 @@ jobs:
           </dict>
           </plist>
           EOF
+          # Ad-hoc sign so the bundle has a valid sealed signature. Without it,
+          # Gatekeeper reports downloaded builds as "damaged" on Apple Silicon.
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
           ln -s /Applications dist/dmg-stage/Applications
           hdiutil create -volname "Payphone City" -srcfolder dist/dmg-stage -ov -format UDZO "dist/ppc-${{ matrix.target }}.dmg"
 
