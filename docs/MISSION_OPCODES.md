@@ -181,6 +181,10 @@ them.
     owner's call; DOSBox-X left the probe's car whole), with the player in
     it if he drives it. Nobody is paid for the blast; a wreck takes no more
     harm. It pays p5 and takes p2.
+  - map: `CHANGE_BLOCK` sets a `BLOCK_INFO`'s block type word (and, from
+    bits 16–23, its extra byte), and `CHANGE_TYPE` one of its face tiles,
+    as measured in GTA8.EXE. The city is drawn again where it changed. Both
+    pay p5 and take p2.
     `STEAL` waits for the player to take the named car. Its timeout also runs
     while the target has no car.
     `IS_PED_IN_CAR` tests the named person and optional car model. A target
@@ -233,9 +237,9 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 70 of them, 17583 of the 20130 lines (87.3%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 72 of them, 17851 of the 20130 lines (88.6%), and 1 more in part (392 lines).
 
-Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 26 of them, 3554 of the 4568 lines (77.8%).
+Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 27 of them, 3807 of the 4568 lines (83.3%).
 
 | No. | Command                    | Lines | [1] | [2] | [102] | [103] | [202] | [203] | ppc-sim |
 | --: | -------------------------- | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
@@ -261,7 +265,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |   3 | `STEAL`                    |   255 |  21 |  35 |    59 |    24 |    90 |    26 | yes     |
 | 106 | `GENERAL_ONSCREEN`         |   247 |  23 |  18 |     9 |    16 |    50 |   131 | yes     |
 |  52 | `ARROWCAR`                 |   245 |  35 |  57 |    31 |    33 |    60 |    29 | yes     |
-|  67 | `CHANGE_TYPE`              |   242 |   0 |   0 |     9 |     1 |   205 |    27 |         |
+|  67 | `CHANGE_TYPE`              |   242 |   0 |   0 |     9 |     1 |   205 |    27 | yes     |
 |  90 | `IS_PED_IN_CAR`            |   223 |  38 |  56 |    43 |    17 |    46 |    23 | yes     |
 |  98 | `KILL_SIDE_PROC`           |   179 |  79 | 100 |     0 |     0 |     0 |     0 | yes     |
 |  51 | `ARROWPED`                 |   170 |  19 |  12 |    32 |    36 |    35 |    36 | yes     |
@@ -310,7 +314,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  74 | `CLOSE_DOOR`               |    31 |   3 |  14 |     3 |     4 |     6 |     1 | yes     |
 | 120 | `IS_PED_ARRESTED`          |    27 |   4 |   6 |     1 |     4 |     6 |     6 |         |
 |  28 | `UNLOCK_DOOR`              |    27 |   0 |   3 |     6 |     5 |     3 |    10 | yes     |
-|  66 | `CHANGE_BLOCK`             |    26 |   0 |   0 |     7 |     1 |     9 |     9 |         |
+|  66 | `CHANGE_BLOCK`             |    26 |   0 |   0 |     7 |     1 |     9 |     9 | yes     |
 | 136 | `ADD_A_LIFE`               |    24 |   0 |   0 |    12 |    12 |     0 |     0 | yes     |
 |  22 | `CRANE`                    |    24 |   4 |   4 |     4 |     4 |     4 |     4 | yes     |
 |  53 | `REMAP_PED`                |    24 |   1 |   4 |     1 |     4 |     7 |     7 | yes     |
@@ -378,7 +382,7 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |  24 | `FUTUREPED`              |   424 |  31 |  49 |    57 |    98 |    85 |   104 | yes     |
 |   8 | `TRIGGER`                |   420 |  55 |  79 |    80 |    76 |    55 |    75 | yes     |
 |  15 | `DUMMY`                  |   388 |  95 |  48 |    38 |    50 |    89 |    68 |         |
-|  51 | `BLOCK_INFO`             |   253 |   0 |   1 |    16 |     2 |   206 |    28 |         |
+|  51 | `BLOCK_INFO`             |   253 |   0 |   1 |    16 |     2 |   206 |    28 | yes     |
 |  29 | `FUTURECAR`              |   227 |  11 |  36 |    28 |    43 |    67 |    42 | yes     |
 |  10 | `TARGET`                 |   171 |  13 |  25 |    15 |    47 |    20 |    51 | yes     |
 |  12 | `COUNTER`                |   145 |  11 |  11 |    17 |    19 |    34 |    53 | yes     |

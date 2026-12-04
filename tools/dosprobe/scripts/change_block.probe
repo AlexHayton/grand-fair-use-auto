@@ -1,0 +1,39 @@
+# What CHANGE_BLOCK and CHANGE_TYPE write into GTA8's map (the
+# `change_block` overlay; docs/M6B_PROBES.md, CHANGE_BLOCK).
+# Three cells by the player's start, (130..132,132) at z 4, each have a
+# block record of their own, marked by an extra byte (type_map_ext) of 0x58
+# and odd face tiles. The script, three seconds apart: CHANGE_BLOCK 48 on the
+# first, CHANGE_BLOCK 131120 (0x20030) on the second, CHANGE_TYPE face 2 := 9
+# on the third. Score bits 10, 100, 1000 say which have run. Nobody touches a
+# key once the level is up.
+#
+#     cargo run -p ppc-tool -- probe-overlay change_block --out tools/dosprobe/build/overlays/change_block
+#     python3 tools/dosprobe/run.py --overlay tools/dosprobe/build/overlays/change_block \
+#         --script tools/dosprobe/scripts/change_block.probe --out tools/dosprobe/out/change_block \
+#         --cycles 150000 --fast --png
+#
+#     python3 tools/dosprobe/gta8.py blocks tools/dosprobe/out/change_block/*.bin
+#
+# lists, in each dump, the three records and the copies the edits make.
+3500 tap esc 80
++2000 tap enter 80
++3000 tap enter 80
++1500 tap enter 80
+
+17000 shot start
+17130 tap enter 70
+19000 memdump b190 0 a00000
+20000 memdump b200 0 a00000
+21000 memdump b210 0 a00000
+22000 memdump b220 0 a00000
+23000 memdump b230 0 a00000
+24000 memdump b240 0 a00000
+25000 memdump b250 0 a00000
+26000 memdump b260 0 a00000
+27000 memdump b270 0 a00000
+28000 memdump b280 0 a00000
+29000 memdump b290 0 a00000
+30000 memdump b300 0 a00000
+32000 memdump b320 0 a00000
+32001 shot s320
+32500 quit

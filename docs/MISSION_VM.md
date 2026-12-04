@@ -301,6 +301,32 @@ missions.
     player caused pays). A burnt-out wreck takes no more harm, so a second
     `EXPLODE_CAR` on it does nothing. An unmade car, or a name that is no
     car, changes nothing; both pay and take `p2`.
+- **`CHANGE_BLOCK`** and **`CHANGE_TYPE`** edit the map at the
+  `BLOCK_INFO` that `p1` names, `(x,y,z) a b`, then pay `p5` and take `p2`.
+  The file's `z` counts down from the top, so the block is on layer
+  `5 - z`. [102]'s bank job blows a 3×2 hole in the San Andreas bridge
+  (`5705`–`5870`: each block's lid := 0, then the block above it := air);
+  [202] and [203] build a wall across the street at (237,140–144) (`611`–
+  `630`) and open one up at (29–30,9–10) (`708`–`739`); [202]'s
+  `32400`–`32581` change 180 faces after its frenzy.
+  - **What they write was measured** in GTA8.EXE's memory
+    (docs/M6B_PROBES.md, _CHANGE_BLOCK_): `CHANGE_BLOCK` makes the low 16
+    bits of `a` the block's type word and bits 16–23 its extra byte
+    (`type_map_ext`: the traffic-light hint, remap, flips and railway).
+    The faces are kept. A stock value fits in 16 bits, so it clears the
+    extra byte; no stock edit's block had one set. `CHANGE_TYPE` makes face
+    `a` (0 W, 1 E, 2 N, 3 S, 4 lid) tile `b` and changes nothing else. The
+    original copies the block's record before editing it, so no other cell
+    that shares it changes; `SimMap::set_block` does the same.
+  - **Walking, driving and walls** follow at once: the edited cell's grids
+    are worked out again. The city is drawn again where it changed: the
+    16×16-block chunk is built again and only its faces are uploaded, so a
+    run of 180 edits costs no more than a few chunks (a whole city takes
+    about 6 ms to build). The pause map is drawn again too. Edits are in
+    checkpoints already, as the doors' are.
+  - **Guesses:** a face past the lid (`a` of 5 or more) changes nothing, as
+    in AmiGTA1; a name that is no `BLOCK_INFO` changes nothing; both pay
+    and take `p2`.
 - **`ARROWPED`** reads the pedestrian slot named by `p1` and resets the
   arrow's easing. With a handle of -1 it leaves the previous marker in place.
   Both cases pay `p5` and take `p2`. In DOSBox-X, an unspawned `FUTUREPED 0

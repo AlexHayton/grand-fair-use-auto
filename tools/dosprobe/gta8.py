@@ -245,6 +245,35 @@ def pedscore(data_obj: tuple[int, bytearray], label: str, early: str, types: str
     )
 
 
+# The `change_block` overlay's marked blocks: their face bytes (W E N S lid),
+# and CHANGE_TYPE's third after its edit (N := 9).
+MARKED_FACES = {
+    "CHANGE_BLOCK 48": [bytes([11, 13, 17, 19, 1])],
+    "CHANGE_BLOCK 0x20030": [bytes([21, 23, 27, 29, 7])],
+    "CHANGE_TYPE N := 9": [bytes([31, 33, 37, 39, 7]), bytes([31, 33, 9, 39, 7])],
+}
+
+
+def blocks(dumps) -> None:
+    """Every 8-byte block record (u16 type, u8 extra byte, faces W E N S lid)
+    in each dump with one of the `change_block` overlay's marked face sets:
+    the file's own record, and the copy an edit makes (change_block.probe).
+    Searched in the raw dump, so nothing about GTA8's map layout is assumed."""
+    for path in dumps:
+        dump = pathlib.Path(path).read_bytes()
+        print(pathlib.Path(path).name)
+        for name, patterns in MARKED_FACES.items():
+            hits = []
+            for faces in patterns:
+                at = dump.find(faces)
+                while at >= 3:
+                    kind, ext = struct.unpack_from("<HB", dump, at - 3)
+                    hits.append(f"@{at - 3:#x} type {kind:#06x} ext {ext:#04x} "
+                                f"faces {list(dump[at:at + 5])}")
+                    at = dump.find(faces, at + 1)
+            print(f"  {name}: " + ("; ".join(hits) or "none"))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--data", help="Game folder (default: PPC_DATA or ppc.local.toml)")
@@ -253,10 +282,14 @@ def main() -> int:
     p = sub.add_parser("peds")
     p.add_argument("--raw", action="store_true", help="also print each record's bytes")
     p.add_argument("dump", nargs="+")
+    sub.add_parser("blocks").add_argument("dump", nargs="+")
     p = sub.add_parser("pedscore")
     for name in ("label", "early", "types", "after"):
         p.add_argument(name)
     args = ap.parse_args()
+    if args.cmd == "blocks":
+        blocks(args.dump)
+        return 0
     data_obj = load_data(find_exe(args.data))
     if args.cmd == "peds":
         peds(data_obj, args.dump, args.raw)

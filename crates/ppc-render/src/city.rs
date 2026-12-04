@@ -2,7 +2,6 @@
 //! tables from [`crate::style_tables`] in `shaders/city.wgsl`.
 
 use glam::Vec3;
-use wgpu::util::DeviceExt;
 
 use crate::camera::{Camera, Frustum};
 use crate::city_mesh::{CityMesh, CityVertex, MeshStats};
@@ -49,6 +48,8 @@ pub struct CityRenderer {
     palette_view: wgpu::TextureView,
     animator: TileAnimator,
     mesh_chunks: Vec<crate::city_mesh::Chunk>,
+    /// How many vertices and indices of the mesh are in the buffers.
+    uploaded: (usize, usize),
     /// Index ranges to draw this frame.
     runs: Vec<std::ops::Range<u32>>,
     pub mesh_stats: MeshStats,
@@ -119,6 +120,59 @@ fn texture_entry(binding: u32, sample_type: wgpu::TextureSampleType) -> wgpu::Bi
         },
         count: None,
     }
+}
+
+/// A buffer for `data` with room after it for `spare` more elements, which
+/// [`CityRenderer::patch_mesh`] fills.
+fn spare_buffer<T: bytemuck::Pod>(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    usage: wgpu::BufferUsages,
+    data: &[T],
+    spare: usize,
+) -> wgpu::Buffer {
+    let size = std::mem::size_of_val(data) + spare * std::mem::size_of::<T>();
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: size as u64,
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buffer, 0, bytemuck::cast_slice(data));
+    buffer
+}
+
+/// Room for chunks built again ([`CityMesh::rebuild_chunk`]): a quarter
+/// more, and at least 4096 more.
+fn spare(len: usize) -> usize {
+    len / 4 + 4096
+}
+
+/// The mesh's vertex and index buffers, with spare room after each.
+fn mesh_buffers(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mesh: &CityMesh,
+) -> (wgpu::Buffer, wgpu::Buffer) {
+    // WebGL2 has no base-vertex draws, so indices are absolute (u32).
+    let vertices = spare_buffer(
+        device,
+        queue,
+        "city vertices",
+        wgpu::BufferUsages::VERTEX,
+        &mesh.vertices,
+        spare(mesh.vertices.len()),
+    );
+    let indices = spare_buffer(
+        device,
+        queue,
+        "city indices",
+        wgpu::BufferUsages::INDEX,
+        &mesh.indices,
+        spare(mesh.indices.len()),
+    );
+    (vertices, indices)
 }
 
 impl CityRenderer {
@@ -289,17 +343,7 @@ impl CityRenderer {
             cache: None,
         });
 
-        // WebGL2 has no base-vertex draws, so indices are absolute (u32).
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("city vertices"),
-            contents: bytemuck::cast_slice(&mesh.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("city indices"),
-            contents: bytemuck::cast_slice(&mesh.indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
+        let (vertices, indices) = mesh_buffers(device, queue, mesh);
 
         CityRenderer {
             pipeline,
@@ -311,11 +355,51 @@ impl CityRenderer {
             palette_view: pal_v,
             animator,
             mesh_chunks: mesh.chunks.clone(),
+            uploaded: (mesh.vertices.len(), mesh.indices.len()),
             runs: Vec::new(),
             mesh_stats: mesh.stats,
             last_draw: DrawStats::default(),
             debug_view: DebugView::Normal,
         }
+    }
+
+    /// Draw `mesh` from now on: a city built anew.
+    pub fn set_mesh(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, mesh: &CityMesh) {
+        (self.vertices, self.indices) = mesh_buffers(device, queue, mesh);
+        self.mesh_chunks = mesh.chunks.clone();
+        self.uploaded = (mesh.vertices.len(), mesh.indices.len());
+        self.mesh_stats = mesh.stats;
+    }
+
+    /// Draw `mesh`, the mesh drawn so far with chunks built again since
+    /// ([`CityMesh::rebuild_chunk`]): only what they added is uploaded.
+    /// Says no, changing nothing, when that does not fit in the spare room
+    /// (or `mesh` is not the one drawn so far): build the city anew then.
+    pub fn patch_mesh(&mut self, queue: &wgpu::Queue, mesh: &CityMesh) -> bool {
+        let (v0, i0) = self.uploaded;
+        let (v1, i1) = (mesh.vertices.len(), mesh.indices.len());
+        let fits = |done: usize, len: usize, buffer: &wgpu::Buffer, size: usize| {
+            done <= len && (len * size) as u64 <= buffer.size()
+        };
+        if !fits(v0, v1, &self.vertices, std::mem::size_of::<CityVertex>())
+            || !fits(i0, i1, &self.indices, std::mem::size_of::<u32>())
+        {
+            return false;
+        }
+        let at = |n: usize, size: usize| (n * size) as u64;
+        queue.write_buffer(
+            &self.vertices,
+            at(v0, std::mem::size_of::<CityVertex>()),
+            bytemuck::cast_slice(&mesh.vertices[v0..]),
+        );
+        queue.write_buffer(
+            &self.indices,
+            at(i0, std::mem::size_of::<u32>()),
+            bytemuck::cast_slice(&mesh.indices[i0..]),
+        );
+        self.mesh_chunks = mesh.chunks.clone();
+        self.uploaded = (v1, i1);
+        true
     }
 
     /// Advance tile animations to `seconds` of render time.

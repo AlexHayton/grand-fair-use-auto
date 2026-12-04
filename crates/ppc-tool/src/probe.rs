@@ -895,6 +895,64 @@ fn build_explode_car(mode: Boarded) -> Result<GeneratedOverlay> {
     })
 }
 
+/// What `CHANGE_BLOCK` and `CHANGE_TYPE` write into GTA8's map
+/// (docs/M6B_PROBES.md, CHANGE_BLOCK). The `explode_car` layout, without
+/// the car. Three cells by the player's start, (130..=132, 132) on layer 1
+/// (the file's z 4), each get a block record of their own, marked by an
+/// extra byte (`type_map_ext`) of 0x58 and odd face tiles, so a RAM dump
+/// finds them. Three seconds apart, the script runs `CHANGE_BLOCK 48` on
+/// the first, `CHANGE_BLOCK 131120` (0x20030) on the second and
+/// `CHANGE_TYPE` face 2 := 9 on the third; score bits 10, 100 and 1,000 say
+/// which have run.
+fn build_change_block() -> Result<GeneratedOverlay> {
+    let mut b = fill_arena(|x, y| {
+        if (124..=130).contains(&x) && (124..=132).contains(&y) {
+            Cell::Road
+        } else {
+            Cell::Pavement
+        }
+    });
+    for (x, faces) in [
+        (130, [11, 13, 17, 19, 1]),
+        (131, [21, 23, 27, 29, 7]),
+        (132, [31, 33, 37, 39, 7]),
+    ] {
+        let marked = Block {
+            type_map: 0,
+            type_map_ext: 0x58,
+            faces,
+        };
+        b.set(x, 132, 1, marked);
+    }
+    let (cmp_bytes, cmp) = finish_cmp(&mut b, "Probe CHANGE_BLOCK")?;
+    let ini_bytes = build_mission_ini_with_cmds(
+        "Probe CHANGE_BLOCK",
+        &[
+            "5 1 (127,128,4) PLAYER 1 256",
+            "9 1 (127,128,4) TRIGGER 100 1",
+            "20 (130,132,4) BLOCK_INFO 48 0",
+            "21 (131,132,4) BLOCK_INFO 131120 0",
+            "22 (132,132,4) BLOCK_INFO 2 9",
+        ],
+        &[
+            "0 DONOWT 0 0 0 0 0",
+            "100 DISABLE 9 0 0 0 0",
+            "101 SURVIVE 0 0 0 94 0",
+            "102 CHANGE_BLOCK 20 0 0 0 10",
+            "103 SURVIVE 0 0 0 70 0",
+            "104 CHANGE_BLOCK 21 0 0 0 100",
+            "105 SURVIVE 0 0 0 70 0",
+            "106 CHANGE_TYPE 22 0 0 0 1000",
+            "107 DONOWT 0 0 0 0 0",
+        ],
+    )?;
+    Ok(GeneratedOverlay {
+        cmp_bytes,
+        ini_bytes,
+        cmp,
+    })
+}
+
 /// The AI type, mode and score a `CHANGE_PED_TYPE` type gives
 /// (docs/M6B_PROBES.md, CHANGE_PED_TYPE numbering and score). Three
 /// pedestrians are made at the start, three blocks east of the player, 6
@@ -1410,10 +1468,11 @@ pub fn probe_overlay(preset: &str, out: &Path) -> Result<()> {
         "explode_car" => build_explode_car(Boarded::Inside)?,
         "explode_car_parked" => build_explode_car(Boarded::Never)?,
         "explode_car_left" => build_explode_car(Boarded::GotOut)?,
+        "change_block" => build_change_block()?,
         _ => match ped_score_preset(preset) {
             Some(built) => built?,
             None => bail!(
-                "unknown probe overlay preset {preset:?} (available: arena, corners, shooting, getin, vault, blocked_exit, combat_water, combat_score, combat_score_nonplayer, combat_score_script, combat_score_npc, combat_score_npc_parked, combat_punch, combat_tanker, combat_tanker_drive, combat_tanker_npc, combat_tanker_bomb, combat_tank, tank_drive, tank_turn, camera_runway, ped_decls, ped_back, explode_car, explode_car_parked, explode_car_left, ped_score_<type>[_<delay>], ped_score_none[_<delay>])"
+                "unknown probe overlay preset {preset:?} (available: arena, corners, shooting, getin, vault, blocked_exit, combat_water, combat_score, combat_score_nonplayer, combat_score_script, combat_score_npc, combat_score_npc_parked, combat_punch, combat_tanker, combat_tanker_drive, combat_tanker_npc, combat_tanker_bomb, combat_tank, tank_drive, tank_turn, camera_runway, ped_decls, ped_back, explode_car, explode_car_parked, explode_car_left, change_block, ped_score_<type>[_<delay>], ped_score_none[_<delay>])"
             ),
         },
     };

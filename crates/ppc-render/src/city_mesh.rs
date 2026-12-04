@@ -372,38 +372,78 @@ impl CityMesh {
         let mut mesh = CityMesh::default();
         for cy in 0..CHUNKS_PER_SIDE {
             for cx in 0..CHUNKS_PER_SIDE {
-                let first_index = mesh.indices.len() as u32;
-                let mut height = 0;
-                let mut b = Builder {
-                    banks,
-                    mesh: &mut mesh,
-                };
-                for by in cy * CHUNK_BLOCKS..(cy + 1) * CHUNK_BLOCKS {
-                    for bx in cx * CHUNK_BLOCKS..(cx + 1) * CHUNK_BLOCKS {
-                        let h = map.column_height(bx, by);
-                        height = height.max(h);
-                        for bz in 0..h.min(MAP_LAYERS) {
-                            if let Some(block) = map.block(bx, by, bz) {
-                                b.block(block, bx, by, bz);
-                            }
-                        }
-                    }
-                }
-                let inside = |d: &&DoorFace| d.x / CHUNK_BLOCKS == cx && d.y / CHUNK_BLOCKS == cy;
-                for d in doors.iter().filter(inside) {
-                    b.door(d);
-                    height = height.max(d.z + 1);
-                }
-                mesh.chunks.push(Chunk {
-                    x: (cx * CHUNK_BLOCKS) as u16,
-                    y: (cy * CHUNK_BLOCKS) as u16,
-                    height: height as u8,
-                    first_index,
-                    index_count: mesh.indices.len() as u32 - first_index,
-                });
+                let chunk = mesh.push_chunk(map, banks, doors, cx, cy);
+                mesh.chunks.push(chunk);
             }
         }
         mesh
+    }
+
+    /// Build the chunks holding blocks `cells` again from `map`, after a
+    /// mission edited them (`CHANGE_BLOCK`, `CHANGE_TYPE`), each chunk
+    /// once. Their faces are added at the end of the buffers and the chunks
+    /// point at them; their old ones stay where they were, drawn no more.
+    /// [`CityMesh::stats`] keep the counts of the whole build. Blocks off
+    /// the map change nothing.
+    pub fn rebuild_blocks(
+        &mut self,
+        map: &Cmp,
+        banks: TileBanks,
+        doors: &[DoorFace],
+        cells: impl IntoIterator<Item = (usize, usize)>,
+    ) {
+        let mut chunks: Vec<(usize, usize)> = cells
+            .into_iter()
+            .filter(|&(x, y)| x < MAP_DIM && y < MAP_DIM)
+            .map(|(x, y)| (x / CHUNK_BLOCKS, y / CHUNK_BLOCKS))
+            .collect();
+        chunks.sort_unstable();
+        chunks.dedup();
+        let stats = self.stats;
+        for (cx, cy) in chunks {
+            let k = cy * CHUNKS_PER_SIDE + cx;
+            if k < self.chunks.len() {
+                self.chunks[k] = self.push_chunk(map, banks, doors, cx, cy);
+            }
+        }
+        self.stats = stats;
+    }
+
+    /// Add chunk `(cx, cy)`'s faces at the end of the buffers.
+    fn push_chunk(
+        &mut self,
+        map: &Cmp,
+        banks: TileBanks,
+        doors: &[DoorFace],
+        cx: usize,
+        cy: usize,
+    ) -> Chunk {
+        let first_index = self.indices.len() as u32;
+        let mut height = 0;
+        let mut b = Builder { banks, mesh: self };
+        for by in cy * CHUNK_BLOCKS..(cy + 1) * CHUNK_BLOCKS {
+            for bx in cx * CHUNK_BLOCKS..(cx + 1) * CHUNK_BLOCKS {
+                let h = map.column_height(bx, by);
+                height = height.max(h);
+                for bz in 0..h.min(MAP_LAYERS) {
+                    if let Some(block) = map.block(bx, by, bz) {
+                        b.block(block, bx, by, bz);
+                    }
+                }
+            }
+        }
+        let inside = |d: &&DoorFace| d.x / CHUNK_BLOCKS == cx && d.y / CHUNK_BLOCKS == cy;
+        for d in doors.iter().filter(inside) {
+            b.door(d);
+            height = height.max(d.z + 1);
+        }
+        Chunk {
+            x: (cx * CHUNK_BLOCKS) as u16,
+            y: (cy * CHUNK_BLOCKS) as u16,
+            height: height as u8,
+            first_index,
+            index_count: self.indices.len() as u32 - first_index,
+        }
     }
 
     /// Faces of one block alone, for tests and the inspector.
@@ -564,6 +604,54 @@ mod tests {
             }],
         );
         assert!(north.vertices.iter().all(|v| v.pos[1] == 3 * 64));
+    }
+
+    #[test]
+    fn chunks_built_again_draw_what_a_whole_build_of_the_edited_map_draws() {
+        let cube = block(0x0050, 0, [1, 2, 3, 4, 5]);
+        let mut cmp = ppc_formats::cmp::CmpBuilder::new(1);
+        cmp.set(20, 3, 0, cube)
+            .set(21, 3, 0, cube)
+            .set(50, 40, 1, cube);
+        let mut map = Cmp::parse(&cmp.build()).unwrap();
+        let door = DoorFace {
+            x: 22,
+            y: 3,
+            z: 0,
+            north: false,
+            tile: 7,
+        };
+        let mut mesh = CityMesh::build_with_doors(&map, BANKS, &[door]);
+        let stats = mesh.stats;
+        // CHANGE_TYPE: (20,3)'s lid gone; (50,40)'s north face a new tile.
+        // CHANGE_BLOCK: a new block on top of (21,3).
+        map.set_block(20, 3, 0, block(0x0050, 0, [1, 2, 3, 4, 0]));
+        map.set_block(50, 40, 1, block(0x0050, 0, [1, 2, 9, 4, 5]));
+        map.set_block(21, 3, 2, cube);
+        mesh.rebuild_blocks(&map, BANKS, &[door], [(20, 3), (50, 40), (21, 3), (300, 3)]);
+        let whole = CityMesh::build_with_doors(&map, BANKS, &[door]);
+        // What each chunk draws: its corners, in order.
+        let drawn = |m: &CityMesh, c: &Chunk| -> Vec<CityVertex> {
+            let range = c.first_index as usize..(c.first_index + c.index_count) as usize;
+            m.indices[range]
+                .iter()
+                .map(|&i| m.vertices[i as usize])
+                .collect()
+        };
+        assert_eq!(mesh.chunks.len(), whole.chunks.len());
+        for (a, b) in mesh.chunks.iter().zip(&whole.chunks) {
+            assert_eq!((a.x, a.y, a.height), (b.x, b.y, b.height));
+            assert_eq!(
+                drawn(&mesh, a),
+                drawn(&whole, b),
+                "chunk ({}, {})",
+                a.x,
+                a.y
+            );
+        }
+        assert_ne!(mesh.chunks[1], whole.chunks[1], "built again, at the end");
+        assert_eq!(mesh.chunks[1].height, 3, "the new block on top counts");
+        assert_eq!(mesh.stats, stats, "the whole build's counts");
     }
 
     #[test]

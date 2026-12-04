@@ -2111,6 +2111,34 @@ impl Vm {
                 self.log.push(format!("mission: car {p1} exploded"));
                 self.paid(slot, w)
             }
+            // CHANGE_BLOCK / CHANGE_TYPE: p1 is a BLOCK_INFO `(x,y,z) a b`.
+            // CHANGE_BLOCK makes `a` the block's type word (bits 16 to 23 its
+            // extra byte), CHANGE_TYPE makes face `a` (0 W, 1 E, 2 N, 3 S,
+            // 4 lid) tile `b`; as measured in GTA8.EXE
+            // (`change_block.probe`). A name that is no BLOCK_INFO changes
+            // nothing (a guess). Pays p5, takes p2.
+            Op::ChangeBlock | Op::ChangeType => {
+                if let Some(d) = self
+                    .decls
+                    .get(self.decl_index(p1))
+                    .filter(|d| d.kind == Some(DeclKind::BlockInfo))
+                {
+                    let [x, y, z] = d.pos;
+                    let layer = crate::map::LAYERS - 1 - z;
+                    let a = d.nums.first().copied().unwrap_or(0);
+                    let b = d.nums.get(1).copied().unwrap_or(0);
+                    if op == Op::ChangeBlock {
+                        w.map_type(x, y, layer, a as u32);
+                        self.log
+                            .push(format!("mission: block ({x},{y},{z}) type {a:#x}"));
+                    } else {
+                        w.map_face(x, y, layer, a as u8, b as u8);
+                        self.log
+                            .push(format!("mission: block ({x},{y},{z}) face {a} tile {b}"));
+                    }
+                }
+                self.paid(slot, w)
+            }
             Op::BankAlarmOff => {
                 if let Some(d) = self.decls.get(self.decl_index(p1))
                     && let Some(source) = self.bank_alarms.get_mut(d.second as usize)
@@ -3330,6 +3358,8 @@ mod tests {
         locks: Vec<(u64, bool)>,
         /// The cars `car_explode` blew up, in order.
         exploded: Vec<u64>,
+        /// What `map_type` and `map_face` were asked, in order.
+        map_edits: Vec<String>,
     }
 
     /// A car `car_on` made: its handle, what it was asked for, and where it
@@ -3561,6 +3591,14 @@ mod tests {
         }
         fn car_explode(&mut self, car: u64) {
             self.exploded.push(car);
+        }
+        fn map_type(&mut self, x: i32, y: i32, layer: i32, value: u32) {
+            self.map_edits
+                .push(format!("({x},{y},{layer}) type {value:#x}"));
+        }
+        fn map_face(&mut self, x: i32, y: i32, layer: i32, face: u8, tile: u8) {
+            self.map_edits
+                .push(format!("({x},{y},{layer}) face {face} tile {tile}"));
         }
         fn car_remove(&mut self, car: u64) {
             self.parked.push(format!("remove {car}"));
@@ -4695,6 +4733,54 @@ mod tests {
         assert!(w.exploded.is_empty());
         assert_eq!(w.paid, vec![5]);
         assert_eq!(on(&v), (2, "DONOWT"));
+    }
+
+    #[test]
+    fn change_block_and_change_type_edit_the_block_info_pay_and_take_p2() {
+        // [102]'s hole in the roof (`5710 CHANGE_TYPE 223`, `5720
+        // CHANGE_BLOCK 229`) and [202]'s `630 CHANGE_TYPE 7980 -1 -1 0 0`.
+        // The file's z counts down from the top: z 3 is layer 2.
+        let mut v = vm(
+            "223 (187,182,3) BLOCK_INFO 4 0\n229 (187,182,2) BLOCK_INFO 0 0\n\
+             230 (237,140,4) BLOCK_INFO 131120 0\n231 (237,140,4) BLOCK_INFO 2 100\n-1\n\
+             0 CHANGE_TYPE 223 0 0 0 0\n1 CHANGE_BLOCK 229 0 0 0 10\n\
+             2 CHANGE_BLOCK 230 0 0 0 0\n3 CHANGE_TYPE 231 -1 -1 0 0\n-1\n",
+        );
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 4);
+        assert_eq!(
+            w.map_edits,
+            [
+                "(187,182,2) face 4 tile 0",
+                "(187,182,3) type 0x0",
+                "(237,140,1) type 0x20030",
+                "(237,140,1) face 2 tile 100",
+            ]
+        );
+        assert_eq!(w.paid, vec![10]);
+        assert!(v.procs.iter().all(|p| !p.in_use), "p2 of -1 ends it");
+        assert!(
+            v.log
+                .iter()
+                .any(|l| l == "mission: block (187,182,3) face 4 tile 0")
+        );
+        assert!(
+            v.log
+                .iter()
+                .any(|l| l == "mission: block (187,182,2) type 0x0")
+        );
+    }
+
+    #[test]
+    fn change_block_on_a_name_that_is_no_block_info_changes_nothing_and_takes_p2() {
+        let mut v = vm("7 (1,2,3) TARGET 0 0\n-1\n\
+             0 CHANGE_BLOCK 7 0 0 0 0\n1 CHANGE_TYPE 99 3 1 0 5\n2 DONOWT 0 0 0 0 0\n\
+             3 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 2);
+        assert!(w.map_edits.is_empty());
+        assert_eq!(w.paid, vec![5]);
+        assert_eq!(on(&v), (3, "DONOWT"));
     }
 
     #[test]

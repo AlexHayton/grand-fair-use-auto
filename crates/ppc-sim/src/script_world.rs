@@ -15,10 +15,6 @@
 //!
 //! The M7 interpreter itself follows GTA8.EXE (`docs/MISSION_VM.md`), so the
 //! methods it adds carry the original's routine beside AmiGTA1's name.
-//!
-//! Methods the world cannot do yet return [`Unsupported`], so the VM can
-//! log the mission line and count it in the coverage report rather than
-//! treat it as done (AmiGTA1 lets unknown commands succeed silently).
 
 use crate::world::World;
 
@@ -42,10 +38,6 @@ pub enum DriverExit {
     NoDriver,
     NoPedSlot,
 }
-
-/// A request the world cannot carry out yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Unsupported(pub &'static str);
 
 /// The root player's view as GTA8.EXE keeps it in his record (0x3ba478), in
 /// the original's pixels (64 to a block): what the arrow (0xff0e0) and
@@ -321,22 +313,15 @@ pub trait ScriptWorld {
         false
     }
 
-    /// `CHANGE_BLOCK`: replace a block's type word (faces kept).
-    fn map_type(&mut self, _x: i32, _y: i32, _z: i32, _value: u32) -> Result<(), Unsupported> {
-        Err(Unsupported("map_type"))
-    }
+    /// `CHANGE_BLOCK`: block `(x, y, layer)`'s type word := the low 16 bits
+    /// of `value`, its extra byte (`type_map_ext`) := bits 16 to 23; the
+    /// faces are kept. Off the map, nothing happens.
+    fn map_type(&mut self, _x: i32, _y: i32, _layer: i32, _value: u32) {}
 
-    /// `CHANGE_TYPE`: set one face's tile (0 W, 1 E, 2 N, 3 S, 4 lid).
-    fn map_face(
-        &mut self,
-        _x: i32,
-        _y: i32,
-        _z: i32,
-        _face: u8,
-        _tile: u8,
-    ) -> Result<(), Unsupported> {
-        Err(Unsupported("map_face"))
-    }
+    /// `CHANGE_TYPE`: block `(x, y, layer)`'s face `face` (0 W, 1 E, 2 N,
+    /// 3 S, 4 lid) := tile `tile`; nothing else changes. Off the map, or a
+    /// face past the lid, nothing happens.
+    fn map_face(&mut self, _x: i32, _y: i32, _layer: i32, _face: u8, _tile: u8) {}
 }
 
 impl ScriptWorld for World {
@@ -913,6 +898,21 @@ impl ScriptWorld for World {
             .stand_layer(x, y)
             .unwrap_or(crate::map::LAYERS - 1 - z);
         self.emit_sfx(crate::audio::snd::PHONE, centre(x), centre(y), layer);
+    }
+
+    fn map_type(&mut self, x: i32, y: i32, layer: i32, value: u32) {
+        // Measured (`change_block.probe`): 0x20030 gave type 0x0030 and
+        // extra byte 0x02, so a stock value (16 bits) clears the byte.
+        self.edit_block(x, y, layer, |b| {
+            b.type_map = value as u16;
+            b.type_map_ext = (value >> 16) as u8;
+        });
+    }
+
+    fn map_face(&mut self, x: i32, y: i32, layer: i32, face: u8, tile: u8) {
+        if usize::from(face) < 5 {
+            self.edit_block(x, y, layer, |b| b.faces[usize::from(face)] = tile);
+        }
     }
 }
 

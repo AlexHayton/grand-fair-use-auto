@@ -362,6 +362,8 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::BankRobbery,
     Op::LockDoor,
     Op::ExplodeCar,
+    Op::ChangeBlock,
+    Op::ChangeType,
     Op::KillPed,
     Op::UnlockDoor,
     Op::FreezeTimed,
@@ -400,9 +402,10 @@ pub const PARTIAL_OPS: &[Op] = &[Op::PedOn];
 /// when the mission runs, the crates are the script's `POWERUP_ON`s'. The
 /// VM fires `TRIGGER`s, `MPHONES` and `PHONE_TOGG`s, counts with the
 /// counters, points at `TARGET`s, rings the `TELEPHONE`s, makes the
-/// `FUTURECAR`s' cars, and makes the `DOOR`s in the map and opens and shuts
-/// them. Every other trigger-making kind gets its trigger record, in the
-/// original's order, but none of them fires yet.
+/// `FUTURECAR`s' cars, makes the `DOOR`s in the map and opens and shuts
+/// them, and edits the map at the `BLOCK_INFO`s. Every other
+/// trigger-making kind gets its trigger record, in the original's order,
+/// but none of them fires yet.
 pub const READ_DECLS: &[DeclKind] = &[
     DeclKind::Player,
     DeclKind::Crane,
@@ -430,6 +433,7 @@ pub const READ_DECLS: &[DeclKind] = &[
     DeclKind::MissionCounter,
     DeclKind::SecretMissionCounter,
     DeclKind::MissionTotal,
+    DeclKind::BlockInfo,
 ];
 
 impl Op {

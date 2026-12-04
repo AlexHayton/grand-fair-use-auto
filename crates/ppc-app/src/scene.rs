@@ -30,6 +30,13 @@ pub struct Scene {
     hud_batch: HudBatch,
     /// Pre-built top-down satellite image of this city, staged during load.
     pub map_image: Option<egui::ColorImage>,
+    /// The city mesh drawn, and what it is built from, to build it again
+    /// where a mission edits the map: the tile banks, the doors, and the
+    /// map's revision.
+    mesh: CityMesh,
+    banks: TileBanks,
+    door_faces: Vec<DoorFace>,
+    map_revision: u64,
 }
 
 impl Scene {
@@ -62,14 +69,11 @@ impl Scene {
                 })
             })
             .collect();
-        let mesh = CityMesh::build_with_doors(
-            world.map.cmp(),
-            TileBanks {
-                side: level.style.side_tiles,
-                lid: level.style.lid_tiles,
-            },
-            &faces,
-        );
+        let banks = TileBanks {
+            side: level.style.side_tiles,
+            lid: level.style.lid_tiles,
+        };
+        let mesh = CityMesh::build_with_doors(world.map.cmp(), banks, &faces);
         log::info!(
             "{}: {} faces from {} blocks; {} tile animations",
             level.files.map,
@@ -116,6 +120,10 @@ impl Scene {
             hud_renderer,
             hud_batch: HudBatch::default(),
             map_image,
+            mesh,
+            banks,
+            door_faces: faces,
+            map_revision: world.map.revision(),
         }
     }
 
@@ -507,6 +515,32 @@ impl Scene {
             ));
         }
         out
+    }
+
+    /// Build the city again where the mission has edited the map since it
+    /// was last built (`CHANGE_BLOCK`, `CHANGE_TYPE`, a door's field): the
+    /// chunks edited, or the whole city when the spare room is used up.
+    /// Says whether it did, so the pause map can be drawn again too.
+    pub fn sync_map(&mut self, gpu: &Gpu, world: &ppc_sim::world::World) -> bool {
+        let revision = world.map.revision();
+        if revision == self.map_revision {
+            return false;
+        }
+        let cmp = world.map.cmp();
+        let patched = revision > self.map_revision && {
+            let cells = world.map.edited_since(self.map_revision).iter();
+            let cells = cells
+                .filter_map(|&(x, y)| Some((usize::try_from(x).ok()?, usize::try_from(y).ok()?)));
+            self.mesh
+                .rebuild_blocks(cmp, self.banks, &self.door_faces, cells);
+            self.city.patch_mesh(&gpu.queue, &self.mesh)
+        };
+        if !patched {
+            self.mesh = CityMesh::build_with_doors(cmp, self.banks, &self.door_faces);
+            self.city.set_mesh(&gpu.device, &gpu.queue, &self.mesh);
+        }
+        self.map_revision = revision;
+        true
     }
 
     /// Show each mission door's frame now (`ppc_sim::mission::Door`).

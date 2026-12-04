@@ -67,8 +67,9 @@ pub struct Scene {
     pub style_path: String,
     style: Style,
     atlas: SpriteAtlas,
-    /// The city is drawn from a world's map with its mission's doors.
-    world_city: bool,
+    /// The city is drawn from a world's map with its mission's doors: the
+    /// doors, the mesh drawn, and the map's revision it was built at.
+    world_city: Option<(Vec<DoorFace>, CityMesh, u64)>,
 }
 
 impl Scene {
@@ -163,52 +164,66 @@ impl Scene {
             style_path,
             style,
             atlas,
-            world_city: false,
+            world_city: None,
         })
     }
 
-    /// Draw `world`'s map, which its mission edits for its doors: the first
-    /// time a world has a mission, the city is built again from its map
-    /// with each door on its edge. Every time, each door shows its frame.
+    /// Draw `world`'s map, which its mission edits (doors, `CHANGE_BLOCK`,
+    /// `CHANGE_TYPE`): the first time a world has a mission, the city is
+    /// built again from its map with each door on its edge, and again each
+    /// time the map is edited. Every time, each door shows its frame.
     pub fn follow_world(&mut self, world: &ppc_sim::world::World) {
         let Some(vm) = &world.mission else {
             return;
         };
-        if !self.world_city {
-            self.world_city = true;
-            let animator = TileAnimator::with_doors(&self.style, vm.doors.len());
-            let faces: Vec<DoorFace> = vm
-                .doors
-                .iter()
-                .enumerate()
-                .filter_map(|(k, d)| {
-                    let (x, y, z, north) = d.place.face();
-                    Some(DoorFace {
-                        x: usize::try_from(x).ok()?,
-                        y: usize::try_from(y).ok()?,
-                        z: usize::try_from(z).ok()?,
-                        north,
-                        tile: animator.door_tile(k),
+        let banks = TileBanks {
+            side: self.style.side_tiles,
+            lid: self.style.lid_tiles,
+        };
+        let revision = world.map.revision();
+        match &mut self.world_city {
+            None => {
+                let animator = TileAnimator::with_doors(&self.style, vm.doors.len());
+                let faces: Vec<DoorFace> = vm
+                    .doors
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(k, d)| {
+                        let (x, y, z, north) = d.place.face();
+                        Some(DoorFace {
+                            x: usize::try_from(x).ok()?,
+                            y: usize::try_from(y).ok()?,
+                            z: usize::try_from(z).ok()?,
+                            north,
+                            tile: animator.door_tile(k),
+                        })
                     })
-                })
-                .collect();
-            let mesh = CityMesh::build_with_doors(
-                world.map.cmp(),
-                TileBanks {
-                    side: self.style.side_tiles,
-                    lid: self.style.lid_tiles,
-                },
-                &faces,
-            );
-            let tables = StyleTables::new(&self.style);
-            self.city = CityRenderer::new(
-                &self.gpu.device,
-                &self.gpu.queue,
-                OFFSCREEN_FORMAT,
-                &tables,
-                animator,
-                &mesh,
-            );
+                    .collect();
+                let mesh = CityMesh::build_with_doors(world.map.cmp(), banks, &faces);
+                let tables = StyleTables::new(&self.style);
+                self.city = CityRenderer::new(
+                    &self.gpu.device,
+                    &self.gpu.queue,
+                    OFFSCREEN_FORMAT,
+                    &tables,
+                    animator,
+                    &mesh,
+                );
+                self.world_city = Some((faces, mesh, revision));
+            }
+            Some((faces, mesh, built)) if *built != revision => {
+                let cells = world.map.edited_since(*built).iter();
+                let cells = cells.filter_map(|&(x, y)| {
+                    Some((usize::try_from(x).ok()?, usize::try_from(y).ok()?))
+                });
+                mesh.rebuild_blocks(world.map.cmp(), banks, faces, cells);
+                if revision < *built || !self.city.patch_mesh(&self.gpu.queue, mesh) {
+                    *mesh = CityMesh::build_with_doors(world.map.cmp(), banks, faces);
+                    self.city.set_mesh(&self.gpu.device, &self.gpu.queue, mesh);
+                }
+                *built = revision;
+            }
+            Some(_) => {}
         }
         let frames = vm.doors.iter().enumerate();
         self.city.set_doors(

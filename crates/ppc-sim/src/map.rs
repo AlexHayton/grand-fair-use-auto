@@ -182,6 +182,9 @@ struct Trunk {
 #[derive(Debug, Clone)]
 pub struct SimMap {
     edits: std::collections::BTreeMap<(i32, i32, i32), Block>,
+    /// The cells of the block edits ([`SimMap::set_block`]), in order, so
+    /// a renderer can build the city again where it changed.
+    edited: Vec<(i32, i32)>,
     cmp: Cmp,
     walls_from: WallTiles,
     /// Ground type per cell, including inferred pavement.
@@ -250,6 +253,7 @@ impl SimMap {
         let n = MAP_DIM * MAP_DIM * MAP_LAYERS;
         let mut map = SimMap {
             edits: Default::default(),
+            edited: Vec::new(),
             cmp,
             walls_from,
             ground: vec![0; n],
@@ -294,6 +298,19 @@ impl SimMap {
         &self.cmp
     }
 
+    /// How many block edits the map has had: a change says the city must
+    /// be drawn again.
+    pub fn revision(&self) -> u64 {
+        self.edited.len() as u64
+    }
+
+    /// The cells `(x, y)` edited since the map had `revision` edits, in
+    /// order (a cell may come more than once).
+    pub fn edited_since(&self, revision: u64) -> &[(i32, i32)] {
+        let from = usize::try_from(revision).unwrap_or(usize::MAX);
+        self.edited.get(from..).unwrap_or(&[])
+    }
+
     /// Put `block` at `(x, y, z)`, as a mission does (GTA8.EXE's doors
     /// write faces and flags into its map), and work out the grids round it
     /// again. Off the map, nothing happens.
@@ -302,6 +319,7 @@ impl SimMap {
             return;
         }
         self.edits.insert((x, y, z), block);
+        self.edited.push((x, y));
         self.cmp
             .set_block(x as usize, y as usize, z as usize, block);
         self.refresh(x, y, z);

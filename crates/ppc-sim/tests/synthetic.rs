@@ -1499,6 +1499,51 @@ fn ped_sendto_walks_him_there_across_a_checkpoint_and_a_dead_walker_takes_p3() {
 }
 
 #[test]
+fn change_block_puts_a_building_in_his_way_across_a_checkpoint() {
+    // [202]'s wall across the street (611 CHANGE_BLOCK 7600, 616 CHANGE_TYPE
+    // 7700): the file's z 3 is layer 2, the street's; z 4 is layer 1.
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+        20 (15,14,3) BLOCK_INFO 80 0\n21 (15,14,4) BLOCK_INFO 2 100\n\
+        22 (16,14,4) BLOCK_INFO 7 100\n-1\n\
+        0 CHANGE_BLOCK 20 0 0 0 0\n1 CHANGE_TYPE 21 0 0 0 10\n2 CHANGE_TYPE 22 0 0 0 0\n\
+        3 DONOWT 0 0 0 0 0\n-1\n";
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 10..20, 10..20);
+    let mut vm =
+        ppc_sim::mission::Vm::new(&ppc_formats::mission::parse(text.as_bytes()).unwrap()[0]);
+    let mut w = world(&b, south(15, 11));
+    assert!(w.map.walkable(15, 14, 2));
+    for _ in 0..3 {
+        vm.run_frame(&mut w);
+    }
+    assert_eq!(w.map.ground_type(15, 14, 2), ppc_sim::map::ground::BUILDING);
+    let edited = w.map.block(15, 14, 1).unwrap();
+    assert_eq!(
+        edited.faces,
+        [0, 0, 100, 0, 1],
+        "the north face, the lid kept"
+    );
+    assert_eq!(
+        w.map.block(16, 14, 1).map(|b| b.faces),
+        Some([0, 0, 0, 0, 1]),
+        "a face past the lid changes nothing"
+    );
+    assert_eq!(w.map.edited_since(0), [(15, 14), (15, 14)]);
+    assert_eq!(w.score.score, 10);
+    w.mission = Some(Box::new(vm));
+    let saved = w.checkpoint().unwrap();
+    let mut w = world(&b, south(15, 11));
+    w.restore_checkpoint(&saved).unwrap();
+    assert_eq!(w.map.block(15, 14, 1).map(|b| b.faces[2]), Some(100));
+    run(&mut w, Buttons::UP, 200);
+    assert_eq!(
+        w.player.block(),
+        (15, 13),
+        "stopped on the block before the new building"
+    );
+}
+
+#[test]
 fn add_a_life_pays_and_jumps_even_at_the_limit_or_with_endless_lives() {
     let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n-1\n\
         0 ADD_A_LIFE 0 20 -1 -1 37\n1 DONOWT 0 0 0 0 0\n20 DONOWT 0 0 0 0 0\n-1\n";

@@ -1215,6 +1215,10 @@ impl App {
             match scene.as_mut() {
                 Some(s) => {
                     if let Some(g) = game {
+                        // The pause map's picture is of the map as it was.
+                        if s.sync_map(gpu, &g.world) {
+                            pause.map.invalidate_texture();
+                        }
                         s.sync_doors(gpu, &g.world);
                     }
                     s.draw(gpu, encoder, view, size, &camera, seconds, &extra);
@@ -1512,6 +1516,9 @@ impl App {
             .map(|g| scene.game_sprites(g))
             .unwrap_or_default();
         if let Some(g) = self.game.as_ref() {
+            if scene.sync_map(gpu, &g.world) {
+                self.pause.map.invalidate_texture();
+            }
             scene.sync_doors(gpu, &g.world);
         }
         scene.draw(

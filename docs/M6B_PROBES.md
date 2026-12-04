@@ -464,6 +464,17 @@ Because `tools/dosprobe/run.py` mounts the owner's game folder under DOSBox-X wi
   - **The owner's call:** the result does not fit the stock scripts, which blow up these cars (and [203] pays 20,000 for it), so the synthetic level is likely missing whatever makes them vulnerable. Assume an exploded car behaves as any other exploded car, and takes no more damage after. Nor does its blast pay the player: as measured for wrecks he did not cause.
   - **ppc-sim:** `Op::ExplodeCar` and `ScriptWorld::car_explode`. The car he drives goes up as a car bomb in it does, and the blast kills him; any other car is written off and goes up on the next game frame; a wreck is left alone. Synthetic tests `explode_car_blows_up_the_parked_car_across_a_checkpoint_and_pays_no_wreck_bonus` and `explode_car_blows_up_the_car_he_drives_and_the_blast_wastes_him`.
 
+- [x] **CHANGE_BLOCK**
+  - What `CHANGE_BLOCK` and `CHANGE_TYPE` write into the map, above all whether `CHANGE_BLOCK` keeps a block's extra byte (`type_map_ext`: the traffic-light hint, remap, flips and railway). AmiGTA1 clears it; every stock edit's block has it at 0, so the stock game cannot tell.
+  - **Overlay:** `cargo run -p ppc-tool -- probe-overlay change_block --out tools/dosprobe/build/overlays/change_block`: the `explode_car` layout without the car. Three cells by the player's start, (130–132,132) on layer 1 (the file's z 4), each get a block record of their own, marked by an extra byte of 0x58 and odd face tiles. Three seconds apart, the script runs `CHANGE_BLOCK 48` on the first, `CHANGE_BLOCK 131120` (0x20030) on the second, and `CHANGE_TYPE` face 2 := 9 on the third.
+  - **Probe:** `tools/dosprobe/scripts/change_block.probe`, a RAM dump every second; `python3 tools/dosprobe/gta8.py blocks tools/dosprobe/out/change_block/*.bin` finds the marked records by their face bytes in each dump. Nobody touches a key.
+  - **Measured (2026-12-04):**
+    - **`CHANGE_BLOCK 48`:** type 0x0000, extra byte 0x58 became type 0x0030, **extra byte 0x00**, faces kept.
+    - **`CHANGE_BLOCK 0x20030`:** type 0x0030, **extra byte 0x02**: the value's bits 16–23 are the extra byte, as AmiGTA1 has it.
+    - **`CHANGE_TYPE` face 2 := 9:** faces 31 33 37 39 7 became 31 33 9 39 7; the type and extra byte kept. The face order is W, E, N, S, lid.
+    - **The original copies the block before editing it:** the file's records (at 0x64109a in these dumps) stay as they were, and each edit adds a copy right after the map's blocks, so no other cell sharing a record changes.
+  - **ppc-sim:** `Op::ChangeBlock`, `Op::ChangeType`, `ScriptWorld::map_type` and `ScriptWorld::map_face`. Synthetic test `change_block_puts_a_building_in_his_way_across_a_checkpoint`.
+
 - [ ] **Gang roles state machine (for M7)**
   - Document the original state machine for script-spawned gang AI types (`gta_peds.c:1111`; AmiGTA1 only decoded police roles) (`IMPLEMENTATION_PLAN.md`, `docs/PARITY.md`).
   - **Probe script:** `tools/dosprobe/scripts/gang_roles.probe`
