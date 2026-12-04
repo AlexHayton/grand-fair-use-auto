@@ -2386,6 +2386,35 @@ impl Vm {
                 }
                 Step::Stay
             }
+            // p1's pedestrian is taken out of the world: no body, no score,
+            // no heat, as when he walks indoors at the end of a WAIT_FOR_PED.
+            // His serial stays bound, so IS_GOAL_DEAD and DESTROY count him
+            // gone; the stock scripts stop their death watchers first. An
+            // arrow on him goes out. Anyone unmade, seated or already dead is
+            // left alone. Pays p5 and takes p2.
+            Op::KillPed => {
+                let index = self.decl_index(p1);
+                if let Some(d) = self.decls.get(index)
+                    && d.kind == Some(DeclKind::Ped)
+                    && self.seat_of(d.label).is_none()
+                    && let Some(&serial) = self.ped_serials.get(&d.label)
+                    && !w.ped_dead(serial)
+                {
+                    let label = d.label;
+                    w.ped_remove(serial);
+                    self.log
+                        .push(format!("mission: pedestrian {p1} taken away"));
+                    if let Ok(ped) = usize::try_from(self.decls[index].handle)
+                        && self.arrow.is_some_and(|a| a.follows == Follows::Ped(ped))
+                    {
+                        self.arrow = None;
+                    }
+                    self.decls[index].handle = -1;
+                    self.boarding.remove(&label);
+                    self.temporary_peds.retain(|&s| s != serial);
+                }
+                self.paid(slot, w)
+            }
             // The arrow at p1's position (-1 puts it out), a block
             // corner nudged to its centre; then pay and move on. It
             // sets the target and starts the easing again from 0; the arrow
@@ -3324,8 +3353,9 @@ mod tests {
         fn ped_pos(&self, slot: usize) -> Option<[i32; 3]> {
             if slot == 0 { self.ped } else { None }
         }
+        /// As the world's: a serial the pool no longer holds is dead.
         fn ped_dead(&self, serial: u64) -> bool {
-            self.dead_peds.contains(&serial)
+            self.dead_peds.contains(&serial) || self.removed.contains(&serial)
         }
         fn ped_killer(&self, serial: u64) -> Option<Killer> {
             self.killers.iter().find(|k| k.0 == serial).map(|k| k.1)
@@ -4567,6 +4597,59 @@ mod tests {
         assert!(w.exploded.is_empty());
         assert_eq!(w.paid, vec![5]);
         assert_eq!(on(&v), (2, "DONOWT"));
+    }
+
+    #[test]
+    fn kill_ped_takes_the_made_ped_away_pays_and_he_counts_as_gone() {
+        // [202]'s `2595 KILL_PED 492 2600 -1 0 0` takes p2; [2]'s
+        // `8422 KILL_PED 352 -1 -1 0 0` ends the process. A second one on
+        // the same ped finds him gone and takes nothing more.
+        let mut v = vm("252 (8224,9056,256) FUTUREPED 0 512\n-1\n\
+             0 PED_ON 252 0 0 0 0\n1 ARROWPED 252 0 0 0 0\n2 KILL_PED 252 4 0 0 700\n\
+             3 DONOWT 0 0 0 0 0\n4 IS_GOAL_DEAD 252 5 3 0 0\n5 KILL_PED 252 -1 0 0 0\n\
+             6 DONOWT 0 0 0 0 0\n-1\n");
+        let mut w = Fake {
+            spawns_peds: true,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 2);
+        assert!(v.arrow.is_some(), "ARROWPED follows him");
+        frames(&mut v, &mut w, 4);
+        assert_eq!(w.removed, vec![9001], "taken away once");
+        assert_eq!(w.paid, vec![700]);
+        assert!(v.arrow.is_none(), "the arrow on him goes out");
+        assert_eq!(v.decls[0].handle, -1);
+        assert!(v.temporary_peds.is_empty());
+        assert!(
+            v.procs.iter().all(|p| !p.in_use),
+            "IS_GOAL_DEAD paid; p2 of -1 ends it"
+        );
+        assert!(
+            v.log
+                .iter()
+                .any(|l| l == "mission: pedestrian 252 taken away")
+        );
+    }
+
+    #[test]
+    fn kill_ped_leaves_an_unmade_or_dead_ped_alone_and_takes_p2() {
+        let script = "252 (8224,9056,256) FUTUREPED 0 512\n-1\n\
+             0 KILL_PED 252 2 1 0 5\n1 DONOWT 0 0 0 0 0\n2 PED_ON 252 0 0 0 0\n\
+             3 KILL_PED 252 5 1 0 0\n4 DONOWT 0 0 0 0 0\n5 DONOWT 0 0 0 0 0\n-1\n";
+        let mut v = vm(script);
+        let mut w = Fake {
+            spawns_peds: true,
+            dead_peds: vec![9001],
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        assert!(w.removed.is_empty(), "nobody made yet");
+        assert_eq!(w.paid, vec![5]);
+        assert_eq!(on(&v), (2, "PED_ON"));
+        frames(&mut v, &mut w, 2);
+        assert!(w.removed.is_empty(), "his body stays where it lies");
+        assert_eq!(v.decls[0].handle, 0);
+        assert_eq!(on(&v), (5, "DONOWT"));
     }
 
     #[test]

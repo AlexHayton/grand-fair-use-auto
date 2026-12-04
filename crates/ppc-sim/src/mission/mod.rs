@@ -362,6 +362,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::BankRobbery,
     Op::LockDoor,
     Op::ExplodeCar,
+    Op::KillPed,
     Op::UnlockDoor,
     Op::FreezeTimed,
     Op::Goto,

@@ -532,6 +532,34 @@ missions.
   - `World::checkpoint` saves the killers in their own `KIL1` tail. Older
     checkpoints load with no killers recorded. State hashes include the
     killers only once a named ped has died, so earlier runs hash as before.
+- **`KILL_PED`** takes the made pedestrian `p1` names out of the world, then
+  pays `p5` and takes `p2` (AmiGTA1's `KILL_PED`, which calls
+  `take_mission`). He leaves no body, and nobody is paid or wanted for him.
+  - **He counts as gone.** His serial stays bound, so `IS_GOAL_DEAD` and
+    `DESTROY` on him pay afterwards. The stock scripts rely on this. Before
+    every `KILL_PED` that ends a walk, they stop the side process watching
+    for his death (`[2]` 9599, `[102]` 1402, `[103]` 5915, `[202]` 2594 and
+    2603), or it would pay or fail the job as if he had been killed. The
+    cleanups in `[202]` and `[203]` (902–980) wait on the same peds in
+    `IS_GOAL_DEAD` after taking them away.
+  - **Vanishing, not dying** (decided from the mission data, no probe). Of
+    the 54 stock lines, about 45 are cleanups guarded by `IS_GOAL_DEAD` and
+    `GENERAL_ONSCREEN`: the ped is taken away only while alive and out of
+    sight. The rest end a `PED_SENDTO` / `WAIT_FOR_PED` walk to a `TARGET`
+    at z 192, and the briefs that follow have him alive indoors. In `[2]`,
+    Dumb Kurt walks through door 280, `CLOSE_DOOR` follows, and the job
+    fails with "You missed!". In `[102]`, Wun Tun Chun reaches "one of Jimmy
+    the Shovel's hideouts". In `[202]` 13742, the witness "made it to the
+    court". `[202]` 2603 takes the ped away on screen on purpose, once the
+    player has followed him there. The only unguarded pair, `[103]`
+    7360/7370, sits in a scene nothing starts: no line jumps to 7170 or
+    `KICKSTART`s it, and its briefs are the placeholder 2001.
+  - An arrow following him goes out, as in AmiGTA1. His pool slot can be
+    reused by another ped, and the declaration's handle becomes -1.
+  - **Guesses:** a ped not made, a driver or passenger still in his seat,
+    and a ped already dead are left alone; it still pays and takes `p2`.
+    Every stock use names a ped on foot (after `PED_ON`, `PED_OUT_OF_CAR`
+    or a walk) or, in `[2]`'s cleanup of 350 and 352, one never made.
 - **`DESTROY`** (from AmiGTA1: `IS_GOAL_DEAD` without the killer test, with
   `p4` as a timeout):
   - On arrival the state becomes `p4 + 5` if `p4 > 0`, otherwise 0 (as for
@@ -1042,8 +1070,7 @@ level's `POWERUP`s are cleared and the script's `POWERUP_ON`s spawn them
     `mission_job2_missed.txt`, and `mission_train.txt`.
 - **Remaining / open items:**
   - `IS_PED_ARRESTED` (job 2's side process 235: busted mid-job, the job
-    goes on) and `KILL_PED` (its failure path, line 501), and remaining
-    trigger types;
+    goes on), and remaining trigger types;
   - phone orientation verification via DOS screenshot (comparing against
     [Carnage3D](https://github.com/codenamecpp/carnage3d)'s object rotation
     convention);

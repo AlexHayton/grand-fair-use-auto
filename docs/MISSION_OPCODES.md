@@ -156,6 +156,10 @@ them.
     `IS_PED_IN_CAR`. It takes p2 at once. If he or the car is missing, it
     takes p3. A car with no back door is the original's fatal error 224.254
     (`MISSION_VM.md`).
+  - `KILL_PED` takes the made pedestrian p1 out of the world: no body, no
+    score, no heat, as when he walks indoors. He then counts as dead for
+    `IS_GOAL_DEAD` and `DESTROY`, and an arrow on him goes out. A ped not
+    made, seated or already dead is left alone. It pays p5 and takes p2.
   - `BANK_ROBBERY` adds 1,000 heat and sets four cop heads, pays p5 and
     takes p2.
   - doors: `DOOR_ON` enables automatic operation for garage doors and barriers,
@@ -222,7 +226,7 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 66 of them, 17278 of the 20130 lines (85.8%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 67 of them, 17332 of the 20130 lines (86.1%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 26 of them, 3554 of the 4568 lines (77.8%).
 
@@ -279,7 +283,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 | 109 | `LOCATE`                   |    55 |   0 |   0 |    21 |    18 |    15 |     1 |         |
 |  71 | `DOOR_OFF`                 |    54 |   2 |  12 |     6 |     4 |    15 |    15 | yes     |
 | 138 | `KF_CANCEL_BRIEFING`       |    54 |   0 |   0 |    12 |    12 |    15 |    15 |         |
-|  79 | `KILL_PED`                 |    54 |  10 |  12 |     1 |     3 |    12 |    16 |         |
+|  79 | `KILL_PED`                 |    54 |  10 |  12 |     1 |     3 |    12 |    16 | yes     |
 |  23 | `PARK`                     |    51 |   7 |  18 |     6 |     6 |    12 |     2 | yes     |
 |  17 | `DONOWT`                   |    48 |  16 |  27 |     2 |     1 |     1 |     1 | yes     |
 |   2 | `ANSWER`                   |    47 |   5 |   5 |    16 |     8 |     5 |     8 | yes     |

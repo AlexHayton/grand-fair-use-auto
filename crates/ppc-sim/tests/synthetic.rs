@@ -1381,6 +1381,56 @@ fn repeated_ped_on_rebinds_and_reset_removes_both_temporary_people() {
 }
 
 #[test]
+fn kill_ped_takes_him_away_without_a_body_and_he_stays_gone_across_a_checkpoint() {
+    // [2]'s Dumb Kurt (9592-9600): the watcher on his death is stopped
+    // before KILL_PED, or it would pay as if he had been hit. Here one
+    // watcher is stopped (20) and one is left running (30).
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n252 (8224,9056,256) FUTUREPED 0 512\n-1\n\
+        0 PED_ON 252 0 -1 0 0\n1 KICKSTART 20 0 -1 -1 -1\n2 KICKSTART 30 0 -1 -1 -1\n\
+        3 SURVIVE 0 0 0 5 0\n4 KILL_SPEC_PROC 1 0 -1 1 0\n5 KILL_PED 252 0 0 0 0\n\
+        6 SURVIVE 0 0 0 5 0\n7 IS_GOAL_DEAD 252 8 6 0 500\n8 DONOWT 0 0 0 0 0\n\
+        20 IS_GOAL_DEAD 252 0 20 0 1000\n21 DONOWT 0 0 0 0 0\n\
+        30 DESTROY 252 0 0 0 30000\n31 DONOWT 0 0 0 0 0\n-1\n";
+    let mut vm =
+        ppc_sim::mission::Vm::new(&ppc_formats::mission::parse(text.as_bytes()).unwrap()[0]);
+    let mut w = world(&CmpBuilder::new(1), south(128, 141));
+    vm.run_frame(&mut w);
+    let slot = vm.decls[0].handle as usize;
+    let serial = w.peds.p[slot].serial;
+    assert!(w.peds.p[slot].alive);
+    let mut ticks = 0;
+    while vm.decls[0].handle != -1 {
+        assert!(w.peds.find(serial).is_some(), "he stands until KILL_PED");
+        assert_eq!(w.score.score, 0, "nothing pays while he lives");
+        w.step(TickInput::default());
+        vm.run_frame(&mut w);
+        ticks += 1;
+        assert!(ticks < 200, "KILL_PED never ran: {:?}", vm.running());
+    }
+    assert!(w.peds.find(serial).is_none(), "no body left in the pool");
+    assert!(!w.peds.p.iter().any(|p| p.serial == serial));
+    w.mission = Some(Box::new(vm));
+    let saved = w.checkpoint().unwrap();
+    let mut w = world(&CmpBuilder::new(1), south(128, 141));
+    w.restore_checkpoint(&saved).unwrap();
+    let mut vm = w.mission.take().unwrap();
+    for _ in 0..200 {
+        w.step(TickInput::default());
+        vm.run_frame(&mut w);
+    }
+    assert!(w.peds.find(serial).is_none());
+    assert!(
+        vm.running().iter().all(|&(_, l, _)| l != 20),
+        "the stopped watcher"
+    );
+    assert_eq!(
+        w.score.score,
+        30000 + 500,
+        "the running watcher and IS_GOAL_DEAD count him gone; the stopped one never pays"
+    );
+}
+
+#[test]
 fn add_a_life_pays_and_jumps_even_at_the_limit_or_with_endless_lives() {
     let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n-1\n\
         0 ADD_A_LIFE 0 20 -1 -1 37\n1 DONOWT 0 0 0 0 0\n20 DONOWT 0 0 0 0 0\n-1\n";
