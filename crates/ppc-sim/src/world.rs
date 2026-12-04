@@ -34,6 +34,9 @@ pub const BURN_TICKS: i32 = 100;
 pub const DEFAULT_LIVES: i32 = 4;
 /// Ticks of double walking/running speed from a speed power-up.
 pub const SPEED_TICKS: i32 = 375;
+/// A weapon crate holding this much or more is a kill frenzy's: its gun is
+/// endless for the rest, in script frames.
+pub const ENDLESS_CRATE: i32 = 100;
 /// Ticks lying on the ground when arrested on foot before the BUSTED card.
 pub const FOOT_ARREST_TICKS: i32 = 14;
 /// Ticks the BUSTED or WASTED card is shown before respawn.
@@ -297,9 +300,15 @@ pub struct World {
     pub weapons: Weapons,
     /// The tank's cannon, loaded by a kill frenzy.
     pub cannon: Cannon,
-    /// A kill frenzy the script started (M7's `KF_PROCESS` to `RESET_KF`);
-    /// the pickup's runs on its endless weapon ([`World::in_frenzy`]).
+    /// A kill frenzy a test (or the `frenzy` replay order) started; the
+    /// script's runs on its clock and the crate's endless weapon
+    /// ([`World::in_frenzy`]).
     pub frenzy: bool,
+    /// The kill frenzy's two clocks, in script frames (25 a second shown),
+    /// -1 when off: 0 is `KF_BRIEF_TIMED`'s, 1 `KF_BRIEF_GENERAL`'s. Each
+    /// counts down one a game frame and decides nothing; the HUD shows it
+    /// at the top left (DOSBox-X). Busted or wasted takes clock 0 down.
+    pub kf_clock: [i32; 2],
     pub pickups: Pickups,
     pub cones: Cones,
     pub barricades: Barricades,
@@ -385,6 +394,10 @@ macro_rules! checkpoint_fields {
                         bytes.extend_from_slice(b"PAS1");
                         bincode::options().serialize_into(&mut bytes, &vm.passengers)?;
                     }
+                    if vm.jobs != 0 {
+                        bytes.extend_from_slice(b"JOB1");
+                        bincode::options().serialize_into(&mut bytes, &vm.jobs)?;
+                    }
                 }
                 // Who killed the named dead, after the mission's tails.
                 if !self.peds.killers.is_empty() {
@@ -395,6 +408,11 @@ macro_rules! checkpoint_fields {
                 if !self.peds.script_types.is_empty() {
                     bytes.extend_from_slice(b"TYP1");
                     bincode::options().serialize_into(&mut bytes, &self.peds.script_types)?;
+                }
+                // The kill frenzy's clocks, while one is up.
+                if self.kf_clock != [-1; 2] {
+                    bytes.extend_from_slice(b"KFC1");
+                    bincode::options().serialize_into(&mut bytes, &self.kf_clock)?;
                 }
                 Ok(bytes)
             }
@@ -438,6 +456,10 @@ macro_rules! checkpoint_fields {
                             vm.passengers = codec.deserialize_from(&mut passengers)?;
                             input = passengers;
                         }
+                        if let Some(mut jobs) = input.strip_prefix(b"JOB1") {
+                            vm.jobs = codec.deserialize_from(&mut jobs)?;
+                            input = jobs;
+                        }
                     } else if input.is_empty() {
                         // Older VMs loaded FUTUREPED with an empty handle.
                         for d in &mut vm.decls {
@@ -458,6 +480,11 @@ macro_rules! checkpoint_fields {
                 if let Some(mut types) = input.strip_prefix(b"TYP1") {
                     self.peds.script_types = codec.deserialize_from(&mut types)?;
                     input = types;
+                }
+                self.kf_clock = [-1; 2];
+                if let Some(mut clocks) = input.strip_prefix(b"KFC1") {
+                    self.kf_clock = codec.deserialize_from(&mut clocks)?;
+                    input = clocks;
                 }
                 if !input.is_empty() || self.traffic.n > self.traffic.cars.len()
                     || self.arms.weapon >= self.arms.ammo.len() {
@@ -577,6 +604,7 @@ impl World {
             weapons: Weapons::default(),
             cannon: Cannon::default(),
             frenzy: false,
+            kf_clock: [-1; 2],
             pickups: Pickups::new(),
             cones,
             barricades,
@@ -1159,9 +1187,20 @@ impl World {
         b.contains(Buttons::SPECIAL) && self.driving_tank()
     }
 
-    /// Is a kill frenzy on: the script's, or the pickup's endless weapon?
+    /// Is a kill frenzy on: the script's timed clock running, or the
+    /// crate's endless weapon in hand (or a test's)? The kill cheer and the
+    /// tank's cannon go by it.
     pub fn in_frenzy(&self) -> bool {
-        self.frenzy || self.arms.inf_ticks > 0
+        self.frenzy || self.arms.inf_ticks > 0 || self.kf_clock[0] >= 0
+    }
+
+    /// The frenzy clock to show, in whole seconds: the timed one first,
+    /// else the general one; None when both are down.
+    pub fn kf_seconds(&self) -> Option<i32> {
+        self.kf_clock
+            .iter()
+            .find(|&&c| c >= 0)
+            .map(|&c| c / crate::mission::vm::KF_FRAMES_PER_SECOND)
     }
 
     /// A kill frenzy starts (the script's; a test's): the cannon is loaded.
@@ -1962,6 +2001,8 @@ impl World {
         self.player_speed = 0;
         self.foot_arrest = 0;
         self.arms.disarm();
+        // The frenzy's timed clock goes down with him (AmiGTA1).
+        self.kf_clock[0] = -1;
         if let Some(l) = self.score.clear_heat() {
             self.say(l);
         }
@@ -1996,6 +2037,8 @@ impl World {
         self.foot_arrest = 0;
         self.bust_timer = BUST_TICKS;
         self.card = Card::Busted;
+        // The frenzy's timed clock goes down with the arrest (AmiGTA1).
+        self.kf_clock[0] = -1;
         if self.doing == Doing::Driving {
             let face = self.driven.as_ref().map_or(0, |d| d.veh.angle());
             self.park_driven(face);
@@ -3496,6 +3539,9 @@ impl World {
         while let Some((idx, kind, amount)) = self.pickups.peek_from(px, py, pl, r, scan) {
             scan = idx + 1;
             let want = match kind {
+                // A frenzy's crate (amount 100 or more) waits while an
+                // endless weapon is in hand, as AmiGTA1 has it.
+                1..=4 if amount >= ENDLESS_CRATE => self.arms.inf_ticks <= 0,
                 1..=4 => {
                     let w = kind as usize;
                     self.arms.ammo[w] < 99 && (self.arms.inf_ticks <= 0 || self.arms.inf_w != w)
@@ -3522,6 +3568,21 @@ impl World {
             };
             self.emit_sfx(pickup_snd, px as i32, py as i32, pl);
             match kind {
+                // A kill frenzy's crate (`271 POWERUP 2 500`): the gun is
+                // endless for amount - 100 script frames (500: 400, the
+                // `SURVIVE 400` beside it), then what he had comes back. The
+                // script's own trigger on the block starts the frenzy.
+                1..=4 if amount >= ENDLESS_CRATE => {
+                    let w = kind as usize;
+                    let frames = amount - ENDLESS_CRATE;
+                    // Walking steps it once a tick: two ticks a script frame.
+                    self.arms.give_endless(w, frames * 2);
+                    self.cannon.load();
+                    self.say(format!(
+                        "pickups: took {} - endless for {frames} frames",
+                        pickups::kind_name(kind)
+                    ));
+                }
                 1..=4 => {
                     let w = kind as usize;
                     let add = if amount > 0 {
@@ -3578,11 +3639,11 @@ impl World {
                         self.lives
                     ));
                 }
+                // Liberty City hides 32 of these (amounts 1 to 32), San
+                // Andreas one; what taking one does is not known yet (it
+                // gives no weapon: the frenzies start from weapon crates).
                 pickups::kind::FRENZY => {
-                    self.arms.give_endless(weapons::weapon::MACHINE_GUN, 1500);
-                    self.cannon.load();
-                    self.emit_voice(crate::audio::voice::FRENZY, None, true);
-                    self.say("pickups: took kill frenzy".into());
+                    self.say(format!("pickups: took kind-14 item {amount}"));
                 }
                 _ => {}
             }
@@ -4066,6 +4127,14 @@ impl World {
     /// The mission script's tick: a game frame of it on every DOS frame.
     /// The texts it shows go to the HUD's brief box.
     fn mission_tick(&mut self, dos_frame: bool) {
+        // The frenzy's clocks: one a game frame, down to -1 (off).
+        if dos_frame {
+            for c in &mut self.kf_clock {
+                if *c >= 0 {
+                    *c -= 1;
+                }
+            }
+        }
         let Some(mut vm) = self.mission.take() else {
             return;
         };
@@ -4187,6 +4256,11 @@ impl World {
         self.arms.sim_hash(&mut h);
         self.cannon.sim_hash(&mut h);
         h.bool(self.frenzy);
+        // Only while one is up, so hashes from before the clocks stand.
+        if self.kf_clock != [-1; 2] {
+            h.i32(self.kf_clock[0]);
+            h.i32(self.kf_clock[1]);
+        }
         self.weapons.sim_hash(&mut h);
         self.pickups.sim_hash(&mut h);
         self.cones.sim_hash(&mut h);

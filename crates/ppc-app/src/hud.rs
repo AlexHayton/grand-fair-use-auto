@@ -463,8 +463,10 @@ impl HudState {
 
         let right_y = top + score_h.max(2.0 * mh + 2.0) + 4.0;
 
-        // Frenzy / endless weapon countdown (seconds remaining, right-aligned).
-        if world.arms.inf_ticks > 0 {
+        // Endless weapon countdown (seconds remaining, right-aligned), from
+        // AmiGTA1 (not seen in the original yet); it gives way to the
+        // frenzy's own clock at the top left.
+        if world.arms.inf_ticks > 0 && world.kf_seconds().is_none() {
             let secs = (world.arms.inf_ticks as u64 * u64::from(ppc_sim::clock::SIM_HZ_DEN))
                 / u64::from(ppc_sim::clock::SIM_HZ_NUM);
             let digits = digits_of(secs);
@@ -578,6 +580,13 @@ impl HudState {
         } else {
             6.0
         };
+        // The kill frenzy's clock: whole seconds in the yellow score digits,
+        // at the top left (DOSBox-X: Vice City's tank frenzy, 99, 98, ...).
+        if let Some(secs) = world.kf_seconds() {
+            let digits = digits_of(secs.max(0) as u64);
+            renderer.push_indices(batch, HudFontKind::Score, left_x, left_y, &digits, true);
+            left_y += renderer.font_height(HudFontKind::Score).unwrap_or(20.0) + 6.0;
+        }
         let w = world.arms.weapon;
         if (1..=4).contains(&w) {
             let sp = HudSprite::Weapon((w - 1) as u8);
@@ -742,7 +751,12 @@ fn fallback_key_text(key: &str) -> &'static str {
         "8787" => "GOURANGA!",
         "2500" => "MISSION COMPLETE!",
         "2501" => "MISSION FAILED!",
+        "2503" => "KILL FRENZY!",
         "2504" => "FRENZY FAILED!",
+        "2505" => "EXTRA LIFE BONUS!",
+        "4000" => "YOU GOT IT!",
+        "4001" => "FRENZY PASSED!",
+        "4002" => "BONUS LOST!",
         "paused" => "PAUSED",
         "respray_done" => "NEW PAINT JOB!",
         "clean_done" => "CLEAN PLATES!",

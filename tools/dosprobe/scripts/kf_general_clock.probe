@@ -1,0 +1,28 @@
+# Where and how the kill frenzy's clocks show, and how fast they count.
+# Vice City [202]'s tank frenzy with its attackers blanked; in the
+# `kf_general` overlay its KF_BRIEF_TIMED becomes KF_BRIEF_GENERAL (clock
+# 1). Board the tank and film twice a second for 35 s (docs/M6B_PROBES.md,
+# kill frenzy).
+#
+#     python3 tools/dosprobe/level_overlay.py --section 202 --player 248,132,4 \
+#         --donowt 603-610 --cmd '646=646 KF_BRIEF_GENERAL 0 0 0 100 3502' \
+#         --out tools/dosprobe/build/overlays/kf_general
+#     python3 tools/dosprobe/run.py --overlay tools/dosprobe/build/overlays/kf_general \
+#         --script tools/dosprobe/scripts/kf_general_clock.probe \
+#         --out tools/dosprobe/out/kf_general --png
+#
+# Seen: whole seconds in the yellow score digits at the top left, from 99,
+# the same as KF_BRIEF_TIMED's (the stock `vc_tank_calm` films); the row
+# of dots (3502) is not drawn. One second shown every 1066.8 ms (31 drops):
+# 25 script frames at 23.333 a second.
+3500 tap esc 80
++2000 tap enter 80
++3000 tap enter 80
++1500 tap enter 80
++2000 tap enter 80
+
+21000 shot start
++50 tap enter 70
++0 burst f 70 500
++36000 shot end
++100 quit

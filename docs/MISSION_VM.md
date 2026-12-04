@@ -757,6 +757,8 @@ create triggers.
 - `FUTURECAR` stores its model and heading; its car exists only once
   `PARKED_ON` names it.
 - `PARKED` spawns its car immediately, as `PARKED_ON` does (see _Cars_).
+  `PARKED_PIXELS` does the same at a position in pixels (64 to a block):
+  Vice City's tank, 3000 at (15872,8384), stands at a block's corner.
 - `MISSION_COUNTER`, `SECRET_MISSION_COUNTER` and `MISSION_TOTAL` store their
   first number in both fields and in the level's mission counters.
 
@@ -794,6 +796,22 @@ trigger it checks every player:
 - Re-arms its `MPHONES` trigger (state 3 → 1) while the player is within its
   radius but more than 3 blocks away on either axis.
 
+**`CARTRIGGER` (type 9):**
+- Its line is its first number. Its second names the car (a `PARKED`,
+  `PARKED_PIXELS` or `FUTURECAR`) and sits in the radius, so the block test
+  reaches across the map from the car's own block.
+- It fires when the player is at the wheel of that car (not while getting
+  in), and starts its line as `TRIGGER` does. Before the car exists, or once
+  it is gone, it waits.
+- Every stock one starts armed: Vice City's tank frenzy fires as he boards
+  the tank with no `ENABLE` first (DOSBox-X, `docs/M6B_PROBES.md`). Each
+  line opens by `DISABLE`-ing its own trigger, and Liberty City's jobs
+  `ENABLE` it again when they end.
+- Not measured: whether the original checks the car before or after the
+  block test. ppc-sim checks the car, then the block test. The two orders
+  differ only when he drives the car more than 139 blocks (the smallest
+  stock radius) from its trigger.
+
 **`ENABLE`:** For `TRIGGER`, `MPHONES`, `PHONE_TOGG`, `CARTRIGGER`, `SPRAY`
 and `COUNTER`, `ENABLE` simply re-arms the trigger. Doors/gates and watch
 triggers have additional per-kind behavior.
@@ -806,8 +824,11 @@ There are up to 256 crate records, each holding `(x, y, z)`, object handle
 **Spawning:**
 - Uses the first free record without checking if a crate already exists at
   that location.
-- A kill frenzy (kind 14) spawns directly as its loose item (object `0x5f`,
-  state 2) with no crate. Every other kind spawns as a crate (object `0x54`).
+- A kind-14 item spawns directly as its loose item (object `0x5f`, state 2)
+  with no crate. Every other kind spawns as a crate (object `0x54`). In
+  DOSBox-X nothing shows on a kind-14 item's block and walking over it does
+  nothing (`docs/M6B_PROBES.md`, kind-14 items): probably cut content.
+  ppc-sim logs the pickup and gives nothing.
 - Blocks outside 1..=255 or heights outside 1..=5 do not spawn an object.
 
 **Placement.** `POWERUP_ON` uses the block coordinates; in a DOSBox-X probe
@@ -826,10 +847,10 @@ centre, which ppc-sim matches.
 Kinds 0, 5, 7, 8 and 14 hold nothing. ppc-sim gives speed for 7 and 8, which
 GTA's data never uses.
 
-**Liberty City's start.** The level declares 151 `POWERUP`s, 32 of them kill
-frenzies. The opening block at 30000 puts out 89: 73 crates and frenzies 1 to
-16, standing loose. The others wait for the jobs that name them, and frenzies
-19, 22, 25 and 31 are never put out in section [1].
+**Liberty City's start.** The level declares 151 `POWERUP`s, 32 of them of
+kind 14. The opening block at 30000 puts out 89: 73 crates and kind-14 items
+1 to 16, standing loose. The others wait for the jobs that name them, and
+items 19, 22, 25 and 31 are never put out in section [1].
 
 ## Dock cranes
 
@@ -1099,6 +1120,63 @@ Verified against DOSBox-X RAM dumps
   sprite 24 (20 × 28) for G24/`*2.FON` styles, drawn centred and rotated
   counter-clockwise by its angle over everything.
 
+## Kill frenzies
+
+A kill frenzy is a script process like any other, marked by its first
+command. Every stock frenzy opens with a trigger whose line reaches
+`KF_PROCESS` (Liberty City: `TRIGGER` on a weapon crate's block; Vice City's
+tank: a `CARTRIGGER`). Six sections hold 7, 7, 12, 12, 15 and 17 of them
+(`every_kill_frenzy_is_found_from_its_trigger`).
+
+**Liberty City's shape** (line 9000, crate 271 at (70,85), a machine gun of
+amount 500): `DISABLE` the trigger, `KF_PROCESS`, `DECCOUNT`,
+`IS_POWERUP_DONE`, the `KILL FRENZY!` card (`MESSAGE_BRIEF` 2503),
+`FRENZY_BRIEF`, `FRENZY_SET`, then three side processes: a `FRENZY_CHECK`
+loop, `SURVIVE 400` and `DEAD_ARRESTED`. Out of time, the survivor shows
+`FRENZY FAILED!` (2504), `STOP_FRENZY` and `RESET_KF`.
+
+**The crate.** A weapon crate (kinds 1 to 4) with amount `a ≥ 100` gives that
+weapon endless for `a − 100` script frames, then gives the old weapons back,
+the same span as the paired `SURVIVE`. A second such crate is refused while
+one runs. The endless weapon steps on foot only (AmiGTA1). It also loads
+the tank's cannon.
+
+| Command | ppc-sim |
+| ------- | ------- |
+| `KF_PROCESS` | the process's keep class becomes 2: `RESET` spares it, and `KICKSTART`'s children inherit it |
+| `RESET_KF` | ends every other running process of keep class 2 |
+| `FRENZY_SET p1` | writes the score into the `p4` of command `p1` (a `FRENZY_CHECK`) |
+| `FRENZY_CHECK p1` | fails (p3) while the score less its `p4` is under `p1`; otherwise says FRENZY PASSED and moves on by p2, paying p5 |
+| `STOP_FRENZY` | ends the endless weapon now and gives the old weapons back |
+| `FRENZY_BRIEF` | brief box with the skull (icon 5); `p4` is not shown |
+| `KF_BRIEF_TIMED p4` | clock 0 from `p4 × 25` frames, and says FRENZY |
+| `KF_CANCEL_BRIEFING` | clock 0 off |
+| `KF_BRIEF_GENERAL p4` / `KF_CANCEL_GENERAL` | the same for clock 1, silently |
+
+`MESSAGE_BRIEF` 2504 (`FRENZY FAILED!`) also says FRENZY FAILED.
+
+**Clocks** (DOSBox-X, `docs/M6B_PROBES.md`): both count down one per script
+frame (23.333 a second) and show whole seconds, `frames / 25`, in the
+score's yellow digits at the top left, clock 0 first. BUSTED and WASTED put
+clock 0 out (AmiGTA1). Neither key's text is drawn.
+
+**Not during a job** (the owner's call, 2026-12-04; not measured, and no
+script checks it). While a job runs (a process started by an answered phone,
+or one it kicked off, of keep class other than 2), a frenzy trigger that
+fires is disabled without starting its line: the crate's weapon is still
+given, but that frenzy is lost for the rest of the level. A frenzy trigger is
+one whose line, followed by `p2` from command to command for up to 16 steps,
+reaches `KF_PROCESS`.
+
+Vice City's tank frenzy (`CARTRIGGER` 7100, line 600) runs in
+`tools/scripts/mission_tank_frenzy.txt`: its eight gunmen write the tank off
+and the frenzy is lost, as in `GTA8.EXE`.
+
+**Open items:**
+- The kill-frenzy cars (`flag 2`) are not unlocked by any frenzy command,
+  in AmiGTA1 either.
+- Kind-14 items (Crates, above).
+
 ## The port so far
 
 `ppc_sim::mission::Vm` implements this specification. The game runs it from
@@ -1158,12 +1236,12 @@ level's `POWERUP`s are cleared and the script's `POWERUP_ON`s spawn them
   - **Regression scripts:** `tools/scripts/mission_opening.txt`,
     `mission_crates.txt`, `mission_phones.txt`, `mission_job1.txt`,
     `mission_job2.txt`, `mission_job2_crowd.txt`, `mission_job2_bank.txt`,
-    `mission_job2_missed.txt`, and `mission_train.txt`.
+    `mission_job2_missed.txt`, `mission_train.txt`, `mission_frenzy.txt`
+    and `mission_tank_frenzy.txt`.
 - **Remaining / open items:**
   - `IS_PED_ARRESTED` (job 2's side process 235: busted mid-job, the job
     goes on), and remaining trigger types;
   - phone orientation verification via DOS screenshot (comparing against
     [Carnage3D](https://github.com/codenamecpp/carnage3d)'s object rotation
     convention);
-  - kill frenzy runtime behavior beyond the current stand-in (endless machine
-    gun for 1,500 ticks).
+  - the kill frenzies' open items (Kill frenzies, above).

@@ -1,0 +1,31 @@
+# What a kind-14 item does when taken (Liberty City declares 32, amounts 1
+# to 32, and its opening puts 1 to 16 out loose). The player starts two
+# blocks north of item 516 (amount 5) at (65,95), facing south; once the
+# items are out he walks south over it. Film it, and dump memory before
+# and after (docs/M6B_PROBES.md, kind 14).
+#
+#     python3 tools/dosprobe/level_overlay.py --section 1 \
+#         --decl '294=294 1 (65,93,4) PLAYER 293 0' \
+#         --out tools/dosprobe/build/overlays/kf_kind14
+#     python3 tools/dosprobe/run.py --overlay tools/dosprobe/build/overlays/kf_kind14 \
+#         --script tools/dosprobe/scripts/kf_kind14.probe \
+#         --out tools/dosprobe/out/kf_kind14 --png --cycles 150000 --fast
+#
+# Seen: nothing stands on the block, nothing shows as he crosses it, and
+# the item's records (declaration and crate) are the same bytes after.
+# Most likely cut content.
+3500 tap esc 80
++2000 tap enter 80
++3000 tap enter 80
++1500 tap enter 80
+
+17000 shot start
+22000 memdump before 0 a00000
+22100 shot before
+22200 down up
++0 burst walk 40 150
++1500 up up
++4500 memdump after 0 a00000
++100 shot after
++3000 shot later
++100 quit

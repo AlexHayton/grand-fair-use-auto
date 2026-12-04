@@ -97,3 +97,39 @@ fn london_uses_commands_gta8_lacks() {
     );
     assert_eq!(r61.odd_lines, [(1, 2604, 6)], "a MOBILE_BRIEF");
 }
+
+/// The kill frenzies' triggers, found by following each trigger's line to
+/// its `KF_PROCESS` (the VM's gate: no frenzy starts during a job). Each
+/// frenzy's line opens with a `KF_PROCESS` that carries on to the next
+/// command; one that jumps (p2) is a later step of a frenzy already
+/// running (Vice City's). Those openers and the triggers found match one
+/// for one, and only `TRIGGER`s and `CARTRIGGER`s start them.
+#[test]
+#[ignore = "needs game data (cargo data-test)"]
+fn every_kill_frenzy_is_found_from_its_trigger() {
+    let bytes = data().read("GTADATA/MISSION.INI").unwrap();
+    let sections = ppc_formats::mission::parse(&bytes).unwrap();
+    let mut total = 0;
+    for section in sections.iter().filter(|section| section.id < 1000) {
+        let vm = ppc_sim::mission::Vm::new(section);
+        let kinds: Vec<&str> = vm
+            .triggers
+            .iter()
+            .filter(|t| vm.frenzy_line(t.line))
+            .map(|t| section.decls[t.decl].kind.as_str())
+            .collect();
+        let openers = section
+            .cmds
+            .iter()
+            .filter(|c| c.name == "KF_PROCESS" && c.p(2) == 0)
+            .count();
+        assert_eq!(kinds.len(), openers, "section [{}]", section.id);
+        assert!(
+            kinds.iter().all(|k| matches!(*k, "TRIGGER" | "CARTRIGGER")),
+            "section [{}]: {kinds:?}",
+            section.id
+        );
+        total += openers;
+    }
+    assert_eq!(total, 7 + 7 + 12 + 12 + 15 + 17);
+}

@@ -1,0 +1,35 @@
+# Liberty City's first kill frenzy, run out of time (docs/MISSION_VM.md:
+# the kill frenzy).
+#
+# Crate 271 at (70,85) holds a machine gun with amount 500: endless for 400
+# script frames. Trigger 273 on its block starts line 9000:
+# - 9000 DISABLE takes the trigger, 9001 KF_PROCESS makes the process a
+#   frenzy's (keep class 2), and 9005 DECCOUNT counts it found.
+# - 9006 IS_POWERUP_DONE waits for the crate to go, then 9007 shows the
+#   KILL FRENZY! card and 9010 FRENZY_BRIEF the 1,000 points brief by the
+#   skull (no clock: DOSBox-X).
+# - 9015 FRENZY_SET writes the score into 9030's p4, and three processes
+#   go: 9030 FRENZY_CHECK, 9050 SURVIVE 400 and 9060 DEAD_ARRESTED.
+# - Nobody is shot, so SURVIVE runs out: FRENZY FAILED!, 9054 STOP_FRENZY
+#   ends the gun, and 9056 RESET_KF ends the checker and the watcher.
+#
+# section: 1
+# mission: on
+# expect: endless for 400 frames
+# expect: mission: trigger 273 starts line 9000
+# expect: mission: message 2503
+# expect: mission: brief 1426 (frenzy)
+# expect: mission: FRENZY_SET
+# expect: mission: message 2504
+# expect: mission: RESET_KF ends 2 frenzy process(es)
+# reject: FRENZY_CHECK 1000 met
+# reject: KF_PROCESS waits
+# reject: FRENZY_BRIEF waits
+# reject: FRENZY_SET waits
+# reject: FRENZY_CHECK waits
+# reject: STOP_FRENZY waits
+# reject: RESET_KF waits
+# reject: no free slot
+wait 300
+drive 0 70 85 0
+wait 1000

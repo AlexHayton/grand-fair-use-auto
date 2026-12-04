@@ -184,6 +184,16 @@ impl Arms {
         self.ammo[w] = 99;
     }
 
+    /// End the endless weapon now (`STOP_FRENZY`), as if its time ran out;
+    /// returns the restored weapon, or None when there was none.
+    pub fn stop_endless(&mut self) -> Option<usize> {
+        if self.inf_ticks <= 0 {
+            return None;
+        }
+        self.inf_ticks = 1;
+        self.step_endless()
+    }
+
     /// Step the endless weapon timer; returns the restored weapon when it expires.
     pub fn step_endless(&mut self) -> Option<usize> {
         if self.inf_ticks <= 0 {

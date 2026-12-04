@@ -165,6 +165,7 @@ Because `tools/dosprobe/run.py` mounts the owner's game folder under DOSBox-X wi
   - **Cannon: only during a kill frenzy** (owner's lead, confirmed). Outside a frenzy no key fired anything from a boarded tank (`tank_fire.probe`, `tank_fire2.probe`, `tank_fire_cheat.probe`: `LCtrl`/`RCtrl`/`Space`/`Alt`/`Shift`/`Tab` combinations, weapon keys, keypad; with or without the `suckmyrocket` weapons). In Vice City [202] staged with `level_overlay.py` (`vc_tank`, `vc_tank_calm` overlays; `vc_tank_fire.probe`, `vc_tank_shell.probe`):
     - **The frenzy:** getting into tank 3000 fires `CARTRIGGER 7100 → proc 600`: `KILL FRENZY!` and `YOU GOT 100 SECONDS TO DO $5,000 OF DAMAGE. GET GOING!`, `FRENZY_CHECK 5000`, `KF_BRIEF_TIMED 100`, `IS_GOAL_DEAD 3000` (losing the tank fails it). Proc 600 also turns eight peds into armed attackers (`CHANGE_PED_TYPE … 22 209`): left alone they shoot the parked tank to a write-off in `~2.5` s (`FRENZY FAILED!`), and the turret swung round towards them without input. `vc_tank_calm` blanks those eight lines (`--donowt 603-610`).
     - **Fire:** `LCtrl` fires a shell along the turret (`Tab` + `Left`/`Right` aims it). The top-left counter shows `99` shells at the start of the frenzy and loses `1` per shell. Held, it fires about once a second (`97→96→95→94→93` at `~1.04`, `1.03`, `~1.15–1.2` s).
+      - **Correction (2026-12-04):** that top-left number is the frenzy's clock (`KF_BRIEF_TIMED 100`), not a shell count. In `vc_tank_shell` it read `94` before any shell and `89` after two, 5.6 s later; the clock probes below count it at one a second shown (1067 ms). The "about once a second" cadence above was read off it, so the cannon's rate and whether it has a shell limit are unmeasured: re-measure from the shells themselves before relying on `Cannon`'s 99 shells and 24 frames.
     - **Shell flight (identical on two shells):** first seen `2` game frames after the key, then per game frame `11`, `17`, `22`, `27`, `28–29` screen px at `108` px/block = `3.3`, `5.0`, `6.5`, `8.0`, `8.4` wpx/frame (`~7, 10, 13, 16, 17` half-px): a `+3` half-px/frame speed-up to `~16–17`, like the rocket's.
     - **Blast:** a large explosion like a rocket's; it kills peds, scores (`0 → 1500` on the first held burst) and raises the wanted level. Car/wall damage still to measure (the shells left the screen before bursting in `vc_tank_shell`).
     - **Range (owner, manual, `tank_range`'s first layout):** a shell fired from `18` blocks blew up the target car, flying level under a footbridge slab (Vice City `(217–222,91)`, its lid one layer above the road) on the way. So the range is at least `18` blocks, and an overhead slab does not stop the shell. A longer test (`68` blocks, on the four-lane road `x=96–99`, made field in a patched map copy so no traffic gets in the way) found more:
@@ -474,6 +475,23 @@ Because `tools/dosprobe/run.py` mounts the owner's game folder under DOSBox-X wi
     - **`CHANGE_TYPE` face 2 := 9:** faces 31 33 37 39 7 became 31 33 9 39 7; the type and extra byte kept. The face order is W, E, N, S, lid.
     - **The original copies the block before editing it:** the file's records (at 0x64109a in these dumps) stay as they were, and each edit adds a copy right after the map's blocks, so no other cell sharing a record changes.
   - **ppc-sim:** `Op::ChangeBlock`, `Op::ChangeType`, `ScriptWorld::map_type` and `ScriptWorld::map_face`. Synthetic test `change_block_puts_a_building_in_his_way_across_a_checkpoint`.
+
+- [x] **Kill frenzy clocks**
+  - Where `KF_BRIEF_TIMED` / `KF_BRIEF_GENERAL` show their clocks, how fast they count, and whether `FRENZY_BRIEF`'s p4 (16 or 24 in Liberty City's crate frenzies) puts one up.
+  - **Overlays:** Vice City [202]'s tank frenzy (proc 600), the player beside tank 3000, the eight attackers blanked (`--donowt 603-610`). The `level_overlay.py` lines are in each probe's header.
+  - **Probes:** `tools/dosprobe/scripts/kf_general_clock.probe` (its `KF_BRIEF_TIMED` made `KF_BRIEF_GENERAL 100 3502`), `tools/dosprobe/scripts/kf_frenzy_brief_clock.probe` (its brief made `FRENZY_BRIEF … 16 3501`, no timed brief). Each boards the tank and films twice a second for 36 s.
+  - **Measured (2026-12-04):**
+    - **Both clocks** show at the top left in the score's yellow digits, whole seconds with no minutes, from `99` for a p4 of 100. Clock 1 looks and sits exactly as clock 0 (`vc_tank_calm`'s stock films). Neither key's dot text (3502, 2502) is drawn.
+    - **Rate:** one displayed second every **1066.8 ms** (31 drops): 25 script frames at 23.333 a second (1071 ms). The script loads `p4 × 25` frames and shows `frames / 25`.
+    - **`FRENZY_BRIEF`:** the skull brief with its text, and no number anywhere: p4 is not a clock.
+    - The tank notes' "99 shells" counter was this clock (Tank, above).
+  - **ppc-sim:** `World::kf_clock`, counted down once a script frame; the HUD draws `World::kf_seconds` at the top left. VM tests `the_frenzy_clocks_are_set_in_frames_and_only_the_timed_one_speaks`, synthetic `a_frenzy_crate_gives_its_gun_endless_and_the_frenzy_clock_counts_script_frames`.
+
+- [x] **Kind-14 items**
+  - Liberty City declares 32 `POWERUP`s of kind 14 (amounts 1 to 32), and its opening puts 1 to 16 out loose, with no crate. What does one do?
+  - **Probe:** `tools/dosprobe/scripts/kf_kind14.probe` (overlay line in its header): the player starts two blocks north of item 516 (amount 5) at (65,95) and walks south over it, with memory dumped before and after.
+  - **Measured (2026-12-04):** nothing stands on the block, nothing shows as he crosses it, and the item's records are the same bytes afterwards. The live records hold kind 14 and their amounts at a 12-byte stride.
+  - **Owner (2026-12-04):** probably cut content; noted, not pursued. ppc-sim logs the pickup (`pickups: took kind-14 item N`) and gives nothing. The real frenzies start from weapon crates of amount ≥ 100 and their triggers.
 
 - [ ] **Gang roles state machine (for M7)**
   - Document the original state machine for script-spawned gang AI types (`gta_peds.c:1111`; AmiGTA1 only decoded police roles) (`IMPLEMENTATION_PLAN.md`, `docs/PARITY.md`).

@@ -2388,6 +2388,74 @@ fn crates_open_by_shot_car_or_blast_and_powerups_obey_caps() {
 }
 
 #[test]
+fn a_frenzy_crate_gives_its_gun_endless_and_the_frenzy_clock_counts_script_frames() {
+    use ppc_sim::pickups::{PickupState, kind};
+    use ppc_sim::script_world::ScriptWorld;
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..30, 5..30);
+    let mut w = world(&b, south(15, 15));
+    w.arms.give(1, 12);
+
+    // `POWERUP 2 110`: the machine gun, endless for 10 script frames.
+    w.drop_crate(0, 0, kind::MG, 110);
+    w.pickups.p[0].state = PickupState::Open;
+    run(&mut w, Buttons::NONE, 1);
+    assert_eq!(w.pickups.p[0].state, PickupState::Gone);
+    assert_eq!((w.arms.weapon, w.arms.ammo[2]), (2, 99));
+    assert!(w.in_frenzy());
+    // A second frenzy crate waits while the gun is endless.
+    w.pickups.p.clear();
+    w.drop_crate(0, 0, kind::PISTOL, 300);
+    w.pickups.p[0].state = PickupState::Open;
+    run(&mut w, Buttons::NONE, 2);
+    assert_eq!(w.pickups.p[0].state, PickupState::Open, "refused");
+    w.pickups.p.clear();
+    // Ten script frames are twenty ticks; then the pistol is back.
+    run(&mut w, Buttons::NONE, 18);
+    assert_eq!(w.arms.inf_ticks, 0);
+    assert_eq!((w.arms.weapon, w.arms.ammo[1], w.arms.ammo[2]), (1, 12, 0));
+    // Now one is taken: the pistol, endless for 200 frames, until
+    // STOP_FRENZY ends it at once.
+    w.drop_crate(0, 0, kind::PISTOL, 300);
+    w.pickups.p[0].state = PickupState::Open;
+    run(&mut w, Buttons::NONE, 1);
+    assert_eq!(w.pickups.p[0].state, PickupState::Gone, "now taken");
+    assert!(w.arms.inf_ticks > 390);
+    ScriptWorld::stop_endless(&mut w);
+    assert_eq!(
+        (w.arms.inf_ticks, w.arms.weapon, w.arms.ammo[1]),
+        (0, 1, 12)
+    );
+
+    // Kind 14 gives nothing (what it does is not known yet).
+    w.pickups.p.clear();
+    w.drop_crate(0, 0, kind::FRENZY, 5);
+    w.pickups.p[0].state = PickupState::Open;
+    run(&mut w, Buttons::NONE, 1);
+    assert_eq!(w.pickups.p[0].state, PickupState::Gone);
+    assert_eq!((w.arms.inf_ticks, w.arms.weapon), (0, 1));
+
+    // The timed clock: 2 seconds shown is 50 script frames, one a game
+    // frame (every other tick); it loads the cannon and is a frenzy.
+    ScriptWorld::kf_clock(&mut w, 0, 50);
+    assert!(w.in_frenzy());
+    assert_eq!(w.kf_seconds(), Some(2));
+    run(&mut w, Buttons::NONE, 2);
+    assert_eq!(w.kf_clock[0], 49);
+    assert_eq!(w.kf_seconds(), Some(1));
+    // The general clock shows only while the timed one is down.
+    ScriptWorld::kf_clock(&mut w, 1, 250);
+    assert_eq!(w.kf_seconds(), Some(1));
+    // Busted takes the timed clock down, not the general one.
+    w.busted();
+    assert_eq!(w.kf_clock[0], -1);
+    assert!(w.kf_clock[1] >= 0);
+    assert_eq!(w.kf_seconds(), Some(10));
+    ScriptWorld::kf_clock(&mut w, 1, -1);
+    assert_eq!(w.kf_seconds(), None);
+}
+
+#[test]
 fn running_over_a_crate_plays_smash_animation_even_when_taken_immediately() {
     use ppc_sim::pickups::{CRATE_SMASH_LIFE, PickupState, kind};
     let mut b = CmpBuilder::new(1);

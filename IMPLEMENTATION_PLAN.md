@@ -409,14 +409,14 @@ Ref, for the HUD and text: `gta_hud.c`, `gta_font.c`, `gta_text.c`, `gta_main.c:
 - [ ] **Phase 2 — Complete Liberty City `[1]` & `[2]` coverage:**
   - Finish `PED_ON` and mission ped AI commands (`CHANGE_PED_TYPE`, `PED_WEAPON`, `PED_SENDTO`, `WAIT_FOR_PED`, `KILL_PED`, `IS_PED_ARRESTED`, `SET_PED_SPEED`, `PED_POLICE`, `PED_BACK`, `IS_PED_STUNNED`).
   - Liberty City job commands (`DESTROY`, `PLAIN_EXPL_BUILDING`, `EXPLODE`, `SETBOMB`, `KILL_OBJ`, `KILL_CAR`, `BANK_ROBBERY`, `FREEZE_ENTER`/`UNFREEZE_ENTER`, `HELL_ON`, `RED_ARROW`/`RED_ARROW_OFF`, `ARMEDMESS`/`DISARMMESS`, `DROP_ON`/`KILL_DROP`/`GOTO_DROPOFF`, `SETUP_REPO`/`DO_REPO`/`FREEUP_CAR`/`OBTAIN`/`THROW`, `PLAYER_ARE_BOTH_ONSCREEN`).
-  - Declarations & triggers (`DUMMY`, `CARTRIGGER`, `DUM_MISSION_TRIG`, `FUTURE`, `GUN_TRIG`, `HELLS`, `TARGET_SCORE`, `OBJECT`).
-- [ ] **Phase 3 — Kill Frenzies (all 6 sections):**
-  - Replace the 1,500-tick infinite-MG stand-in with `FRENZY_SET`, `FRENZY_CHECK`, `FRENZY_BRIEF`, `STOP_FRENZY`, `RESET_KF`, `KF_PROCESS`, `KF_BRIEF_TIMED`, `KF_CANCEL_BRIEFING`, `KF_BRIEF_GENERAL`, `KF_CANCEL_GENERAL`.
+  - Declarations & triggers (`DUMMY`, `CARTRIGGER` (done 2026-12-04), `DUM_MISSION_TRIG`, `FUTURE`, `GUN_TRIG`, `HELLS`, `TARGET_SCORE`, `OBJECT`).
+- [x] **Phase 3 — Kill Frenzies (all 6 sections):** done 2026-12-04 (`docs/MISSION_VM.md`, Kill frenzies), with `CARTRIGGER` and `PARKED_PIXELS` for Vice City's tank frenzies.
+  - Replaced the 1,500-tick infinite-MG stand-in with `FRENZY_SET`, `FRENZY_CHECK`, `FRENZY_BRIEF`, `STOP_FRENZY`, `RESET_KF`, `KF_PROCESS`, `KF_BRIEF_TIMED`, `KF_CANCEL_BRIEFING`, `KF_BRIEF_GENERAL`, `KF_CANCEL_GENERAL`.
 - [ ] **Phase 4 — San Andreas `[102]`/`[103]` & Vice City `[202]`/`[203]` coverage:**
   - Process/control: `NEXT_KICK`, `SET_KILLTRIG`, `RESET_WITH_BRIEFS`, `RETURN_CONTROL`.
   - Vehicles/map/objects: `CHANGE_TYPE`, `BLOCK_INFO`, `CHANGE_BLOCK`, `DUMMYON`, `DUMMY_DRIVE_ON`, `SENDTO`, `CAR_ON`, `LOCATE`, `LOCK_DOOR`/`UNLOCK_DOOR`, `EXPL_NO_FIRE`, `EXPLODE_CAR`, `EXPL_PED`, `MAKEOBJ`, `SET_NO_COLLIDE`, `GET_CAR_INFO`, `PIXEL_CAR_ON`, `PARKED_PIXELS_ON`.
   - RC/Model car & hunt: `START_MODEL`, `DO_MODEL`, `MODEL_HUNT`, `HUNTON`, `HUNTOFF`.
-  - Remaining declarations & watch triggers: `CORRECT_CAR_TRIG`, `PED`, `CARDESTROY_TRIG`, `GUN_SCREEN_TRIG`, `CARWAIT_TRIG`, `MOVING_TRIG_HIRED`, `CARBOMB_TRIG`, `MOVING_TRIG`, `CARSTUCK_TRIG`, `PARKED_PIXELS`, `DUM_PED_BLOCK_TRIG`, `CHOPPER_ENDPOINT`, `CORRECT_MOD_TRIG`, `DAMAGE_TRIG`, `PEDCAR_TRIG`, `ALT_DAMAGE_TRIG`.
+  - Remaining declarations & watch triggers: `CORRECT_CAR_TRIG`, `PED`, `CARDESTROY_TRIG`, `GUN_SCREEN_TRIG`, `CARWAIT_TRIG`, `MOVING_TRIG_HIRED`, `CARBOMB_TRIG`, `MOVING_TRIG`, `CARSTUCK_TRIG`, `PARKED_PIXELS` (done 2026-12-04), `DUM_PED_BLOCK_TRIG`, `CHOPPER_ENDPOINT`, `CORRECT_MOD_TRIG`, `DAMAGE_TRIG`, `PEDCAR_TRIG`, `ALT_DAMAGE_TRIG`.
 - [ ] **Phase 5 — Partial-behavior polish & London extensions (M11):**
   - `PARKED_ON` spawn-spot clearing, `PARK` garage roll-in/walk-out polish, `TELEPHONE` orientation check via DOSBox-X screenshot, and London opcodes (`RED_ARROWCAR`, `PLAYER_DRIVE_BY`, `PLAYER_DRIVE_BY_OFF`, 6-arg `MOBILE_BRIEF`).
 - [x] **Unknown commands log section and line and count toward coverage. They do not silently succeed.** In the original an unknown command stops the game (error -182). ppc-sim logs it once and waits without taking its success path (`docs/MISSION_OPCODES.md`).

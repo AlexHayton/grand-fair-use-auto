@@ -242,9 +242,9 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 75 of them, 18086 of the 20130 lines (89.8%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 85 of them, 19010 of the 20130 lines (94.4%), and 1 more in part (392 lines).
 
-Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 28 of them, 4195 of the 4568 lines (91.8%).
+Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 30 of them, 4270 of the 4568 lines (93.4%).
 
 | No. | Command                    | Lines | [1] | [2] | [102] | [103] | [202] | [203] | ppc-sim |
 | --: | -------------------------- | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
@@ -266,7 +266,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  31 | `PED_ON`                   |   392 |  23 |  39 |    54 |    98 |    85 |    93 | part    |
 | 128 | `COMPARE`                  |   331 |  64 |  67 |    11 |    12 |    65 |   112 | yes     |
 | 110 | `SPEECH_BRIEF`             |   313 |  36 |  54 |    49 |    30 |    57 |    87 | yes     |
-| 142 | `RESET_KF`                 |   280 |  21 |  21 |    34 |    34 |    80 |    90 |         |
+| 142 | `RESET_KF`                 |   280 |  21 |  21 |    34 |    34 |    80 |    90 | yes     |
 |   3 | `STEAL`                    |   255 |  21 |  35 |    59 |    24 |    90 |    26 | yes     |
 | 106 | `GENERAL_ONSCREEN`         |   247 |  23 |  18 |     9 |    16 |    50 |   131 | yes     |
 |  52 | `ARROWCAR`                 |   245 |  35 |  57 |    31 |    33 |    60 |    29 | yes     |
@@ -278,27 +278,27 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 | 114 | `PED_WEAPON`               |   164 |   0 |   1 |     4 |    39 |    21 |    99 |         |
 | 133 | `IS_POWERUP_DONE`          |   158 |  18 |  18 |    20 |    22 |    38 |    42 | yes     |
 | 127 | `INCCOUNT`                 |   150 |  24 |  26 |    18 |    19 |    32 |    31 | yes     |
-| 135 | `FRENZY_BRIEF`             |   140 |   7 |   7 |    13 |    13 |    47 |    53 |         |
+| 135 | `FRENZY_BRIEF`             |   140 |   7 |   7 |    13 |    13 |    47 |    53 | yes     |
 |  88 | `PARKED_ON`                |   135 |   6 |  15 |    26 |    28 |    42 |    18 | yes     |
 |  38 | `PED_SENDTO`               |   131 |   9 |  24 |     1 |    26 |    21 |    50 | yes     |
-| 134 | `STOP_FRENZY`              |   122 |  21 |  21 |    18 |    18 |    20 |    24 |         |
+| 134 | `STOP_FRENZY`              |   122 |  21 |  21 |    18 |    18 |    20 |    24 | yes     |
 |  91 | `CANCEL_BRIEFING`          |   117 |   8 |   7 |    55 |    15 |     5 |    27 | yes     |
 | 119 | `DROP_WANTED_LEVEL`        |   114 |  11 |  16 |    18 |    20 |    27 |    22 | yes     |
 | 130 | `KEEP_THIS_PROC`           |   113 |   6 |   6 |    36 |    22 |    21 |    22 | yes     |
 |  37 | `P_BRIEF`                  |   111 |  12 |  14 |    28 |    29 |     0 |    28 | yes     |
-| 141 | `KF_PROCESS`               |   102 |   7 |   7 |    12 |    12 |    30 |    34 |         |
+| 141 | `KF_PROCESS`               |   102 |   7 |   7 |    12 |    12 |    30 |    34 | yes     |
 |  70 | `DOOR_ON`                  |   101 |  14 |  38 |    24 |    25 |     0 |     0 | yes     |
 |  39 | `WAIT_FOR_PED`             |   100 |   9 |  24 |     1 |     6 |    13 |    47 | yes     |
 |  45 | `MISSION_END`              |    91 |  11 |  14 |    18 |    16 |    16 |    16 | yes     |
 | 132 | `DEAD_ARRESTED`            |    90 |   8 |   8 |    24 |    17 |    14 |    19 | yes     |
 |  15 | `BRIEF`                    |    78 |   5 |   7 |    16 |    13 |    17 |    20 | yes     |
-| 104 | `FRENZY_CHECK`             |    70 |   7 |   7 |    12 |    12 |    15 |    17 |         |
-| 103 | `FRENZY_SET`               |    70 |   7 |   7 |    12 |    12 |    15 |    17 |         |
+| 104 | `FRENZY_CHECK`             |    70 |   7 |   7 |    12 |    12 |    15 |    17 | yes     |
+| 103 | `FRENZY_SET`               |    70 |   7 |   7 |    12 |    12 |    15 |    17 | yes     |
 |  85 | `CHECK_CAR`                |    59 |  22 |  31 |     4 |     1 |     0 |     1 | yes     |
 |   8 | `DUMMYON`                  |    55 |   0 |   8 |     6 |    17 |     9 |    15 |         |
 | 109 | `LOCATE`                   |    55 |   0 |   0 |    21 |    18 |    15 |     1 |         |
 |  71 | `DOOR_OFF`                 |    54 |   2 |  12 |     6 |     4 |    15 |    15 | yes     |
-| 138 | `KF_CANCEL_BRIEFING`       |    54 |   0 |   0 |    12 |    12 |    15 |    15 |         |
+| 138 | `KF_CANCEL_BRIEFING`       |    54 |   0 |   0 |    12 |    12 |    15 |    15 | yes     |
 |  79 | `KILL_PED`                 |    54 |  10 |  12 |     1 |     3 |    12 |    16 | yes     |
 |  23 | `PARK`                     |    51 |   7 |  18 |     6 |     6 |    12 |     2 | yes     |
 |  17 | `DONOWT`                   |    48 |  16 |  27 |     2 |     1 |     1 |     1 | yes     |
@@ -313,8 +313,8 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  49 | `RETURN_CONTROL`           |    37 |   0 |   5 |     6 |     8 |     9 |     9 |         |
 |  24 | `SETBOMB`                  |    35 |   7 |   6 |     1 |     1 |    10 |    10 |         |
 |  21 | `GOTO`                     |    33 |   0 |   0 |    13 |     6 |    12 |     2 | yes     |
-| 139 | `KF_BRIEF_GENERAL`         |    32 |   0 |   0 |     0 |     0 |    15 |    17 |         |
-| 140 | `KF_CANCEL_GENERAL`        |    32 |   0 |   0 |     0 |     0 |    15 |    17 |         |
+| 139 | `KF_BRIEF_GENERAL`         |    32 |   0 |   0 |     0 |     0 |    15 |    17 | yes     |
+| 140 | `KF_CANCEL_GENERAL`        |    32 |   0 |   0 |     0 |     0 |    15 |    17 | yes     |
 | 100 | `POWERUP_OFF`              |    32 |   0 |   0 |     0 |     0 |    15 |    17 | yes     |
 |  74 | `CLOSE_DOOR`               |    31 |   3 |  14 |     3 |     4 |     6 |     1 | yes     |
 | 120 | `IS_PED_ARRESTED`          |    27 |   4 |   6 |     1 |     4 |     6 |     6 |         |
@@ -325,7 +325,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  53 | `REMAP_PED`                |    24 |   1 |   4 |     1 |     4 |     7 |     7 | yes     |
 |  95 | `EXPL_NO_FIRE`             |    23 |   0 |   0 |    12 |    11 |     0 |     0 | yes     |
 | 148 | `INC_HEADS`                |    22 |   0 |   2 |     0 |     0 |    15 |     5 | yes     |
-| 137 | `KF_BRIEF_TIMED`           |    22 |   0 |   0 |     6 |     6 |     5 |     5 |         |
+| 137 | `KF_BRIEF_TIMED`           |    22 |   0 |   0 |     6 |     6 |     5 |     5 | yes     |
 |  46 | `EXPLODE_CAR`              |    21 |   0 |   2 |     9 |     4 |     0 |     6 | yes     |
 |  43 | `KILL_OBJ`                 |    21 |   1 |   4 |    10 |     2 |     4 |     0 |         |
 |  73 | `OPEN_DOOR`                |    21 |   0 |   6 |     8 |     7 |     0 |     0 | yes     |
@@ -393,7 +393,7 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |  12 | `COUNTER`                |   145 |  11 |  11 |    17 |    19 |    34 |    53 | yes     |
 |   9 | `DOOR`                   |   143 |  15 |  31 |    31 |    33 |    12 |    21 | yes     |
 |   5 | `PARKED`                 |    74 |   9 |  12 |     8 |     9 |    19 |    17 | yes     |
-|  25 | `CARTRIGGER`             |    71 |   7 |  11 |     6 |     9 |    19 |    19 |         |
+|  25 | `CARTRIGGER`             |    71 |   7 |  11 |     6 |     9 |    19 |    19 | yes     |
 |  42 | `DUM_MISSION_TRIG`       |    68 |   1 |  38 |     2 |    13 |    11 |     3 |         |
 |  44 | `CORRECT_CAR_TRIG`       |    55 |   0 |   0 |    13 |     9 |    26 |     7 |         |
 |  16 | `SPRAY`                  |    50 |  15 |  15 |     5 |     5 |     5 |     5 | yes     |
@@ -421,7 +421,7 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |  41 | `TARGET_SCORE`           |     6 |   1 |   1 |     1 |     1 |     1 |     1 |         |
 |  69 | `CARSTUCK_TRIG`          |     5 |   0 |   0 |     0 |     0 |     3 |     2 |         |
 |  70 | `BASIC_BARRIER`          |     4 |   0 |   0 |     0 |     4 |     0 |     0 | yes     |
-|  64 | `PARKED_PIXELS`          |     4 |   0 |   0 |     0 |     0 |     2 |     2 |         |
+|  64 | `PARKED_PIXELS`          |     4 |   0 |   0 |     0 |     0 |     2 |     2 | yes     |
 |  63 | `DUM_PED_BLOCK_TRIG`     |     3 |   0 |   0 |     0 |     3 |     0 |     0 |         |
 |  65 | `CHOPPER_ENDPOINT`       |     2 |   0 |   0 |     0 |     0 |     1 |     1 |         |
 |  43 | `CORRECT_MOD_TRIG`       |     2 |   0 |   0 |     1 |     0 |     0 |     1 |         |

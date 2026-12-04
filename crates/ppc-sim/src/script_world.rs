@@ -221,6 +221,12 @@ pub trait ScriptWorld {
     /// full).
     fn car_on(&mut self, model: i32, block: [i32; 3], turn: i32) -> Option<u64>;
 
+    /// `PARKED_PIXELS`: as `car_on`, at `at` in the original's pixels (64
+    /// to a block) rather than a block's centre.
+    fn car_on_pixels(&mut self, model: i32, at: [i32; 3], turn: i32) -> Option<u64> {
+        self.car_on(model, at.map(|v| v >> 6), turn)
+    }
+
     /// Model of the traffic car if an NPC occupies its driver seat.
     fn driver_model(&self, car: u64) -> Option<u8>;
     /// Car `car`'s model wherever it is: standing, in traffic, being got
@@ -305,6 +311,20 @@ pub trait ScriptWorld {
 
     /// A payphone's ring at its declared block (0xf1dd0, `snd::PHONE` / `0x1c`).
     fn phone_sound(&mut self, _block: [i32; 3]) {}
+
+    /// One of the voice's lines ([`crate::audio::voice`]): the kill frenzy's
+    /// "Kill frenzy!", "Frenzy passed!" and "Frenzy failed!".
+    fn say_voice(&mut self, _line: u8) {}
+
+    /// A kill frenzy's clock `which` (0 `KF_BRIEF_TIMED`'s, 1
+    /// `KF_BRIEF_GENERAL`'s) := `frames` script frames, 25 a second shown;
+    /// -1 takes it down. It counts down one a game frame and decides
+    /// nothing.
+    fn kf_clock(&mut self, _which: usize, _frames: i32) {}
+
+    /// `STOP_FRENZY`: the endless weapon goes now, and the weapons he had
+    /// before it come back.
+    fn stop_endless(&mut self) {}
 
     /// Has a player reached the level's points target (GTA8.EXE's 0xea550)?
     /// The target comes from the career data, which the world does not
@@ -575,31 +595,13 @@ impl ScriptWorld for World {
     /// ported.
     fn car_on(&mut self, model: i32, block: [i32; 3], turn: i32) -> Option<u64> {
         let [bx, by, _] = block;
-        let Some(rec) = self.cars.iter().position(|c| i32::from(c.model) == model) else {
-            self.say(format!(
-                "car: the mission wants model {model}, which this style lacks"
-            ));
-            return None;
-        };
-        let layer = self.map.stand_layer(bx, by).unwrap_or(0);
         // ppc-sim's pixels: 32 to a block.
-        let x = i64::from(bx * 32 + 16) << 16;
-        let y = i64::from(by * 32 + 16) << 16;
-        let face = (turn >> 2) & 255;
-        let Some(car) = self
-            .traffic
-            .abandon(&self.cars, rec, x, y, face, layer, -1, 0)
-        else {
-            self.say(format!(
-                "car: no room in the fleet for the mission's model {model}"
-            ));
-            return None;
-        };
-        self.traffic.set_mission(car, true);
-        self.say(format!(
-            "car: the mission's model {model} parked at ({bx},{by}) facing {face}"
-        ));
-        Some(car)
+        self.mission_car_on(model, (bx * 32 + 16, by * 32 + 16), turn)
+    }
+
+    fn car_on_pixels(&mut self, model: i32, at: [i32; 3], turn: i32) -> Option<u64> {
+        // The original's pixels are 64 to a block, ppc-sim's 32.
+        self.mission_car_on(model, (at[0] / 2, at[1] / 2), turn)
     }
 
     fn driver_model(&self, car: u64) -> Option<u8> {
@@ -906,6 +908,29 @@ impl ScriptWorld for World {
         self.emit_sfx(crate::audio::snd::PHONE, centre(x), centre(y), layer);
     }
 
+    fn say_voice(&mut self, line: u8) {
+        self.emit_voice(line, None, true);
+    }
+
+    fn kf_clock(&mut self, which: usize, frames: i32) {
+        let Some(clock) = self.kf_clock.get_mut(which) else {
+            return;
+        };
+        *clock = frames.max(-1);
+        // The timed clock is the tank's frenzy too: its cannon is loaded.
+        if which == 0 && frames >= 0 {
+            self.cannon.load();
+        }
+    }
+
+    fn stop_endless(&mut self) {
+        if let Some(w) = self.arms.stop_endless() {
+            self.say(format!(
+                "player: STOP_FRENZY - endless weapon ended -> weapon {w}"
+            ));
+        }
+    }
+
     fn map_type(&mut self, x: i32, y: i32, layer: i32, value: u32) {
         // Measured (`change_block.probe`): 0x20030 gave type 0x0030 and
         // extra byte 0x02, so a stock value (16 bits) clears the byte.
@@ -938,6 +963,35 @@ const FLAT: u16 = 0x80;
 const FIELD: u16 = 0x40;
 
 impl World {
+    /// The mission's car of model `model` at `(x, y)` in ppc-sim's pixels,
+    /// on the lowest ground of that block (`car_on`, `car_on_pixels`).
+    fn mission_car_on(&mut self, model: i32, (x, y): (i32, i32), turn: i32) -> Option<u64> {
+        let (bx, by) = (x >> 5, y >> 5);
+        let Some(rec) = self.cars.iter().position(|c| i32::from(c.model) == model) else {
+            self.say(format!(
+                "car: the mission wants model {model}, which this style lacks"
+            ));
+            return None;
+        };
+        let layer = self.map.stand_layer(bx, by).unwrap_or(0);
+        let face = (turn >> 2) & 255;
+        let (x, y) = (i64::from(x) << 16, i64::from(y) << 16);
+        let Some(car) = self
+            .traffic
+            .abandon(&self.cars, rec, x, y, face, layer, -1, 0)
+        else {
+            self.say(format!(
+                "car: no room in the fleet for the mission's model {model}"
+            ));
+            return None;
+        };
+        self.traffic.set_mission(car, true);
+        self.say(format!(
+            "car: the mission's model {model} parked at ({bx},{by}) facing {face}"
+        ));
+        Some(car)
+    }
+
     /// Change the block at `(x, y, z)`: an empty one where there is none.
     fn edit_block(&mut self, x: i32, y: i32, z: i32, f: impl FnOnce(&mut ppc_formats::cmp::Block)) {
         let mut b = self.map.block(x, y, z).copied().unwrap_or_default();

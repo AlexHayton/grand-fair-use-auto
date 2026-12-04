@@ -1,0 +1,38 @@
+# Vice City's tank frenzy, lost (docs/MISSION_VM.md: the kill frenzy;
+# docs/M6B_PROBES.md, the tank).
+#
+# The tank, 3000, is a PARKED_PIXELS at (15872,8384): it stands at the
+# corner of block (248,131) from the start. He gets in from (247,130), and
+# CARTRIGGER 7100, which names it, starts line 600:
+# - 600 DISABLE takes the trigger; KF_PROCESS makes the process a frenzy's.
+# - Eight pedestrians become gunmen (CHANGE_PED_TYPE ... 22) and shoot at
+#   the tank, as they do in GTA8.EXE.
+# - The skull brief, the KILL FRENZY! card, FRENZY_SET, and
+#   KF_BRIEF_TIMED 100: the clock from 2500 script frames, whose 3502 is
+#   the clock's text, not a payout.
+# - Left alone, they write the tank off: FRENZY FAILED!, and RESET_KF ends
+#   the frenzy's other processes.
+#
+# section: 202
+# mission: on
+# expect: car: the mission's model 37 parked at (248,131)
+# expect: car: in - model 37 at (248,131)
+# expect: mission: trigger 7100 starts line 600
+# expect: mission: pedestrian 5100 becomes type 22
+# expect: mission: brief 3501 (frenzy)
+# expect: mission: message 2503
+# expect: mission: FRENZY_SET
+# expect: mission: frenzy clock 0 := 2500
+# expect: car: a write-off
+# expect: mission: frenzy clock 0 := -1
+# expect: mission: message 2504
+# expect: mission: RESET_KF ends
+# reject: score: mission +3502
+# reject: no free slot
+# reject: KF_BRIEF_TIMED waits
+# reject: FRENZY_BRIEF waits
+start 248 133
+wait 300
+goto 247 130
+enter
+wait 400

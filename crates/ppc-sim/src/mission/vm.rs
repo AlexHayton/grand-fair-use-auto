@@ -65,6 +65,7 @@ pub const MAX_DOORS: usize = 64;
 
 /// The trigger types the scan fires (a trigger record's type).
 const TYPE_TRIGGER: u8 = 4;
+const TYPE_CARTRIGGER: u8 = 9;
 const TYPE_MPHONES: u8 = 12;
 const TYPE_PHONE_TOGG: u8 = 13;
 /// A player driving this model sets off no `MPHONES`.
@@ -87,6 +88,14 @@ const RING_SECOND: i32 = -10;
 const PHONE_LOCK_FRAMES: u32 = 250;
 /// `STARTUP`'s timed event: sound 0, this many frames on.
 const STARTUP_SOUND_FRAMES: u32 = 10;
+/// How far [`Vm::frenzy_line`] follows a trigger's line looking for its
+/// `KF_PROCESS` (the stock lines reach it in two or three).
+const FRENZY_LINE_STEPS: usize = 16;
+/// The frenzy's clocks count script frames, 25 to a second shown (DOSBox-X:
+/// one second shown every 1067 ms at 23.333 frames a second).
+pub const KF_FRAMES_PER_SECOND: i32 = 25;
+/// `FRENZY FAILED!`: its big card also says so (the original's voice 5).
+const FRENZY_FAILED_KEY: i32 = 2504;
 
 /// A trigger record's state (record +0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -440,6 +449,11 @@ pub struct Vm {
     /// Signed player countdown written by FREEZE_TIMED, in DOS game frames.
     #[serde(skip)]
     pub(crate) freeze_timer: i32,
+    /// The slots, by bit, whose process is a job: the line an answered
+    /// phone took, and the children it kicked off. A kill frenzy's trigger
+    /// does not start while one of them runs (the owner's ruling).
+    #[serde(skip)]
+    pub(crate) jobs: u32,
     /// The car the player is parking (`PARK`), from the first
     /// frame he sits in one with the command running.
     park_car: Option<u64>,
@@ -497,6 +511,7 @@ impl Vm {
             boarding: BTreeMap::new(),
             passengers: BTreeMap::new(),
             park_car: None,
+            jobs: 0,
             clock: 0,
             events: Vec::new(),
             briefs: Vec::new(),
@@ -690,16 +705,25 @@ impl Vm {
     /// keep their original fleet serial, even if the car has since been removed.
     pub(crate) fn place_parked(&mut self, w: &mut dyn ScriptWorld) {
         for d in &mut self.decls {
-            if d.kind != Some(DeclKind::Parked) {
-                continue;
-            }
+            // `PARKED_PIXELS` is a `PARKED` written in the original's
+            // pixels, 64 to a block (Vice City's tank, 3000).
+            let pixels = match d.kind {
+                Some(DeclKind::Parked) => false,
+                Some(DeclKind::ParkedPixels) => true,
+                _ => continue,
+            };
             let model = d.nums.first().copied().unwrap_or(0);
             let turn = d.nums.get(1).copied().unwrap_or(0);
             d.kind = Some(DeclKind::Car);
             d.handle = -1;
-            if (0..256).contains(&d.pos[0])
-                && (0..256).contains(&d.pos[1])
-                && let Some(car) = w.car_on(model, d.pos, turn)
+            let [bx, by, _] = if pixels { d.pos.map(|v| v >> 6) } else { d.pos };
+            if (0..256).contains(&bx)
+                && (0..256).contains(&by)
+                && let Some(car) = if pixels {
+                    w.car_on_pixels(model, d.pos, turn)
+                } else {
+                    w.car_on(model, d.pos, turn)
+                }
             {
                 d.handle = self.cars.len() as i32;
                 self.cars.push(car);
@@ -1019,11 +1043,12 @@ impl Vm {
         }
     }
 
-    /// A trigger record, armed. `TRIGGER` and `MPHONES` give it
-    /// the line to start (their first number) and the radius (their second);
-    /// `PHONE_TOGG` gives the trigger it re-arms in place of the line. The
-    /// other kinds' records are made in the same order so the numbering
-    /// matches, but none of them fires yet.
+    /// A trigger record, armed. `TRIGGER`, `MPHONES` and `CARTRIGGER` give
+    /// it the line to start (their first number) and the radius (their
+    /// second: `CARTRIGGER`'s car); `PHONE_TOGG` gives the trigger it
+    /// re-arms in place of the line. The other kinds' records are made in
+    /// the same order so the numbering matches, but none of them fires
+    /// yet.
     fn make_trigger(&mut self, kind: u8, decl: usize, d: &Decl, a: i32, b: i32) -> i32 {
         if self.triggers.len() >= MAX_TRIGGERS {
             return -1;
@@ -1321,8 +1346,18 @@ impl Vm {
         for t in 0..self.triggers.len() {
             let (state, kind) = (self.triggers[t].state, self.triggers[t].kind);
             if state == TriggerState::Disabled
-                || !matches!(kind, TYPE_TRIGGER | TYPE_MPHONES | TYPE_PHONE_TOGG)
+                || !matches!(
+                    kind,
+                    TYPE_TRIGGER | TYPE_MPHONES | TYPE_PHONE_TOGG | TYPE_CARTRIGGER
+                )
             {
+                continue;
+            }
+            // `CARTRIGGER`'s own check: he is at the wheel of the car its
+            // second number names. That number sits in the radius, so the
+            // block test that follows reaches across the map from the
+            // car's own block (every stock one stands on it).
+            if kind == TYPE_CARTRIGGER && !self.in_trigger_car(t, w) {
                 continue;
             }
             // The type's own check. `MPHONES` skips
@@ -1367,7 +1402,7 @@ impl Vm {
         let trig = self.triggers[t].clone();
         match trig.kind {
             // Its line starts, which marks it started.
-            TYPE_TRIGGER => self.fire_start(t),
+            TYPE_TRIGGER | TYPE_CARTRIGGER => self.fire_start(t),
             // Not while a phone rings or the phone lock is on; it
             // stays firing, and the check puts it back next frame.
             TYPE_MPHONES => {
@@ -1406,8 +1441,22 @@ impl Vm {
     }
 
     /// Start a trigger's line with the player as parent.
+    ///
+    /// A kill frenzy's line does not start while a job runs: its trigger is
+    /// disabled instead, so that frenzy is lost for the rest of the level.
+    /// The crate's weapon is the world's, so he still gets it. This is the
+    /// owner's ruling (2026-12-04), not a measurement: the scripts have no
+    /// such check, so it would be the engine's.
     fn fire_start(&mut self, t: usize) {
         let (line, decl) = (self.triggers[t].line, self.triggers[t].decl);
+        if self.mission_active() && self.frenzy_line(line) {
+            self.triggers[t].state = TriggerState::Disabled;
+            self.log.push(format!(
+                "mission: trigger {} would start kill frenzy {line} during a job: lost",
+                self.decls[decl].label
+            ));
+            return;
+        }
         match self.start(PLAYER_SLOT, t as i32, line) {
             Some(slot) => self.log.push(format!(
                 "mission: trigger {} starts line {line} in slot {slot}",
@@ -1450,7 +1499,48 @@ impl Vm {
             keep,
             x2,
         };
+        self.jobs &= !(1 << slot);
         Some(slot)
+    }
+
+    /// Is a job running: a process on a line an answered phone took (or
+    /// one it kicked off), not itself a frenzy's?
+    pub fn mission_active(&self) -> bool {
+        self.procs
+            .iter()
+            .enumerate()
+            .any(|(s, p)| p.in_use && p.keep != 2 && self.jobs & (1 << s) != 0)
+    }
+
+    /// Does the line at `label` start a kill frenzy? Its own path is
+    /// followed (the next command, or p2 where p2 names one, which is how a
+    /// `KICKSTART` carries on) for a few commands, looking for
+    /// `KF_PROCESS`: Liberty City's `9000 DISABLE` → `9001 KF_PROCESS`,
+    /// Vice City's `600 DISABLE` → `602 KICKSTART 603 637` → `637`.
+    pub fn frenzy_line(&self, label: i32) -> bool {
+        let Some(&first) = self.cmd_labels.get(&label) else {
+            return false;
+        };
+        let mut i = first;
+        for _ in 0..FRENZY_LINE_STEPS {
+            let Some(c) = self.cmds.get(i) else {
+                return false;
+            };
+            match c.op {
+                Some(Op::KfProcess) => return true,
+                None | Some(Op::End | Op::Reset | Op::ResetKf) => return false,
+                Some(_) => {}
+            }
+            i = match c.p[1] {
+                0 => i + 1,
+                to if to < 0 => return false,
+                to => match self.cmd_labels.get(&to) {
+                    Some(&n) => n,
+                    None => return false,
+                },
+            };
+        }
+        false
     }
 
     /// Start, disable or arm trigger `t`. Outside the records the original stops the
@@ -1655,6 +1745,14 @@ impl Vm {
 
     /// Only a CAR's handle is an index into the VM's fleet. Other
     /// declarations can store model numbers or object handles in that field.
+    /// Is he at the wheel of the car `CARTRIGGER` `t` names (in its
+    /// radius)? Not while that car does not exist yet or is gone.
+    fn in_trigger_car(&self, t: usize, w: &dyn ScriptWorld) -> bool {
+        let label = self.triggers[t].radius;
+        self.bound_car(self.decl_index(label))
+            .is_some_and(|i| w.player_car() == Some(self.cars[i]))
+    }
+
     fn bound_car(&self, index: usize) -> Option<usize> {
         let d = self.decls.get(index)?;
         if d.kind != Some(DeclKind::Car) {
@@ -1825,6 +1923,7 @@ impl Vm {
                 if let Some(ch) = child {
                     self.procs[ch].cmd = if p1 == 0 { ci + 1 } else { self.cmd_index(p1) };
                     self.procs[ch].keep = self.procs[slot].keep;
+                    self.jobs |= ((self.jobs >> slot) & 1) << ch;
                 }
                 let s = self.success(slot);
                 let mut rec = [-1; KICK_SLOTS];
@@ -2752,6 +2851,9 @@ impl Vm {
                 }
                 self.briefs.push(Brief::Big { key: p5 });
                 self.log.push(format!("mission: message {p5}"));
+                if p5 == FRENZY_FAILED_KEY {
+                    w.say_voice(crate::audio::voice::FRENZY_FAILED);
+                }
                 self.success(slot)
             }
             Op::Answer => self.answer_call(p, slot, ci, w),
@@ -2762,6 +2864,91 @@ impl Vm {
                 self.clean_up(w);
                 self.log.push("mission: RESET".into());
                 self.paid(slot, w)
+            }
+            // A kill frenzy's process: keep class 2, which `RESET` spares
+            // and `RESET_KF` ends. Then pay and take p2.
+            Op::KfProcess => {
+                self.procs[slot].keep = 2;
+                self.paid(slot, w)
+            }
+            // Every other frenzy process ends (re-arming its trigger), so a
+            // lost frenzy's `FRENZY_CHECK` cannot pay later. Then pay and
+            // take p2.
+            Op::ResetKf => {
+                let mut ended = 0;
+                for s in FIRST_SCRIPT_SLOT..SLOTS {
+                    if s != slot && self.procs[s].in_use && self.procs[s].keep == 2 {
+                        self.kill(s);
+                        ended += 1;
+                    }
+                }
+                self.log
+                    .push(format!("mission: RESET_KF ends {ended} frenzy process(es)"));
+                self.paid(slot, w)
+            }
+            // The score as it stands goes into p4 of the command at p1,
+            // that `FRENZY_CHECK`'s start. Then pay and take p2.
+            Op::FrenzySet => {
+                let now = w.score().clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+                if let Some(&target) = self.cmd_labels.get(&p1) {
+                    self.cmds[target].p[3] = now;
+                }
+                self.log
+                    .push(format!("mission: FRENZY_SET {now} into line {p1}"));
+                self.paid(slot, w)
+            }
+            // Points earned since p4 (`FRENZY_SET`'s score) short of p1:
+            // take p3 (the stock scripts name itself). Otherwise the
+            // frenzy is won: voice 4, then pay p5 and take p2.
+            Op::FrenzyCheck => {
+                if w.score() - i64::from(p4) < i64::from(p1) {
+                    return self.failure(slot);
+                }
+                self.log.push(format!("mission: FRENZY_CHECK {p1} met"));
+                w.say_voice(crate::audio::voice::FRENZY_PASSED);
+                self.paid(slot, w)
+            }
+            // The endless weapon goes now and the weapons he had come
+            // back. p1 names the crate. Then pay and take p2.
+            Op::StopFrenzy => {
+                w.stop_endless();
+                self.paid(slot, w)
+            }
+            // Text p5 by the skull. p4 is the time limit in seconds; no
+            // clock shows for it (DOSBox-X). On by p2 without pay.
+            Op::FrenzyBrief => {
+                let key = i32::from(p5 as i16);
+                if key < FIRST_BRIEF_KEY {
+                    return Step::Wait("FRENZY_BRIEF of a key below 1000: not yet specified");
+                }
+                self.briefs.push(Brief::Box {
+                    icon: BriefKind::Skull,
+                    key,
+                });
+                self.log.push(format!("mission: brief {key} (frenzy)"));
+                self.success(slot)
+            }
+            // The frenzy's clocks, which decide nothing (the `SURVIVE`
+            // beside them does): `KF_BRIEF_TIMED` sets clock 0 to p4
+            // seconds and says "Kill frenzy!" (voice 3), `KF_BRIEF_GENERAL`
+            // sets clock 1, and the cancels clear them. Their p5 (a row of
+            // dots) is not shown. Then pay and take p2.
+            Op::KfBriefTimed | Op::KfCancelBriefing | Op::KfBriefGeneral | Op::KfCancelGeneral => {
+                let which = usize::from(matches!(op, Op::KfBriefGeneral | Op::KfCancelGeneral));
+                let on = matches!(op, Op::KfBriefTimed | Op::KfBriefGeneral);
+                let frames = if on {
+                    p4.saturating_mul(KF_FRAMES_PER_SECOND).max(0)
+                } else {
+                    -1
+                };
+                w.kf_clock(which, frames);
+                if op == Op::KfBriefTimed {
+                    w.say_voice(crate::audio::voice::FRENZY);
+                }
+                self.log
+                    .push(format!("mission: frenzy clock {which} := {frames}"));
+                // p5 is the clock's text key (2502, 3502), never paid.
+                self.success(slot)
             }
             // Is p1's position inside the player's view? Then pay
             // and take p2, otherwise p3. The original tests it in pixels against
@@ -2784,6 +2971,8 @@ impl Vm {
     /// answers one or goes out of reach. It never pays.
     fn mphone(&mut self, p: [i32; 5], slot: usize, ci: usize, w: &mut dyn ScriptWorld) -> Step {
         let [first, _, count, _, _] = p;
+        // Waiting by the phones, it is no job (any more).
+        self.jobs &= !(1 << slot);
         if self.phone_lock {
             return Step::Stay;
         }
@@ -3044,6 +3233,7 @@ impl Vm {
         {
             self.phones_frame(&[d], 1);
             self.log.push(format!("mission: phone {p1} answered"));
+            self.jobs |= 1 << slot;
             return self.success(slot);
         }
         Step::Stay
@@ -3067,6 +3257,7 @@ impl Vm {
         let s = self.advance(slot, self.cmds[ci].p[1]);
         if self.procs[slot].in_use {
             self.procs[slot].cmd += i;
+            self.jobs |= 1 << slot;
         }
         self.decls[d].handle = -1;
         self.ringing = false;
@@ -3203,6 +3394,10 @@ impl Vm {
         }
         h.bool(self.ringing);
         h.bool(self.phone_lock);
+        // Only when set, so hashes from before job tracking stand.
+        if self.jobs != 0 {
+            h.u32(self.jobs);
+        }
         h.u32(self.clock);
         for &(due, e) in &self.events {
             h.u32(due);
@@ -3376,6 +3571,12 @@ mod tests {
         exploded: Vec<u64>,
         /// What `map_type` and `map_face` were asked, in order.
         map_edits: Vec<String>,
+        /// The voice's lines, in order.
+        voices: Vec<u8>,
+        /// What `kf_clock` was asked, in order.
+        kf_clocks: Vec<(usize, i32)>,
+        /// How many times `stop_endless` was asked.
+        endless_stopped: usize,
     }
 
     /// A car `car_on` made: its handle, what it was asked for, and where it
@@ -3624,6 +3825,15 @@ mod tests {
         }
         fn car_remove(&mut self, car: u64) {
             self.parked.push(format!("remove {car}"));
+        }
+        fn say_voice(&mut self, line: u8) {
+            self.voices.push(line);
+        }
+        fn kf_clock(&mut self, which: usize, frames: i32) {
+            self.kf_clocks.push((which, frames));
+        }
+        fn stop_endless(&mut self) {
+            self.endless_stopped += 1;
         }
     }
 
@@ -5962,6 +6172,177 @@ mod tests {
         frames(&mut v, &mut w, 1);
         assert_eq!(w.lives, 1);
         assert_eq!(on(&v), (11023, "RESET_KF"));
+    }
+
+    /// A Liberty City-shaped kill frenzy on trigger 1 at (10, 10): 1000
+    /// points before `SURVIVE 400` runs out, 20000 for it. Trigger 2 at
+    /// (50, 50) is a job's `RESET`.
+    const FRENZY: &str = "1 1 (10,10,4) TRIGGER 100 0\n2 1 (50,50,4) TRIGGER 200 0\n-1\n\
+        0 DONOWT 0 0 0 0 0\n\
+        100 DISABLE 1 0 0 0 0\n101 KF_PROCESS 0 0 -1 -1 0\n\
+        102 FRENZY_BRIEF 0 0 0 16 1426\n103 FRENZY_SET 110 0 0 0 0\n\
+        104 KICKSTART 110 0 -1 -1 0\n105 KICKSTART 120 -1 -1 -1 0\n\
+        110 FRENZY_CHECK 1000 0 110 0 20000\n111 MESSAGE_BRIEF 0 0 0 0 4000\n\
+        112 STOP_FRENZY 0 0 0 0 0\n113 RESET_KF 0 -1 -1 0 0\n\
+        120 SURVIVE 0 0 0 400 0\n121 MESSAGE_BRIEF 0 0 0 0 2504\n\
+        122 STOP_FRENZY 0 0 0 0 0\n123 RESET_KF 0 -1 -1 0 0\n\
+        200 RESET 0 -1 -1 0 0\n-1\n";
+
+    #[test]
+    fn a_frenzy_survives_reset_and_is_won_by_points_since_frenzy_set() {
+        let mut v = vm(FRENZY);
+        let mut w = Fake {
+            block: Some((10, 10)),
+            score: 5000,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 8);
+        assert_eq!(
+            jobs(&v),
+            vec![(5, 110, "FRENZY_CHECK"), (6, 120, "SURVIVE")],
+            "the checker and the clock, kicked off"
+        );
+        assert!(v.procs[5].keep == 2 && v.procs[6].keep == 2, "inherited");
+        assert_eq!(v.cmds[v.cmd_index(110)].p[3], 5000, "FRENZY_SET's base");
+        assert_eq!(
+            v.drain_briefs(),
+            vec![Brief::Box {
+                icon: BriefKind::Skull,
+                key: 1426
+            }]
+        );
+        // A job's RESET spares keep class 2.
+        w.block = Some((50, 50));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(
+            jobs(&v),
+            vec![(5, 110, "FRENZY_CHECK"), (6, 120, "SURVIVE")]
+        );
+        // 999 points is short; 1000 wins.
+        w.score = 5999;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(jobs(&v)[0], (5, 110, "FRENZY_CHECK"));
+        w.score = 6000;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.paid, vec![20000]);
+        assert_eq!(w.voices, vec![crate::audio::voice::FRENZY_PASSED]);
+        frames(&mut v, &mut w, 3);
+        assert!(jobs(&v).is_empty(), "RESET_KF ended the clock, then itself");
+        assert_eq!(w.endless_stopped, 1);
+        assert_eq!(v.drain_briefs(), vec![Brief::Big { key: 4000 }]);
+        assert_eq!(v.triggers[0].state, TriggerState::Disabled, "one go");
+    }
+
+    #[test]
+    fn a_frenzy_lost_on_time_says_so_and_never_pays() {
+        let mut v = vm(FRENZY);
+        let mut w = Fake {
+            block: Some((10, 10)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 8 + 401 + 3);
+        assert!(jobs(&v).is_empty(), "RESET_KF ended the checker");
+        assert!(w.paid.is_empty());
+        assert_eq!(w.voices, vec![crate::audio::voice::FRENZY_FAILED]);
+        assert_eq!(w.endless_stopped, 1);
+    }
+
+    #[test]
+    fn the_frenzy_clocks_are_set_in_frames_and_only_the_timed_one_speaks() {
+        let mut v = vm("1 1 (10,10,4) TRIGGER 100 0\n-1\n0 DONOWT 0 0 0 0 0\n\
+            100 KF_BRIEF_TIMED 0 0 0 100 3502\n101 KF_BRIEF_GENERAL 0 0 0 90 3502\n\
+            102 KF_CANCEL_BRIEFING 0 0 0 0 0\n103 KF_CANCEL_GENERAL 0 -1 0 0 0\n-1\n");
+        let mut w = Fake {
+            block: Some((10, 10)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 4);
+        assert_eq!(w.kf_clocks, vec![(0, 2500), (1, 2250), (0, -1), (1, -1)]);
+        assert_eq!(w.voices, vec![crate::audio::voice::FRENZY]);
+        assert!(v.drain_briefs().is_empty(), "their dots are not shown");
+        assert!(w.paid.is_empty(), "p5 is the dots' key, not a payout");
+        assert!(jobs(&v).is_empty());
+    }
+
+    #[test]
+    fn a_frenzy_trigger_is_lost_while_a_job_runs() {
+        let script = "10 1 (50,50,4) TELEPHONE 0 0\n20 1 (50,50,4) MPHONES 100 3\n\
+            22 1 (60,60,4) TRIGGER 300 0\n23 1 (70,70,4) TRIGGER 400 0\n-1\n\
+            0 DONOWT 0 0 0 0 0\n100 MPHONE 10 0 1 30 0\n101 SURVIVE 0 -1 0 1000 0\n\
+            300 DISABLE 22 0 0 0 0\n301 KICKSTART 302 303 -1 -1 0\n\
+            302 DONOWT 0 0 0 0 0\n303 KF_PROCESS 0 0 -1 -1 0\n\
+            304 SURVIVE 0 -1 0 1000 0\n400 SURVIVE 0 -1 0 1000 0\n-1\n";
+        let mut v = vm(script);
+        assert!(v.frenzy_line(300), "through KICKSTART's p2");
+        assert!(!v.frenzy_line(400) && !v.frenzy_line(100));
+        // No job yet: the frenzy starts.
+        let mut free = vm(script);
+        let mut w = Fake {
+            block: Some((60, 60)),
+            ..Fake::default()
+        };
+        frames(&mut free, &mut w, 4);
+        assert!(!free.mission_active());
+        assert!(jobs(&free).contains(&(4, 304, "SURVIVE")));
+        // He answers the phone: a job runs.
+        let mut w = Fake {
+            block: Some((50, 50)),
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 3);
+        assert_eq!(jobs(&v), vec![(4, 101, "SURVIVE")]);
+        assert!(v.mission_active());
+        // The frenzy's trigger is used up, and nothing of it runs.
+        w.block = Some((60, 60));
+        frames(&mut v, &mut w, 2);
+        assert_eq!(jobs(&v), vec![(4, 101, "SURVIVE")]);
+        assert_eq!(v.triggers[1].state, TriggerState::Disabled);
+        // Another trigger still starts.
+        w.block = Some((70, 70));
+        frames(&mut v, &mut w, 1);
+        assert_eq!(jobs(&v), vec![(4, 101, "SURVIVE"), (5, 400, "SURVIVE")]);
+        // Once the job is over, the lost frenzy stays lost.
+        frames(&mut v, &mut w, 1000);
+        assert!(!v.mission_active());
+        w.block = Some((60, 60));
+        frames(&mut v, &mut w, 2);
+        assert!(!jobs(&v).iter().any(|j| j.1 >= 300 && j.1 < 400));
+    }
+
+    /// Liberty City's 197 and Vice City's tank, 7100: each `CARTRIGGER`
+    /// starts its line once he is at the wheel of its car, wherever that
+    /// is, and the line takes the trigger away.
+    #[test]
+    fn a_cartrigger_starts_its_line_when_he_drives_its_car() {
+        let mut v = vm(
+            "196 1 (101,158,4) PARKED 29 768\n3000 1 (15872,8384,256) PARKED_PIXELS 37 768\n\
+             197 1 (101,158,4) CARTRIGGER 3000 196\n7100 1 (0,0,0) CARTRIGGER 600 3000\n-1\n\
+             0 DONOWT 0 0 0 0 0\n600 DISABLE 7100 0 0 0 0\n601 SURVIVE 0 -1 0 1000 0\n\
+             3000 DISABLE 197 0 0 0 0\n3001 SURVIVE 0 -1 0 1000 0\n-1\n",
+        );
+        let mut w = Fake {
+            block: Some((200, 200)),
+            ..Fake::default()
+        };
+        v.place_parked(&mut w);
+        assert_eq!((w.made[0].model, w.made[0].block), (29, [101, 158, 4]));
+        assert_eq!((w.made[1].model, w.made[1].block), (37, [248, 131, 4]));
+        let (car, tank) = (w.made[0].handle, w.made[1].handle);
+        // On foot, or in some other car: nothing.
+        frames(&mut v, &mut w, 3);
+        w.driving = Some(1);
+        frames(&mut v, &mut w, 3);
+        assert!(jobs(&v).is_empty());
+        // At the tank's wheel, far from where it stood.
+        w.driving = Some(tank);
+        frames(&mut v, &mut w, 3);
+        assert_eq!(jobs(&v), vec![(4, 601, "SURVIVE")]);
+        assert_eq!(v.triggers[1].state, TriggerState::Disabled);
+        assert_eq!(v.triggers[0].state, TriggerState::Armed);
+        w.driving = Some(car);
+        frames(&mut v, &mut w, 3);
+        assert_eq!(jobs(&v), vec![(4, 601, "SURVIVE"), (5, 3001, "SURVIVE")]);
+        assert_eq!(v.triggers[0].state, TriggerState::Disabled);
     }
 
     #[test]

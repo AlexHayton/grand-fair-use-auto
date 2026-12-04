@@ -1,19 +1,21 @@
 # The crates near Liberty City's start, as the script puts them out
 # (docs/MISSION_VM.md).
 #
-# The level declares 151 POWERUPs, 32 of them kill frenzies. GTA8.EXE's
+# The level declares 151 POWERUPs, 32 of them of kind 14. GTA8.EXE's
 # loader keeps only their numbers. The opening's POWERUP_ONs make 89:
-# 73 crates, and frenzies 1 to 16 standing loose with no crate. The rest
-# wait for the jobs that name them.
+# 73 crates, and kind-14 items 1 to 16 standing loose with no crate. The
+# rest wait for the jobs that name them. Kind 14 looks like cut content:
+# nothing shows on its block and taking it does nothing (DOSBox-X,
+# docs/M6B_PROBES.md); the frenzies start from weapon crates.
 #
-# Frenzy 19, three blocks from the start, is never put out in section 1.
-# Frenzy 18, 14 blocks away, is only put out by a job. Before the game ran
+# Item 19, three blocks from the start, is never put out in section 1.
+# Item 18, 14 blocks away, is only put out by a job. Before the game ran
 # the script, both stood there in crates, the first crates a player found.
 #
 # section: 1
 # mission: on
 # expect: pickups: loose 1 at (81,146) - kind 14 (kill frenzy), 16
-# expect: pickups: took kill frenzy
+# expect: pickups: took kind-14 item 16
 # reject: opened at (108,120)
 # reject: opened at (118,105)
 # reject: kind 14 (kill frenzy), 19

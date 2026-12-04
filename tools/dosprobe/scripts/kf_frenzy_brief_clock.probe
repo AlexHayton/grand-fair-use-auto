@@ -1,0 +1,27 @@
+# Does FRENZY_BRIEF's p4 (Liberty City's crate frenzies give 16 and 24)
+# put a clock up? Vice City [202]'s tank frenzy, made to look like Liberty
+# City's: its brief with p4 16, no KF_BRIEF_TIMED, SURVIVE 400. Board the
+# tank and film twice a second (docs/M6B_PROBES.md, kill frenzy).
+#
+#     python3 tools/dosprobe/level_overlay.py --section 202 --player 248,132,4 \
+#         --donowt 603-610,646 --cmd '640=640 FRENZY_BRIEF 0 0 0 16 3501' \
+#         --cmd '647=647 SURVIVE 0 0 0 400 0' --out tools/dosprobe/build/overlays/kf_brief
+#     python3 tools/dosprobe/run.py --overlay tools/dosprobe/build/overlays/kf_brief \
+#         --script tools/dosprobe/scripts/kf_frenzy_brief_clock.probe \
+#         --out tools/dosprobe/out/kf_brief --png
+#
+# Seen: KILL FRENZY! and the brief by the skull, and no number anywhere.
+# (The process kicked off at 646 stays on its DONOWT, so the SURVIVE never
+# runs and FRENZY FAILED! never comes: the clock question needs only the
+# brief.)
+3500 tap esc 80
++2000 tap enter 80
++3000 tap enter 80
++1500 tap enter 80
++2000 tap enter 80
+
+21000 shot start
++50 tap enter 70
++0 burst f 70 500
++36000 shot end
++100 quit

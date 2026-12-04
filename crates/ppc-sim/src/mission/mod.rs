@@ -395,6 +395,16 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::PowerupOn,
     Op::PowerupOff,
     Op::IsPowerupDone,
+    Op::KfProcess,
+    Op::ResetKf,
+    Op::FrenzySet,
+    Op::FrenzyCheck,
+    Op::StopFrenzy,
+    Op::FrenzyBrief,
+    Op::KfBriefTimed,
+    Op::KfCancelBriefing,
+    Op::KfBriefGeneral,
+    Op::KfCancelGeneral,
 ];
 
 /// Commands the VM carries out for only some of their uses.
@@ -403,9 +413,10 @@ pub const PARTIAL_OPS: &[Op] = &[Op::PedOn];
 /// The declarations ppc-sim reads. The world loads the start, crates and
 /// shops with the level (`World::load_section`, `Pickups::from_section`);
 /// when the mission runs, the crates are the script's `POWERUP_ON`s'. The
-/// VM fires `TRIGGER`s, `MPHONES` and `PHONE_TOGG`s, counts with the
-/// counters, points at `TARGET`s, rings the `TELEPHONE`s, makes the
-/// `FUTURECAR`s' cars, makes the `DOOR`s in the map and opens and shuts
+/// VM fires `TRIGGER`s, `MPHONES`, `PHONE_TOGG`s and `CARTRIGGER`s, counts
+/// with the counters, points at `TARGET`s, rings the `TELEPHONE`s, makes
+/// the `PARKED`, `PARKED_PIXELS` and `FUTURECAR` cars, makes the `DOOR`s in
+/// the map and opens and shuts
 /// them, edits the map at the `BLOCK_INFO`s and sets off
 /// blasts at the `DUMMY`s. Every other
 /// trigger-making kind gets its trigger record, in the original's order,
@@ -434,6 +445,8 @@ pub const READ_DECLS: &[DeclKind] = &[
     DeclKind::Futureped,
     DeclKind::Ped,
     DeclKind::Parked,
+    DeclKind::ParkedPixels,
+    DeclKind::Cartrigger,
     DeclKind::MissionCounter,
     DeclKind::SecretMissionCounter,
     DeclKind::MissionTotal,
