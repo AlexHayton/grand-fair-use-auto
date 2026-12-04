@@ -2514,6 +2514,19 @@ impl Vm {
                     self.failure(slot)
                 }
             }
+            // DEAD_ARRESTED without the death test, as in AmiGTA1
+            // (https://github.com/angree/AmiGTA1): the named player under the
+            // Busted card takes p2, anything else p3. Every use names the
+            // PLAYER and loops on its own label; p4 is unused and it does
+            // not pay.
+            Op::IsPedArrested => {
+                let target = self.decls.get(self.decl_index(p1));
+                if target.is_some_and(|d| d.kind == Some(DeclKind::Player)) && w.player_arrested() {
+                    self.success(slot)
+                } else {
+                    self.failure(slot)
+                }
+            }
             // Is p1 dead (no health left)? Then pay and take p2, otherwise
             // p3. A made ped (kind 99) with p4 above 0 must also have been
             // killed by p4 (its +0x54).
@@ -5814,6 +5827,39 @@ mod tests {
         ));
         let mut w = Fake {
             health: Some(0),
+            arrested: true,
+            ..Fake::default()
+        };
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn is_ped_arrested_polls_until_arrest_without_paying() {
+        // Section [1]'s side process 235, with p5 made 40 to catch a payment.
+        let mut v = vm(&format!(
+            "{PLAYER_294}-1\n235 IS_PED_ARRESTED 294 0 235 -1 40\n236 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert_eq!(on(&v), (235, "IS_PED_ARRESTED"));
+        // Dying is DEAD_ARRESTED's business, not this command's.
+        w.health = Some(0);
+        frames(&mut v, &mut w, 3);
+        assert_eq!(on(&v), (235, "IS_PED_ARRESTED"));
+        w.arrested = true;
+        frames(&mut v, &mut w, 1);
+        assert_eq!(on(&v), (236, "DONOWT"));
+        assert!(w.paid.is_empty());
+    }
+
+    #[test]
+    fn is_ped_arrested_requires_a_player_target() {
+        let mut v = vm(&format!(
+            "{CAR_189}0 IS_PED_ARRESTED 189 1 2 0 40\n1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake {
             arrested: true,
             ..Fake::default()
         };

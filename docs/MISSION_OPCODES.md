@@ -116,6 +116,9 @@ them.
     is unmodeled. `DROP_WANTED_LEVEL` clears heat and resets police traffic;
   - `DEAD_ARRESTED` takes p2 when the named player is dead or the Busted card
     is active. A healthy, free player or a non-player target takes p3.
+  - `IS_PED_ARRESTED` takes p2 when the named player is under the Busted
+    card. Otherwise, or for a target that is not the player, it takes p3.
+    It does not pay.
   - `ADD_A_LIFE` grants the player one life, up to 99, and preserves endless lives.
   - trains: `IS_PLAYER_ON_TRAIN` records the boarded train for `WRECK_A_TRAIN`;
   - dock exports: `CRANE` takes a car from its bay and pays on delivery.
@@ -244,7 +247,7 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 88 of them, 19237 of the 20130 lines (95.5%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 89 of them, 19264 of the 20130 lines (95.6%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 30 of them, 4270 of the 4568 lines (93.4%).
 
@@ -319,7 +322,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 | 140 | `KF_CANCEL_GENERAL`        |    32 |   0 |   0 |     0 |     0 |    15 |    17 | yes     |
 | 100 | `POWERUP_OFF`              |    32 |   0 |   0 |     0 |     0 |    15 |    17 | yes     |
 |  74 | `CLOSE_DOOR`               |    31 |   3 |  14 |     3 |     4 |     6 |     1 | yes     |
-| 120 | `IS_PED_ARRESTED`          |    27 |   4 |   6 |     1 |     4 |     6 |     6 |         |
+| 120 | `IS_PED_ARRESTED`          |    27 |   4 |   6 |     1 |     4 |     6 |     6 | yes     |
 |  28 | `UNLOCK_DOOR`              |    27 |   0 |   3 |     6 |     5 |     3 |    10 | yes     |
 |  66 | `CHANGE_BLOCK`             |    26 |   0 |   0 |     7 |     1 |     9 |     9 | yes     |
 | 136 | `ADD_A_LIFE`               |    24 |   0 |   0 |    12 |    12 |     0 |     0 | yes     |

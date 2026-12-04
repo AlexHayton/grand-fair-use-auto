@@ -92,8 +92,8 @@ jumps (for example `[1] 779 WAIT_FOR_PED … 780`).
 - **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`, `NEXT_KICK`,
   `POWERUP_ON`, `PED_ON`, `ANSWER`, `LOCATE`. In the brief commands, `p5` is the text
   key.
-- **From AmiGTA1:** `CANCEL_BRIEFING` pays; `P_BRIEF`, `P_BRIEF_TIMED` and
-  `MESSAGE_BRIEF` do not.
+- **From AmiGTA1:** `CANCEL_BRIEFING` pays; `P_BRIEF`, `P_BRIEF_TIMED`,
+  `MESSAGE_BRIEF` and `IS_PED_ARRESTED` do not.
 
 AmiGTA1 pays on 17 named commands only. GTA's scripts carry a non-zero `p5` on
 `SURVIVE` 94 times and on `DISABLE` 27 times, so the difference affects real
@@ -142,6 +142,15 @@ missions.
   - In section 102, command 333 uses a radius of 16 to check whether the
     player reached the object at (9670, 7075). All 55 stock single-player
     uses have an unlimited timeout.
+- **`IS_PED_ARRESTED`** takes `p2` while the Busted card is up for the
+  `PLAYER` that `p1` names, and `p3` otherwise. Death alone does not satisfy
+  it (that is `DEAD_ARRESTED`). A target that is not the player takes `p3`.
+  It does not pay and ignores `p4`, following AmiGTA1; it was not probed.
+  - All 27 stock single-player uses name the section's `PLAYER` (294, 85 or
+    209), with `p2` 0 and `p3` their own label, so the line repeats until
+    the arrest. `p4` is -1 or 0 and `p5` is always 0. Each is a side process
+    started with the job, such as `[1] 235`. On the arrest, it ends the job
+    with `MESSAGE_BRIEF` 2501 ("MISSION FAILED!") and a `RESET`.
 - **`SURVIVE`**:
   - The counter lives in the command's own `p3`, not in the process, so two
     processes on the same line share it.
@@ -1305,8 +1314,7 @@ level's `POWERUP`s are cleared and the script's `POWERUP_ON`s spawn them
     `mission_job2_missed.txt`, `mission_train.txt`, `mission_frenzy.txt`
     and `mission_tank_frenzy.txt`.
 - **Remaining / open items:**
-  - `IS_PED_ARRESTED` (job 2's side process 235: busted mid-job, the job
-    goes on), and remaining trigger types;
+  - remaining trigger types;
   - phone orientation verification via DOS screenshot (comparing against
     [Carnage3D](https://github.com/codenamecpp/carnage3d)'s object rotation
     convention);
