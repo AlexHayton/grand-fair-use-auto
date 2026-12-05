@@ -108,7 +108,7 @@ them.
   interoperability). The game runs it from the start of every level. A test
   script turns it on with `# mission: on`.
 - **Commands it carries out:**
-  - flow and processes: `DONOWT`, `SURVIVE`, `STARTUP`, `KICKSTART`,
+  - flow and processes: `DONOWT`, `SURVIVE`, `STARTUP`, `KICKSTART`, `NEXT_KICK`,
     `KEEP_THIS_PROC`, `KILL_PROCESS`, `KILL_SIDE_PROC`, `KILL_SPEC_PROC`;
   - triggers and counters: `ENABLE`, `DISABLE`, `COMPARE`, `INCCOUNT`, `DECCOUNT`;
   - player score and pursuit: `SCORE_CHECK` tests the current score against
@@ -116,6 +116,9 @@ them.
     is unmodeled. `DROP_WANTED_LEVEL` clears heat and resets police traffic;
   - `DEAD_ARRESTED` takes p2 when the named player is dead or the Busted card
     is active. A healthy, free player or a non-player target takes p3.
+  - `IS_PED_ARRESTED` takes p2 when the named player is under the Busted
+    card. Otherwise, or for a target that is not the player, it takes p3.
+    It does not pay.
   - `ADD_A_LIFE` grants the player one life, up to 99, and preserves endless lives.
   - trains: `IS_PLAYER_ON_TRAIN` records the boarded train for `WRECK_A_TRAIN`;
   - dock exports: `CRANE` takes a car from its bay and pays on delivery.
@@ -126,6 +129,8 @@ them.
   - `GOTO` waits for the player to enter the target’s X/Y block, on foot or
     in a car. Arrival pays p5 and takes p2, even on the final frame. A
     positive p4 sets the timeout in frames and expiry takes p3 without pay.
+  - `LOCATE` waits for the player to reach a target on foot. Its p5 sets the
+    distance in original pixels. Arrival takes p2 and timeout takes p3.
   - `GENERAL_ONSCREEN` tests the current target position against the camera
     rectangle on each visit, using declaration coordinates for unspawned targets;
   - `ARROW` marks a fixed position, including the declared position of an
@@ -242,7 +247,7 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 86 of them, 19174 of the 20130 lines (95.2%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 89 of them, 19264 of the 20130 lines (95.6%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 30 of them, 4270 of the 4568 lines (93.4%).
 
@@ -296,7 +301,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 | 103 | `FRENZY_SET`               |    70 |   7 |   7 |    12 |    12 |    15 |    17 | yes     |
 |  85 | `CHECK_CAR`                |    59 |  22 |  31 |     4 |     1 |     0 |     1 | yes     |
 |   8 | `DUMMYON`                  |    55 |   0 |   8 |     6 |    17 |     9 |    15 |         |
-| 109 | `LOCATE`                   |    55 |   0 |   0 |    21 |    18 |    15 |     1 |         |
+| 109 | `LOCATE`                   |    55 |   0 |   0 |    21 |    18 |    15 |     1 | yes     |
 |  71 | `DOOR_OFF`                 |    54 |   2 |  12 |     6 |     4 |    15 |    15 | yes     |
 | 138 | `KF_CANCEL_BRIEFING`       |    54 |   0 |   0 |    12 |    12 |    15 |    15 | yes     |
 |  79 | `KILL_PED`                 |    54 |  10 |  12 |     1 |     3 |    12 |    16 | yes     |
@@ -317,7 +322,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 | 140 | `KF_CANCEL_GENERAL`        |    32 |   0 |   0 |     0 |     0 |    15 |    17 | yes     |
 | 100 | `POWERUP_OFF`              |    32 |   0 |   0 |     0 |     0 |    15 |    17 | yes     |
 |  74 | `CLOSE_DOOR`               |    31 |   3 |  14 |     3 |     4 |     6 |     1 | yes     |
-| 120 | `IS_PED_ARRESTED`          |    27 |   4 |   6 |     1 |     4 |     6 |     6 |         |
+| 120 | `IS_PED_ARRESTED`          |    27 |   4 |   6 |     1 |     4 |     6 |     6 | yes     |
 |  28 | `UNLOCK_DOOR`              |    27 |   0 |   3 |     6 |     5 |     3 |    10 | yes     |
 |  66 | `CHANGE_BLOCK`             |    26 |   0 |   0 |     7 |     1 |     9 |     9 | yes     |
 | 136 | `ADD_A_LIFE`               |    24 |   0 |   0 |    12 |    12 |     0 |     0 | yes     |
@@ -347,7 +352,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 | 107 | `GET_CAR_INFO`             |     9 |   0 |   0 |     3 |     4 |     1 |     1 |         |
 | 121 | `HELL_ON`                  |     9 |   3 |   2 |     0 |     0 |     4 |     0 |         |
 |  96 | `KILL_PROCESS`             |     9 |   0 |   0 |     9 |     0 |     0 |     0 | yes     |
-|  97 | `NEXT_KICK`                |     8 |   0 |   0 |     7 |     0 |     1 |     0 |         |
+|  97 | `NEXT_KICK`                |     8 |   0 |   0 |     7 |     0 |     1 |     0 | yes     |
 | 144 | `RED_ARROW`                |     8 |   2 |   2 |     1 |     1 |     1 |     1 |         |
 | 102 | `SCORE_CHECK`              |     8 |   1 |   1 |     2 |     2 |     1 |     1 | yes     |
 |  10 | `END`                      |     7 |   2 |   1 |     1 |     1 |     1 |     1 | yes     |

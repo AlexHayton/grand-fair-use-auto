@@ -89,11 +89,11 @@ jumps (for example `[1] 779 WAIT_FOR_PED … 780`).
   `DECCOUNT`, `ADD_A_LIFE`, `POWERUP_OFF`, `IS_POWERUP_DONE`, `PARKED_ON`,
   `ARROWCAR`, `ARROWPED`, `STEAL`, `IS_PED_IN_CAR`, `CHECK_CAR`,
   `IS_GOAL_DEAD`, `DESTROY`, `PARK`, `FREEZE_TIMED`, `INC_HEADS`.
-- **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`,
-  `POWERUP_ON`, `PED_ON`, `ANSWER`. In the brief commands, `p5` is the text
+- **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`, `NEXT_KICK`,
+  `POWERUP_ON`, `PED_ON`, `ANSWER`, `LOCATE`. In the brief commands, `p5` is the text
   key.
-- **From AmiGTA1:** `CANCEL_BRIEFING` pays; `P_BRIEF`, `P_BRIEF_TIMED` and
-  `MESSAGE_BRIEF` do not.
+- **From AmiGTA1:** `CANCEL_BRIEFING` pays; `P_BRIEF`, `P_BRIEF_TIMED`,
+  `MESSAGE_BRIEF` and `IS_PED_ARRESTED` do not.
 
 AmiGTA1 pays on 17 named commands only. GTA's scripts carry a non-zero `p5` on
 `SURVIVE` 94 times and on `DISABLE` 27 times, so the difference affects real
@@ -126,6 +126,31 @@ missions.
   get-in test map the player walked the same distance as the zero-duration
   control and boarded the Bulldog with 37 frames still on the timer. In a
   separate run he was back on foot with 61 frames remaining after exiting.
+- **`LOCATE`** waits for the player on foot to reach `p1`. It takes `p2`
+  when both X and Y distances are strictly less than `p5` original pixels
+  (64 per block). Zero selects 16 pixels. A negative radius cannot succeed.
+  Height is ignored. A positive `p4` sets the timeout in frames and takes
+  `p3` on expiry. Arrival takes precedence and neither branch pays.
+  - In the DOSBox-X arena, offsets (15, 15) passed at radius 16 and (16, 0)
+    failed. At radius 32, (31, 31) passed and (32, 0) failed. At radius 1
+    only the same pixel passed. Changing the target height from 0 to 512
+    left the result unchanged.
+  - From the centre of the player's block, a `DUMMY` in that block failed at
+    radius 32 and passed at 33, placing it at the block corner. A telephone
+    in the same block passed at 16. A spawned pedestrian sent towards the
+    stationary player satisfied `LOCATE` after leaving his starting position.
+  - In section 102, command 333 uses a radius of 16 to check whether the
+    player reached the object at (9670, 7075). All 55 stock single-player
+    uses have an unlimited timeout.
+- **`IS_PED_ARRESTED`** takes `p2` while the Busted card is up for the
+  `PLAYER` that `p1` names, and `p3` otherwise. Death alone does not satisfy
+  it (that is `DEAD_ARRESTED`). A target that is not the player takes `p3`.
+  It does not pay and ignores `p4`, following AmiGTA1; it was not probed.
+  - All 27 stock single-player uses name the section's `PLAYER` (294, 85 or
+    209), with `p2` 0 and `p3` their own label, so the line repeats until
+    the arrest. `p4` is -1 or 0 and `p5` is always 0. Each is a side process
+    started with the job, such as `[1] 235`. On the arrest, it ends the job
+    with `MESSAGE_BRIEF` 2501 ("MISSION FAILED!") and a `RESET`.
 - **`SURVIVE`**:
   - The counter lives in the command's own `p3`, not in the process, so two
     processes on the same line share it.
@@ -152,6 +177,18 @@ missions.
        `p5`.
   - Whatever the script writes in `p4` is therefore overwritten (`-1` 1,011
     times, `0` 162 times, `10452` once across the stock scripts).
+- **`NEXT_KICK`** starts a child at label `p1` (0 selects the next command in
+  file order). The caller takes `p2` without pay. The child inherits the
+  caller's keep class. The VM also propagates the caller's job membership.
+  The first empty entry among selectors 1–4 in the `KICKSTART` named by
+  `p4` receives the child slot. A naturally ended child still occupies its
+  entry. A selective kill clears the entry for reuse.
+  - In DOSBox-X, four children with delayed payouts of 1, 2, 4 and 8 scored
+    15 together. Killing selectors 1 through 4 separately gave 14, 13, 11
+    and 7. After filling those entries, two extra children survived both
+    kinds of group kill. A child also ran when the named launcher had never
+    executed. In separate `RESET` controls the sibling survived when its
+    caller had keep class 1, including when the original launcher did not.
 - **`KILL_SIDE_PROC`**:
   - Reads the `KICKSTART` named by `p1`, then that command's `p4` record.
   - Ends each of the up to five processes recorded there; ending one re-arms
@@ -204,7 +241,6 @@ missions.
   `p4 = -1`) the original exited before the final observation; the VM logs
   and waits. In Mandarin Mayhem, eight calls serve the four restaurant
   collections and one cancels the first-death checks on No Chin's gang.
-  Running the missions end to end also requires `NEXT_KICK`.
 - **`KILL_SPEC_PROC`** selects a child from the `KICKSTART` at `p1`. Selector
   1 targets its direct child. Selectors 2–4 address additional entries, which
   a plain `KICKSTART` leaves empty. All 36 Liberty City calls use selector 0.
@@ -212,7 +248,9 @@ missions.
   selectors 0 and 2–4. Selector 1 ended only the child, even when it issued
   the command itself. Further score and branch checks showed that selector -1
   and a never-run target both pay `p5` and take `p2`. A child selecting
-  itself with 1 also pays before it stops.
+  itself with 1 also pays before it stops. If a recorded child ended naturally
+  and another process reused its slot, selecting that entry ends its current
+  occupant. A cleared entry spares a later occupant.
 - **`ARROW`**:
   - `p1` of -1 clears the arrow.
   - Otherwise points the arrow at `p1`'s position (in 64 px/block pixels). A
@@ -1276,8 +1314,7 @@ level's `POWERUP`s are cleared and the script's `POWERUP_ON`s spawn them
     `mission_job2_missed.txt`, `mission_train.txt`, `mission_frenzy.txt`
     and `mission_tank_frenzy.txt`.
 - **Remaining / open items:**
-  - `IS_PED_ARRESTED` (job 2's side process 235: busted mid-job, the job
-    goes on), and remaining trigger types;
+  - remaining trigger types;
   - phone orientation verification via DOS screenshot (comparing against
     [Carnage3D](https://github.com/codenamecpp/carnage3d)'s object rotation
     convention);
