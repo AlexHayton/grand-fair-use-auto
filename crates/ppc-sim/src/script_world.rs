@@ -281,6 +281,15 @@ pub trait ScriptWorld {
     /// is left alone.
     fn car_dummy_on(&mut self, _car: u64) {}
 
+    /// `CAR_ON`: a driver sits in car `car`, which stays where it stands
+    /// until `DUMMYON`.
+    fn car_driver_in(&mut self, _car: u64) {}
+
+    /// `SENDTO`: car `car` drives itself by road to block `(bx, by)`,
+    /// stops there and stays, its driver in it. A wreck, or the car he
+    /// drives, is left alone.
+    fn car_sendto(&mut self, _car: u64, _bx: i32, _by: i32) {}
+
     /// `EXPLODE_CAR`: car `car` blows up as any wrecked car does. A burnt-out
     /// wreck takes no more harm.
     fn car_explode(&mut self, _car: u64) {}
@@ -797,6 +806,24 @@ impl ScriptWorld for World {
             self.say(format!("car: {car} driven off as traffic"));
         } else {
             self.say(format!("car: DUMMYON {car} is a wreck or not in the fleet"));
+        }
+    }
+
+    /// Parked with its driver in it, as a car `SENDTO` brought to its
+    /// place stands: still, and taken from him if the player jacks it.
+    fn car_driver_in(&mut self, car: u64) {
+        self.traffic.set_driver(car, true);
+    }
+
+    /// The car he drives or is getting into is not in the fleet, so it
+    /// stays his. `send_to` snaps a block off the road to the nearest one
+    /// a car can reach, and stops the car within a block of it.
+    fn car_sendto(&mut self, car: u64, bx: i32, by: i32) {
+        let sendable = self.traffic.car_mut(car).is_some_and(|c| !c.wrecked);
+        if sendable && self.traffic.send_to(&self.map, car, bx, by) {
+            self.say(format!("car: {car} sent to ({bx},{by})"));
+        } else {
+            self.say(format!("car: SENDTO {car} is a wreck or not in the fleet"));
         }
     }
 

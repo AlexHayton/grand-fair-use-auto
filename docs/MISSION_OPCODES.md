@@ -178,6 +178,8 @@ them.
     including their vehicle checks. `DOOR_OFF` disables it.
     `OPEN_DOOR` starts opening them immediately, and `CLOSE_DOOR` closes them.
   - cars: `PARKED_ON`, which makes a `FUTURECAR`'s car, the mission's.
+    `CAR_ON` makes it with a driver sitting in it, who stays put until
+    `DUMMYON` and whom `GET_DRIVER_INFO` finds at once (DOSBox-X).
     `PARK` accepts a delivery at a garage door or barrier, places the player
     outside, closes the door, and pays the reward.
     `LOCK_DOOR` and `UNLOCK_DOOR` lock and unlock the named car; beside a
@@ -187,6 +189,10 @@ them.
     drops a `SENDTO` destination, leaves a wreck or the player's car
     alone, pays p5 and takes p2. That driver is what `GET_DRIVER_INFO`
     waits for.
+    `SENDTO` sends car p1 by road to the block of place p4, where it stops
+    and stays, its driver in it. It pays p5 and takes p2. [103]'s ten uses
+    name the trigger first; there the car is not sent, as in the original.
+    Nor is it sent to a trigger still disabled (DOSBox-X).
     `EXPLODE_CAR` blows up the named car as any wrecked car blows up (the
     owner's call; DOSBox-X left the probe's car whole), with the player in
     it if he drives it. Nobody is paid for the blast; a wreck takes no more
@@ -223,7 +229,8 @@ them.
   its section and line once. It never takes the command's success path.
   AmiGTA1 takes it for a command it lacks.
 - **Declarations:**
-  - The interpreter fires `TRIGGER`s, `MPHONES` and `PHONE_TOGG`s, counts
+  - The interpreter fires `TRIGGER`s, `MPHONES`, `PHONE_TOGG`s and
+    `DUM_MISSION_TRIG`s (once `ENABLE`d, when their car comes near), counts
     with the counters, makes and rings the `TELEPHONE`s, which are drawn,
     and places each `PARKED` car in the fleet. It keeps each `FUTURECAR`'s
     model and turn for its `PARKED_ON`.
@@ -252,9 +259,9 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 90 of them, 19319 of the 20130 lines (95.9%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 92 of them, 19407 of the 20130 lines (96.4%), and 1 more in part (392 lines).
 
-Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 30 of them, 4270 of the 4568 lines (93.4%).
+Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 31 of them, 4338 of the 4568 lines (94.9%).
 
 | No. | Command                    | Lines | [1] | [2] | [102] | [103] | [202] | [203] | ppc-sim |
 | --: | -------------------------- | ----: | --: | --: | ----: | ----: | ----: | ----: | ------- |
@@ -313,9 +320,9 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 |  23 | `PARK`                     |    51 |   7 |  18 |     6 |     6 |    12 |     2 | yes     |
 |  17 | `DONOWT`                   |    48 |  16 |  27 |     2 |     1 |     1 |     1 | yes     |
 |   2 | `ANSWER`                   |    47 |   5 |   5 |    16 |     8 |     5 |     8 | yes     |
-|   9 | `SENDTO`                   |    46 |   0 |  17 |     3 |    13 |    10 |     3 |         |
+|   9 | `SENDTO`                   |    46 |   0 |  17 |     3 |    13 |    10 |     3 | yes     |
 |  12 | `EXPLODE`                  |    45 |  20 |  14 |     0 |    11 |     0 |     0 | yes     |
-|  33 | `CAR_ON`                   |    42 |   0 |   7 |     0 |    15 |     7 |    13 |         |
+|  33 | `CAR_ON`                   |    42 |   0 |   7 |     0 |    15 |     7 |    13 | yes     |
 |  68 | `P_BRIEF_TIMED`            |    42 |   6 |   7 |    13 |     7 |     2 |     7 | yes     |
 |  27 | `LOCK_DOOR`                |    41 |   0 |   2 |    14 |    10 |     3 |    12 | yes     |
 |  78 | `GET_DRIVER_INFO`          |    40 |   0 |   3 |     6 |    11 |    10 |    10 | yes     |
@@ -404,7 +411,7 @@ In the original's table but used by none of these sections: `LOCATE_STOPPED`, `D
 |   9 | `DOOR`                   |   143 |  15 |  31 |    31 |    33 |    12 |    21 | yes     |
 |   5 | `PARKED`                 |    74 |   9 |  12 |     8 |     9 |    19 |    17 | yes     |
 |  25 | `CARTRIGGER`             |    71 |   7 |  11 |     6 |     9 |    19 |    19 | yes     |
-|  42 | `DUM_MISSION_TRIG`       |    68 |   1 |  38 |     2 |    13 |    11 |     3 |         |
+|  42 | `DUM_MISSION_TRIG`       |    68 |   1 |  38 |     2 |    13 |    11 |     3 | yes     |
 |  44 | `CORRECT_CAR_TRIG`       |    55 |   0 |   0 |    13 |     9 |    26 |     7 |         |
 |  16 | `SPRAY`                  |    50 |  15 |  15 |     5 |     5 |     5 |     5 | yes     |
 |   1 | `PED`                    |    39 |   0 |   0 |     1 |     1 |    14 |    23 | yes     |

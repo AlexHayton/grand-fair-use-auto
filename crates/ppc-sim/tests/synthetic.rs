@@ -1044,6 +1044,108 @@ fn dummyon_drives_the_parked_car_off_the_way_its_road_runs_and_get_driver_info_f
 }
 
 #[test]
+fn car_on_parks_the_car_with_its_driver_in_it_until_dummyon_drives_it_off() {
+    // [103]'s `5500 CAR_ON 1280`, whose driver `5516 GET_DRIVER_INFO 1280`
+    // binds with no DUMMYON first. In DOSBox-X the car stood 21 s without
+    // moving, its driver found, then DUMMYON drove it off
+    // (docs/M6B_PROBES.md, CAR_ON).
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+         1 (12,15,4) FUTURECAR 0 0\n2 1 (8,12,4) PLAYER 1 256\n\
+         3 (8,12,4) DUMMY 0 0\n-1\n\
+         10 CAR_ON 1 0 0 0 0\n11 SURVIVE 0 0 0 100 0\n\
+         12 GET_DRIVER_INFO 1 0 12 3 700\n13 SURVIVE 0 0 0 20 0\n\
+         14 DUMMYON 1 0 0 0 0\n15 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &ppc_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    for x in 5..25 {
+        b.set(x, 15, 2, block(ROAD | 0x08));
+    }
+    let mut w = world(&b, south(8, 12));
+    w.traffic.clear();
+    w.load_section(section);
+    assert!(w.start_mission());
+    w.drain_log();
+    let script_car = |w: &World| w.traffic.live().find(|c| c.mission).cloned();
+    let mut ticks = 0;
+    while !log_has(&mut w, "mission: car 1 parked, its driver in it") {
+        run(&mut w, Buttons::NONE, 1);
+        ticks += 1;
+        assert!(ticks < 100, "CAR_ON never ran");
+    }
+    let c = script_car(&w).expect("the script's car");
+    let at = (c.x, c.y);
+    assert!(c.driver, "its driver in it");
+    assert!(w.traffic.has_driver(c.serial));
+    // GET_DRIVER_INFO finds him before any DUMMYON; the car has not moved.
+    while w.score.score < 700 {
+        run(&mut w, Buttons::NONE, 1);
+        ticks += 1;
+        assert!(ticks < 600, "GET_DRIVER_INFO found no driver");
+    }
+    let c = script_car(&w).expect("the script's car");
+    assert_eq!((c.x, c.y), at, "it stands where it was made");
+    while !log_has(&mut w, "mission: car 1 driving") {
+        run(&mut w, Buttons::NONE, 1);
+        ticks += 1;
+        assert!(ticks < 900, "DUMMYON never ran");
+    }
+    run(&mut w, Buttons::NONE, 60);
+    let c = script_car(&w).expect("the script's car");
+    assert!(c.x > at.0, "DUMMYON drove it off east");
+}
+
+#[test]
+fn sendto_drives_the_car_to_its_trigger_which_fires_and_it_stops_there() {
+    // [2]'s `9511 PARKED_ON 277`, `9512 ENABLE 282`, `9527 DUMMYON 277`,
+    // `9530 SENDTO 277 -1 -1 282`, as sendto_swap.probe's `sendto_parked`
+    // set staged it: D, the destination, on the car's road, and S2 further
+    // on with no turning between. In DOSBox-X the car stops at D and stays
+    // there; S2 never fires (docs/M6B_PROBES.md, SENDTO).
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+         1 (12,15,4) FUTURECAR 0 256\n2 1 (8,12,4) PLAYER 1 256\n\
+         3 (24,15,3) DUM_MISSION_TRIG 50 1 1\n4 (34,15,3) DUM_MISSION_TRIG 60 1 1\n-1\n\
+         10 PARKED_ON 1 0 0 0 0\n11 ENABLE 3 0 0 0 0\n12 ENABLE 4 0 0 0 0\n\
+         13 DUMMYON 1 0 0 0 0\n14 SENDTO 1 0 0 3 10\n15 DONOWT 0 0 0 0 0\n\
+         50 DISABLE 3 0 0 0 0\n51 ARROW_OFF 0 -1 0 0 1000\n\
+         60 DISABLE 4 0 0 0 0\n61 ARROW_OFF 0 -1 0 0 10000\n-1\n";
+    let section = &ppc_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..45, 5..25);
+    for x in 5..45 {
+        b.set(x, 15, 2, block(ROAD | 0x08));
+    }
+    let mut w = world(&b, south(8, 12));
+    w.traffic.clear();
+    w.load_section(section);
+    assert!(w.start_mission());
+    w.drain_log();
+    let script_car = |w: &World| w.traffic.live().find(|c| c.mission).cloned();
+    let mut ticks = 0;
+    while w.score.score < 1010 {
+        run(&mut w, Buttons::NONE, 1);
+        ticks += 1;
+        assert!(
+            ticks < 1500,
+            "the car never reached D: score {}",
+            w.score.score
+        );
+    }
+    let c = script_car(&w).expect("the script's car");
+    let at = (c.x, c.y);
+    let (bx, by) = c.block();
+    assert!((bx - 24).abs() <= 1 && by == 15, "at D: ({bx},{by})");
+    run(&mut w, Buttons::NONE, 300);
+    assert_eq!(w.score.score, 1010, "S2 never fires");
+    let c = script_car(&w).expect("still there");
+    assert_eq!((c.x, c.y), at, "it stopped and stays");
+    assert!(
+        c.driver && c.mission,
+        "its driver in it, still the mission's"
+    );
+}
+
+#[test]
 fn a_service_car_is_kept_on_its_run_and_swept_as_traffic_once_released() {
     // service.rs hands a finished ambulance back to traffic with
     // `set_mission(false)` then `wake`; `wake` must not keep it.

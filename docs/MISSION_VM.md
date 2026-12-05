@@ -308,12 +308,12 @@ missions.
   - **A doorless vehicle** stays passed over, as before, even when
     unlocked.
   - **Names that are not a car change nothing.** [103]'s three convoy cars
-    are made by `CAR_ON` (not run yet) and locked, and `3671 LOCK_DOOR 950`
+    are made by `CAR_ON` and locked, and `3671 LOCK_DOOR 950`
     locks the first again where the second, 960, was meant. Each is then
     "unlocked" through its `CARWAIT_TRIG` (`1020 CARWAIT_TRIG 3920 950`,
     `3921 UNLOCK_DOOR 1020`), whose second number is the car. What the
     original reads from a trigger's record there is unknown; the VM
-    unlocks nothing. Until `CAR_ON` runs, those cars are not made at all.
+    unlocks nothing.
 - **`DUMMYON`** gives the car `p1` names a driver, and it drives off as
   ordinary traffic. It then pays `p5` and takes `p2`. This follows AmiGTA1
   (`gta_traffic_wake`) and was not probed.
@@ -332,9 +332,37 @@ missions.
     an unmade car, and a name that is no car. The command still pays and
     takes `p2`.
   - Of the 55 stock uses, 32 name a car made by `PARKED_ON`, 21 one made by
-    `CAR_ON` (not run yet, so those scripts stop before reaching it), and
-    one a `PIXEL_CAR_ON` car (also not run yet). All have `p5` 0, and all
+    `CAR_ON`, whose driver already sits in it, and one a `PIXEL_CAR_ON` car
+    (not run yet). All have `p5` 0, and all
     but two have `p2` 0.
+- **`SENDTO`** sends the car `p1` names to the block of `p4`'s place, then
+  pays `p5` and takes `p2`. DOSBox-X measured it (`docs/M6B_PROBES.md`,
+  SENDTO).
+  - **The car drives itself there by road, stops, and stays,** with its
+    driver in it. A sent car on a probe level stopped in its lane at the
+    destination and was still there a minute later.
+  - **The place** is a `DUM_MISSION_TRIG` in 43 of the 46 stock uses, which
+    is also what notices the arrival. [102]'s `574` and `612` name a
+    `DUMMY`, and [103]'s `6726` a `TRIGGER`. A `TARGET`'s pixels give their
+    block. A place off the road is moved to the nearest road block within
+    three.
+  - **`p1` is the car.** [103]'s ten uses (`365 SENDTO 235 0 0 225`) name
+    the trigger as `p1` and the car as `p4`; in the original their car is
+    not sent, and it drives on as traffic. In the probe the original did
+    change something else with those numbers, not visible on screen, which
+    is not modelled.
+  - **A disabled trigger is no place.** With its `DUM_MISSION_TRIG` not yet
+    `ENABLE`d, the probe's car was not sent and drove on as traffic;
+    enabled first, the same sequence frame for frame sent it. Every stock
+    script enables the trigger just before it sends the car there
+    ([202]'s `1596 ENABLE 275` / `1597 SENDTO 251 -1 0 275`). The VM sends
+    nothing to a place whose declaration made a trigger that is disabled.
+    Whether a started (fired) trigger is a place was not measured; the VM
+    takes it as one.
+  - **Not sent:** an unmade car, a name that is no car, a wreck, and the
+    car the player drives. The command still pays and takes `p2`.
+    `DUMMYON` drops a destination. `CAR_ON` and `PARKED_ON` cars are sent
+    alike.
 - **`EXPLODE_CAR`** blows up the car `p1` names, then pays `p5` and takes
   `p2`. Every stock use names a `FUTURECAR`, nearly always one the player
   has stolen: [2]'s bomb cars (`2948 EXPLODE_CAR 265`), [102]'s row of
@@ -638,6 +666,17 @@ missions.
 - **`PARKED_ON`** (see _Cars_): spawns `p1`'s `FUTURECAR`. With a car made, it
   pays and takes `p2`; with none, `p3`. GTA's scripts give it a `FUTURECAR`
   every time, and `p4` is always 0.
+- **`CAR_ON`** (see _Cars_): as `PARKED_ON`, with a driver sitting in the car
+  (DOSBox-X, `docs/M6B_PROBES.md`, CAR_ON).
+  - **The car stays where it was made** until `DUMMYON` drives it off: on a
+    probe level it stood 21 s on a road where traffic drives off at once.
+  - **`GET_DRIVER_INFO` finds its driver at once,** with no `DUMMYON`
+    first, as [103]'s `5500`–`5502 CAR_ON` / `5516 GET_DRIVER_INFO 1280 0
+    5593 1350` need.
+  - **A player who takes it** pulls the driver out, as from any occupied
+    car (the [2] and [202] jobs that `STEAL` one). This is a guess.
+  - **Pays** `p5` as `PARKED_ON` does; `p5` is 0 in all 42 stock uses.
+    AmiGTA1 makes the car empty, as `PARKED_ON`, and does not pay.
 - **`SPEECH_BRIEF`**: shows text `p5` (as a 16-bit key) by the talk icon (see
   _Briefs_) and moves on by `p2` without pay.
 - **`PARK`** (see _Cars_): waits for a car parked in `p1`'s garage, then pays
@@ -811,7 +850,7 @@ missions.
 
 There are up to 210 trigger records, numbered in load order. A declaration
 that creates a trigger stores the trigger index in its handle. Every trigger
-starts armed (state 1):
+starts armed (state 1), but `DUM_MISSION_TRIG` starts disabled (state 4):
 
 | Field    | Holds                                                                  |
 | -------- | ---------------------------------------------------------------------- |
@@ -907,6 +946,18 @@ trigger it checks every player:
   block test. ppc-sim checks the car, then the block test. The two orders
   differ only when he drives the car more than 139 blocks (the smallest
   stock radius) from its trigger.
+
+**`DUM_MISSION_TRIG` (type 14):**
+- Its line is its first number and its radius its second. Its third names
+  the car it watches (record +0xc): a `FUTURECAR` that `SENDTO` drives.
+- It starts disabled: in DOSBox-X none fired until the script `ENABLE`d it,
+  as every stock script does once the car exists (`docs/M6B_PROBES.md`,
+  SENDTO).
+- The block test uses the car's block, not the player's. The player sets
+  it off in no way, and it fires when the car comes within its radius, by
+  `SENDTO` or as traffic, starting its line as `TRIGGER` does.
+- It waits before the car is made, once it is gone, and while the player
+  drives it (AmiGTA1; not measured).
 
 **`ENABLE`:** For `TRIGGER`, `MPHONES`, `PHONE_TOGG`, `CARTRIGGER`, `SPRAY`
 and `COUNTER`, `ENABLE` simply re-arms the trigger. Doors/gates and watch
@@ -1143,7 +1194,7 @@ countdown has seconds remaining, looping its text until time runs out or
 
 ## Cars
 
-**Spawning (`PARKED_ON` and `PARKED`):**
+**Spawning (`PARKED_ON`, `CAR_ON` and `PARKED`):**
 1. Spawns the declared model at the block's centre (`z × 64 − 2`), rotated by
    the declaration's heading (1024 steps per turn, matching map objects;
    ppc-sim converts by `turn / 4` to its 256-step headings as AmiGTA1 does).
@@ -1151,6 +1202,7 @@ countdown has seconds remaining, looping its text until time runs out or
    models 4, 5, 15, 16, 32, 42).
 3. Marks the car as a mission vehicle, changes the declaration kind to `CAR`,
    and adds unflagged cars to the mission cleanup list.
+4. `CAR_ON` alone seats a driver in it. The car stays parked.
 
 **Parking (`PARK`):** Tracks one car being parked per player (the car the root
 player is driving when `PARK` runs). While below state 3, the player must stay
@@ -1286,7 +1338,8 @@ level's `POWERUP`s are cleared and the script's `POWERUP_ON`s spawn them
     player slots starting at command 0;
   - crate records, with kill frenzies standing loose;
   - command advance (`p2`/`p3`), score payout (`p5`), and points-target check;
-  - trigger records in load order and trigger scan for types 4, 12 and 13;
+  - trigger records in load order and trigger scan for types 4, 9, 12, 13
+    and 14;
   - `DOOR`s: map placement, door scan, animation and rendering (see _Doors_);
   - phones (`object 0x28`), `MPHONE` ringing and phone lock, and `ANSWER`
     with `second_counter`;

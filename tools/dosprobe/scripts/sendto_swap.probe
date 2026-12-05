@@ -1,0 +1,98 @@
+# Which way round GTA8.EXE reads SENDTO's numbers (docs/M6B_PROBES.md,
+# SENDTO). San Andreas [103] writes `365 SENDTO 235 0 0 225 0`: p1 is a
+# DUM_MISSION_TRIG and p4 the car. Every other stock use has p1 the car and
+# p4 the place, which is how AmiGTA1 reads it.
+#
+# Staged on [103] itself (its map, its car 225, CAR_ON and DUMMYON as the
+# level runs them). The player stands on the field at (12,106), beside the
+# southbound road. A trigger on his block runs, once:
+#
+#     31901 CAR_ON 225; 31902 DUMMYON 225; 31903 SENDTO ... (or not)
+#     then, as [103]'s 366-368 do, ENABLE the four sensors;
+#     SENDTO takes p2: score 10; p3: score 20
+#
+# The sensors must be ENABLEd: a first run without the ENABLEs fired none.
+# Car 225 starts at (17,99), facing west on the westbound carriageway,
+# which turns south at x 13-15. Its stock triggers are moved to be sensors,
+# each one disabling itself and paying once:
+#
+#   235  D,  (14,106) r1, the SENDTO destination  1000
+#   230  S2, (14,113) r1, the same road on south  10000 (no turning between)
+#   240  S3, (8,100)  r1, the other way, west     100000
+#   245  stays at (19,235)                         100
+#
+# A car sent to D stops there: 1010 and no more. Ordinary traffic drives on
+# past D to S2, or turns west to S3. Three overlays differ only in 31903:
+#
+#   sendto_swapped (as [103]):  --add-cmd '31903 SENDTO 235 31904 31909 225 0'
+#   sendto_control (as [2]):    --add-cmd '31903 SENDTO 225 31904 31909 235 0'
+#   sendto_none (no SENDTO):    --add-cmd '31903 ENABLE 245 31904 0 0 0'
+#
+#     python3 tools/dosprobe/level_overlay.py --section 103 --player 12,106,4 \
+#         --decl '235=235 (14,106,3) DUM_MISSION_TRIG 31910 1 225' \
+#         --decl '230=230 (14,113,3) DUM_MISSION_TRIG 31920 1 225' \
+#         --decl '240=240 (8,100,3) DUM_MISSION_TRIG 31930 1 225' \
+#         --decl '245=245 (19,235,3) DUM_MISSION_TRIG 31940 3 225' \
+#         --add-decl '31990 (12,106,4) TRIGGER 31900 1' \
+#         --add-cmd '31900 DISABLE 31990 0 0 0 0' \
+#         --add-cmd '31901 CAR_ON 225 0 0 0 0' \
+#         --add-cmd '31902 DUMMYON 225 0 0 0 0' \
+#         --add-cmd '31903 SENDTO 235 31904 31909 225 0' \
+#         --add-cmd '31904 ENABLE 235 31905 0 0 0' \
+#         --add-cmd '31905 ENABLE 230 31906 0 0 0' \
+#         --add-cmd '31906 ENABLE 240 31907 0 0 0' \
+#         --add-cmd '31907 ENABLE 245 31908 0 0 0' \
+#         --add-cmd '31908 ARROW_OFF 0 -1 0 0 10' \
+#         --add-cmd '31909 ARROW_OFF 0 -1 0 0 20' \
+#         --add-cmd '31910 DISABLE 235 0 0 0 0' --add-cmd '31911 ARROW_OFF 0 -1 0 0 1000' \
+#         --add-cmd '31920 DISABLE 230 0 0 0 0' --add-cmd '31921 ARROW_OFF 0 -1 0 0 10000' \
+#         --add-cmd '31930 DISABLE 240 0 0 0 0' --add-cmd '31931 ARROW_OFF 0 -1 0 0 100000' \
+#         --add-cmd '31940 DISABLE 245 0 0 0 0' --add-cmd '31941 ARROW_OFF 0 -1 0 0 100' \
+#         --out tools/dosprobe/build/overlays/sendto_swapped
+#
+# The second set (sendto_parked_*) follows [2]'s own order (9511 PARKED_ON,
+# ENABLEs, 9527 DUMMYON, 9530 SENDTO): the same, but with
+#
+#         --add-cmd '31901 PARKED_ON 225 31894 0 0 0' \
+#         --add-cmd '31894 ENABLE 235 31895 0 0 0' \
+#         --add-cmd '31895 ENABLE 230 31896 0 0 0' \
+#         --add-cmd '31896 ENABLE 240 31897 0 0 0' \
+#         --add-cmd '31897 ENABLE 245 31902 0 0 0' \
+#         --add-cmd '31902 DUMMYON 225 31903 0 0 0' \
+#
+# in place of 31901-31907, 31903's success going to 31908 and its failure
+# to 31909, and `31903 DISABLE 31990 31908 0 0 0` for sendto_parked_none.
+#
+# then, for each overlay,
+#
+#     python3 tools/dosprobe/run.py --overlay tools/dosprobe/build/overlays/sendto_swapped \
+#         --script tools/dosprobe/scripts/sendto_swap.probe --out tools/dosprobe/out/sendto_swapped \
+#         --cycles 150000 --fast --png --timeout 600
+#     python3 tools/dosprobe/gta8.py peds tools/dosprobe/out/sendto_swapped/*.bin | grep score
+#
+# and compare the runs' dumps byte for byte (cmp -l).
+#
+# Frames every 500 ms for a minute; a RAM dump every 5 s for the score.
+# Nobody touches a key once the level is up.
+3500 tap esc 80
++2000 tap enter 80
++3000 tap enter 80
++1500 tap enter 80
+
+15000 shot start
+15000 burst f 130 500
+17000 memdump m170 0 a00000
+22000 memdump m220 0 a00000
+27000 memdump m270 0 a00000
+32000 memdump m320 0 a00000
+37000 memdump m370 0 a00000
+42000 memdump m420 0 a00000
+47000 memdump m470 0 a00000
+52000 memdump m520 0 a00000
+57000 memdump m570 0 a00000
+62000 memdump m620 0 a00000
+67000 memdump m670 0 a00000
+72000 memdump m720 0 a00000
+79000 memdump m790 0 a00000
+79001 shot end
+79500 quit

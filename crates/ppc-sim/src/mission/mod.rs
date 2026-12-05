@@ -363,6 +363,8 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::BankRobbery,
     Op::LockDoor,
     Op::Dummyon,
+    Op::Sendto,
+    Op::CarOn,
     Op::ExplodeCar,
     Op::ChangeBlock,
     Op::ChangeType,
@@ -418,7 +420,8 @@ pub const PARTIAL_OPS: &[Op] = &[Op::PedOn];
 /// The declarations ppc-sim reads. The world loads the start, crates and
 /// shops with the level (`World::load_section`, `Pickups::from_section`);
 /// when the mission runs, the crates are the script's `POWERUP_ON`s'. The
-/// VM fires `TRIGGER`s, `MPHONES`, `PHONE_TOGG`s and `CARTRIGGER`s, counts
+/// VM fires `TRIGGER`s, `MPHONES`, `PHONE_TOGG`s, `CARTRIGGER`s and
+/// `DUM_MISSION_TRIG`s, counts
 /// with the counters, points at `TARGET`s, rings the `TELEPHONE`s, makes
 /// the `PARKED`, `PARKED_PIXELS` and `FUTURECAR` cars, makes the `DOOR`s in
 /// the map and opens and shuts
@@ -452,6 +455,7 @@ pub const READ_DECLS: &[DeclKind] = &[
     DeclKind::Parked,
     DeclKind::ParkedPixels,
     DeclKind::Cartrigger,
+    DeclKind::DumMissionTrig,
     DeclKind::MissionCounter,
     DeclKind::SecretMissionCounter,
     DeclKind::MissionTotal,

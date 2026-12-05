@@ -67,6 +67,7 @@ pub const MAX_DOORS: usize = 64;
 /// The trigger types the scan fires (a trigger record's type).
 const TYPE_TRIGGER: u8 = 4;
 const TYPE_CARTRIGGER: u8 = 9;
+const TYPE_DUM_MISSION_TRIG: u8 = 14;
 const TYPE_MPHONES: u8 = 12;
 const TYPE_PHONE_TOGG: u8 = 13;
 /// A player driving this model sets off no `MPHONES`.
@@ -631,6 +632,20 @@ impl Vm {
                 let phone = self.decls.get(self.decl_index(a)).map_or(-1, |m| m.handle);
                 decl.handle = self.make_trigger(TYPE_PHONE_TOGG, index, &decl, phone, b);
             }
+            // A `DUM_MISSION_TRIG` watches the car its third number names
+            // (+0xc) and starts disarmed: DOSBox-X fired none until the
+            // script `ENABLE`d them (docs/M6B_PROBES.md, SENDTO), as every
+            // stock script does before it sends the car.
+            Some(DeclKind::DumMissionTrig) => {
+                decl.handle = self.make_trigger(TYPE_DUM_MISSION_TRIG, index, &decl, a, b);
+                if let Some(t) = usize::try_from(decl.handle)
+                    .ok()
+                    .and_then(|h| self.triggers.get_mut(h))
+                {
+                    t.arg = d.nums.get(2).copied().unwrap_or(-1);
+                    t.state = TriggerState::Disabled;
+                }
+            }
             Some(k) => {
                 if let Some(t) = trigger_type(k) {
                     decl.handle = self.make_trigger(t, index, &decl, a, b);
@@ -1049,12 +1064,12 @@ impl Vm {
         }
     }
 
-    /// A trigger record, armed. `TRIGGER`, `MPHONES` and `CARTRIGGER` give
-    /// it the line to start (their first number) and the radius (their
-    /// second: `CARTRIGGER`'s car); `PHONE_TOGG` gives the trigger it
-    /// re-arms in place of the line. The other kinds' records are made in
-    /// the same order so the numbering matches, but none of them fires
-    /// yet.
+    /// A trigger record, armed. `TRIGGER`, `MPHONES`, `CARTRIGGER` and
+    /// `DUM_MISSION_TRIG` give it the line to start (their first number)
+    /// and the radius (their second: `CARTRIGGER`'s car); `PHONE_TOGG`
+    /// gives the trigger it re-arms in place of the line. The other kinds'
+    /// records are made in the same order so the numbering matches, but
+    /// none of them fires yet.
     fn make_trigger(&mut self, kind: u8, decl: usize, d: &Decl, a: i32, b: i32) -> i32 {
         if self.triggers.len() >= MAX_TRIGGERS {
             return -1;
@@ -1354,7 +1369,11 @@ impl Vm {
             if state == TriggerState::Disabled
                 || !matches!(
                     kind,
-                    TYPE_TRIGGER | TYPE_MPHONES | TYPE_PHONE_TOGG | TYPE_CARTRIGGER
+                    TYPE_TRIGGER
+                        | TYPE_MPHONES
+                        | TYPE_PHONE_TOGG
+                        | TYPE_CARTRIGGER
+                        | TYPE_DUM_MISSION_TRIG
                 )
             {
                 continue;
@@ -1379,8 +1398,20 @@ impl Vm {
                     continue;
                 }
             }
+            // `DUM_MISSION_TRIG` measures from the car its third number
+            // names, not from him (DOSBox-X, docs/M6B_PROBES.md, SENDTO).
+            // Before the car is made, once it is gone, and while he drives
+            // it (AmiGTA1; not measured), it waits.
+            let (ax, ay) = if kind == TYPE_DUM_MISSION_TRIG {
+                match self.watched_car_block(t, w) {
+                    Some(at) => at,
+                    None => continue,
+                }
+            } else {
+                (bx, by)
+            };
             let trig = &self.triggers[t];
-            if trig.state == TriggerState::Armed && near(trig.block, trig.radius, bx, by) {
+            if trig.state == TriggerState::Armed && near(trig.block, trig.radius, ax, ay) {
                 if trig.delay > 0 {
                     // The original counts the delay down; not yet specified, and none
                     // of these types has one.
@@ -1408,7 +1439,7 @@ impl Vm {
         let trig = self.triggers[t].clone();
         match trig.kind {
             // Its line starts, which marks it started.
-            TYPE_TRIGGER | TYPE_CARTRIGGER => self.fire_start(t),
+            TYPE_TRIGGER | TYPE_CARTRIGGER | TYPE_DUM_MISSION_TRIG => self.fire_start(t),
             // Not while a phone rings or the phone lock is on; it
             // stays firing, and the check puts it back next frame.
             TYPE_MPHONES => {
@@ -1771,6 +1802,33 @@ impl Vm {
         let label = self.triggers[t].radius;
         self.bound_car(self.decl_index(label))
             .is_some_and(|i| w.player_car() == Some(self.cars[i]))
+    }
+
+    /// Is `label` a trigger-making declaration whose trigger is disabled?
+    /// `SENDTO` sends no car there (DOSBox-X, docs/M6B_PROBES.md, SENDTO).
+    fn place_disabled(&self, label: i32) -> bool {
+        let Some(d) = self.decls.get(self.decl_index(label)) else {
+            return false;
+        };
+        let makes_trigger =
+            d.kind == Some(DeclKind::PhoneTogg) || d.kind.and_then(trigger_type).is_some();
+        makes_trigger
+            && usize::try_from(d.handle)
+                .ok()
+                .and_then(|h| self.triggers.get(h))
+                .is_some_and(|t| t.state == TriggerState::Disabled)
+    }
+
+    /// The block of the car `DUM_MISSION_TRIG` `t` watches: `None` before
+    /// it is made, once it is gone, or while he drives it.
+    fn watched_car_block(&self, t: usize, w: &dyn ScriptWorld) -> Option<(i32, i32)> {
+        let car = self.cars[self.bound_car(self.decl_index(self.triggers[t].arg))?];
+        if w.player_car() == Some(car) {
+            return None;
+        }
+        // The original's pixels, 16.16; 64 to a block.
+        let (x, y) = w.car_pos(car)?;
+        Some((x >> 22, y >> 22))
     }
 
     fn bound_car(&self, index: usize) -> Option<usize> {
@@ -2155,7 +2213,19 @@ impl Vm {
             // mission's list of cars for cleanup between jobs. Then pay and take p2.
             // Where no car can be made the original stops (error -78); ours: log it and take p3, the
             // case's own path for no car.
-            Op::ParkedOn => {
+            //
+            // CAR_ON makes it the same way with a driver sitting in it: it
+            // stays where it is until DUMMYON drives it off, and
+            // GET_DRIVER_INFO finds him at once, as [103]'s `5500 CAR_ON
+            // 1280` / `5516 GET_DRIVER_INFO 1280` need (DOSBox-X,
+            // docs/M6B_PROBES.md, CAR_ON). A player who takes it pulls him
+            // out. AmiGTA1 makes it empty, as PARKED_ON.
+            Op::ParkedOn | Op::CarOn => {
+                let what = if op == Op::CarOn {
+                    "CAR_ON"
+                } else {
+                    "PARKED_ON"
+                };
                 let d = self.decl_index(p1);
                 let decl = &self.decls[d];
                 let model = match decl.kind {
@@ -2165,7 +2235,7 @@ impl Vm {
                     }
                     _ => {
                         return Step::Wait(
-                            "PARKED_ON of a declaration that is not a FUTURECAR: the original reads its numbers as one",
+                            "PARKED_ON or CAR_ON of a declaration that is not a FUTURECAR: the original reads its numbers as one",
                         );
                     }
                 };
@@ -2173,14 +2243,20 @@ impl Vm {
                 let turn = decl.nums.get(1).copied().unwrap_or(0);
                 let Some(car) = w.car_on(model, block, turn) else {
                     self.log.push(format!(
-                        "mission: PARKED_ON {p1} made no car of model {model}: the original stops here"
+                        "mission: {what} {p1} made no car of model {model}: the original stops here"
                     ));
                     return self.failure(slot);
                 };
                 self.cars.push(car);
                 self.decls[d].handle = (self.cars.len() - 1) as i32;
                 self.decls[d].kind = Some(DeclKind::Car);
-                self.log.push(format!("mission: car {p1} parked"));
+                if op == Op::CarOn {
+                    w.car_driver_in(car);
+                    self.log
+                        .push(format!("mission: car {p1} parked, its driver in it"));
+                } else {
+                    self.log.push(format!("mission: car {p1} parked"));
+                }
                 self.paid(slot, w)
             }
             Op::FreezeTimed => {
@@ -2230,6 +2306,29 @@ impl Vm {
                 if let Some(i) = self.bound_car(self.decl_index(p1)) {
                     w.car_dummy_on(self.cars[i]);
                     self.log.push(format!("mission: car {p1} driving"));
+                }
+                self.paid(slot, w)
+            }
+            // SENDTO car _ _ place: p1's car drives itself by road to the
+            // block of p4's place (a DUM_MISSION_TRIG's, in nearly every
+            // stock use), stops there and stays, its driver in it
+            // (DOSBox-X, docs/M6B_PROBES.md, SENDTO). The arrival is the
+            // DUM_MISSION_TRIG's business, not this command's. p1 is the
+            // car: [103]'s `365 SENDTO 235 0 0 225`, whose p1 is the
+            // trigger, sends nothing, in the original too. Nor does a
+            // place whose trigger is disabled: every stock script ENABLEs
+            // its DUM_MISSION_TRIG just before it sends the car there. An
+            // unmade car changes nothing. Pays p5 (0 in every stock use),
+            // takes p2.
+            Op::Sendto => {
+                if let Some(i) = self.bound_car(self.decl_index(p1))
+                    && !self.place_disabled(p4)
+                    && let Some([x, y, _]) = self.target_pixels(p4, w)
+                {
+                    let (bx, by) = (x.div_euclid(64), y.div_euclid(64));
+                    w.car_sendto(self.cars[i], bx, by);
+                    self.log
+                        .push(format!("mission: car {p1} sent to {p4} at ({bx},{by})"));
                 }
                 self.paid(slot, w)
             }
@@ -3651,6 +3750,10 @@ mod tests {
         exploded: Vec<u64>,
         /// The cars `car_dummy_on` sent off as traffic, in order.
         dummied: Vec<u64>,
+        /// Where `car_sendto` sent which car, in order.
+        cars_sent: Vec<(u64, i32, i32)>,
+        /// The cars `car_driver_in` sat a driver in, in order.
+        drivers_in: Vec<u64>,
         /// What `map_type` and `map_face` were asked, in order.
         map_edits: Vec<String>,
         /// The voice's lines, in order.
@@ -3896,6 +3999,12 @@ mod tests {
         }
         fn car_dummy_on(&mut self, car: u64) {
             self.dummied.push(car);
+        }
+        fn car_sendto(&mut self, car: u64, bx: i32, by: i32) {
+            self.cars_sent.push((car, bx, by));
+        }
+        fn car_driver_in(&mut self, car: u64) {
+            self.drivers_in.push(car);
         }
         fn map_type(&mut self, x: i32, y: i32, layer: i32, value: u32) {
             self.map_edits
@@ -5196,6 +5305,141 @@ mod tests {
         assert!(w.dummied.is_empty());
         assert_eq!(w.paid, vec![5]);
         assert_eq!(on(&v), (2, "DONOWT"));
+    }
+
+    /// Car 189 and three places: a `DUM_MISSION_TRIG` watching it, a
+    /// `TARGET` (in pixels) and a `DUMMY`.
+    const SENDTO_DECLS: &str = "189 (167,97,4) FUTURECAR 18 256\n\
+        190 (170,100,3) DUM_MISSION_TRIG 50 2 189\n\
+        191 (6464,6496,256) TARGET 0 0\n192 (160,90,3) DUMMY 0 0\n-1\n";
+
+    #[test]
+    fn sendto_sends_the_made_car_to_its_place_pays_and_takes_p2() {
+        // [2]'s `9530 SENDTO 277 -1 -1 282 0`, to a DUM_MISSION_TRIG;
+        // [102]'s `574 SENDTO 131 0 0 132 0`, to a DUMMY.
+        let mut v = vm(&format!(
+            "{SENDTO_DECLS}0 PARKED_ON 189 0 0 0 0\n1 ENABLE 190 0 0 0 0\n\
+             2 SENDTO 189 0 0 190 30\n\
+             3 SENDTO 189 0 0 191 0\n4 SENDTO 189 -1 -1 192 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 5);
+        assert_eq!(
+            w.cars_sent,
+            vec![(7000, 170, 100), (7000, 101, 101), (7000, 160, 90)]
+        );
+        assert_eq!(w.paid, vec![30]);
+        assert!(v.procs.iter().all(|p| !p.in_use), "p2 of -1 ends it");
+        assert!(
+            v.log
+                .iter()
+                .any(|l| l == "mission: car 189 sent to 190 at (170,100)")
+        );
+    }
+
+    #[test]
+    fn sendto_with_the_trigger_first_or_an_unmade_car_sends_nothing_and_takes_p2() {
+        // [103]'s `365 SENDTO 235 0 0 225 0`: p1 the trigger, p4 the car.
+        // DOSBox-X: the car is not sent (docs/M6B_PROBES.md, SENDTO).
+        let mut v = vm(&format!(
+            "{SENDTO_DECLS}0 SENDTO 189 2 1 190 5\n1 DONOWT 0 0 0 0 0\n\
+             2 PARKED_ON 189 0 0 0 0\n3 SENDTO 190 0 0 189 0\n4 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert!(w.cars_sent.is_empty());
+        assert_eq!(w.paid, vec![5]);
+        assert_eq!(on(&v), (4, "DONOWT"));
+    }
+
+    #[test]
+    fn sendto_a_disabled_trigger_sends_nothing_and_takes_p2() {
+        // DOSBox-X: with its DUM_MISSION_TRIG not yet ENABLEd, SENDTO left
+        // the car to drive on as traffic; ENABLEd first, it was sent
+        // (docs/M6B_PROBES.md, SENDTO). [202]'s `1596 ENABLE 275` /
+        // `1597 SENDTO 251 -1 0 275`.
+        let mut v = vm(&format!(
+            "{SENDTO_DECLS}0 PARKED_ON 189 0 0 0 0\n1 SENDTO 189 0 0 190 5\n\
+             2 DISABLE 190 0 0 0 0\n3 SENDTO 189 0 0 190 0\n\
+             4 ENABLE 190 0 0 0 0\n5 SENDTO 189 0 0 190 0\n6 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 6);
+        assert_eq!(w.cars_sent, vec![(7000, 170, 100)], "only once enabled");
+        assert_eq!(w.paid, vec![5]);
+        assert_eq!(on(&v), (6, "DONOWT"));
+    }
+
+    #[test]
+    fn car_on_makes_the_car_with_its_driver_in_it_pays_and_takes_p2() {
+        // [103]'s `5500 CAR_ON 1280 0 0 0 0`, whose driver `5516
+        // GET_DRIVER_INFO 1280` binds with no DUMMYON first (DOSBox-X,
+        // docs/M6B_PROBES.md, CAR_ON).
+        let mut v = vm(&format!(
+            "{CAR_189}0 CAR_ON 189 2 1 0 40\n1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.made.len(), 1);
+        assert_eq!((w.made[0].model, w.made[0].block), (18, [167, 97, 4]));
+        assert_eq!(w.drivers_in, vec![7000]);
+        assert_eq!(w.paid, vec![40]);
+        assert_eq!(on(&v), (2, "DONOWT"));
+        assert!(
+            v.log
+                .iter()
+                .any(|l| l == "mission: car 189 parked, its driver in it")
+        );
+        // PARKED_ON sits nobody in it.
+        let mut v = vm(&format!(
+            "{CAR_189}0 PARKED_ON 189 0 0 0 0\n1 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert_eq!(w.made.len(), 1);
+        assert!(w.drivers_in.is_empty());
+    }
+
+    #[test]
+    fn a_dum_mission_trig_waits_for_enable_then_fires_on_its_car_not_on_him() {
+        // [2]'s `618 (23,148,3) DUM_MISSION_TRIG 7700 3 319`, enabled by
+        // `7233 ENABLE 618` once the car exists. DOSBox-X: none fires
+        // before its ENABLE, and the car, not the player, sets it off.
+        let mut v = vm(&format!(
+            "{SENDTO_DECLS}0 PARKED_ON 189 0 0 0 0\n1 SURVIVE 0 0 0 6 0\n\
+             2 ENABLE 190 0 0 0 0\n3 DONOWT 0 0 0 0 0\n\
+             50 DISABLE 190 0 0 0 0\n51 SURVIVE 0 -1 0 1000 0\n-1\n"
+        ));
+        assert_eq!(v.triggers[0].state, TriggerState::Disabled);
+        assert_eq!(v.triggers[0].arg, 189);
+        // He stands on its block throughout: he never sets it off.
+        let mut w = Fake {
+            block: Some((170, 100)),
+            ..Fake::default()
+        };
+        let at = |bx: i32, by: i32| ((bx * 64 + 32) << 16, (by * 64 + 32) << 16);
+        // The car made, then within two blocks: disarmed, nothing.
+        frames(&mut v, &mut w, 2);
+        w.made[0].at = at(172, 98);
+        frames(&mut v, &mut w, 2);
+        assert!(jobs(&v).is_empty());
+        // Enabled by frame 9, the car three blocks off: nothing.
+        w.made[0].at = at(173, 100);
+        frames(&mut v, &mut w, 6);
+        assert_eq!(on(&v), (3, "DONOWT"));
+        assert_eq!(v.triggers[0].state, TriggerState::Armed);
+        assert!(jobs(&v).is_empty());
+        // He drives it in: nothing while he is at the wheel.
+        w.made[0].at = at(171, 101);
+        w.driving = Some(7000);
+        frames(&mut v, &mut w, 2);
+        assert!(jobs(&v).is_empty());
+        // He gets out and walks off; it stands within two blocks: it fires.
+        w.driving = None;
+        w.block = Some((200, 200));
+        frames(&mut v, &mut w, 2);
+        assert_eq!(jobs(&v), vec![(4, 51, "SURVIVE")]);
+        assert_eq!(v.triggers[0].state, TriggerState::Disabled);
     }
 
     #[test]
