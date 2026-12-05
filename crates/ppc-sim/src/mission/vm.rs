@@ -2220,6 +2220,19 @@ impl Vm {
                 self.log.push(format!("mission: car {p1} {what}"));
                 self.paid(slot, w)
             }
+            // DUMMYON: p1's car gets a driver and drives off as traffic,
+            // dropping any SENDTO destination (AmiGTA1's
+            // `gta_traffic_wake`; not probed). [202]'s `4820 DUMMYON 1272`
+            // is how `4830 GET_DRIVER_INFO 1272` finds a driver. An unmade
+            // car, or a name that is no car, changes nothing. Pays p5,
+            // takes p2.
+            Op::Dummyon => {
+                if let Some(i) = self.bound_car(self.decl_index(p1)) {
+                    w.car_dummy_on(self.cars[i]);
+                    self.log.push(format!("mission: car {p1} driving"));
+                }
+                self.paid(slot, w)
+            }
             // EXPLODE_CAR: p1's car blows up as any wrecked car does
             // (docs/MISSION_VM.md); a burnt-out wreck takes no more harm.
             // An unmade car, or a name that is no car, changes nothing.
@@ -3636,6 +3649,8 @@ mod tests {
         locks: Vec<(u64, bool)>,
         /// The cars `car_explode` blew up, in order.
         exploded: Vec<u64>,
+        /// The cars `car_dummy_on` sent off as traffic, in order.
+        dummied: Vec<u64>,
         /// What `map_type` and `map_face` were asked, in order.
         map_edits: Vec<String>,
         /// The voice's lines, in order.
@@ -3878,6 +3893,9 @@ mod tests {
         }
         fn car_explode(&mut self, car: u64) {
             self.exploded.push(car);
+        }
+        fn car_dummy_on(&mut self, car: u64) {
+            self.dummied.push(car);
         }
         fn map_type(&mut self, x: i32, y: i32, layer: i32, value: u32) {
             self.map_edits
@@ -5148,6 +5166,34 @@ mod tests {
         let mut w = Fake::default();
         frames(&mut v, &mut w, 1);
         assert!(w.exploded.is_empty());
+        assert_eq!(w.paid, vec![5]);
+        assert_eq!(on(&v), (2, "DONOWT"));
+    }
+
+    #[test]
+    fn dummyon_drives_the_made_car_off_pays_and_takes_p2() {
+        // [202]'s `471 DUMMYON 225 0 0 0 0` after its PARKED_ON, and [2]'s
+        // `5500 DUMMYON 215 -1 -1 0 0`, whose p2 of -1 ends the process.
+        let mut v = vm(&format!(
+            "{CAR_189}0 PARKED_ON 189 0 0 0 0\n1 DUMMYON 189 0 0 0 30\n\
+             2 DUMMYON 189 -1 -1 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 3);
+        assert_eq!(w.dummied, vec![7000, 7000]);
+        assert_eq!(w.paid, vec![30]);
+        assert!(v.procs.iter().all(|p| !p.in_use), "p2 of -1 ends it");
+        assert!(v.log.iter().any(|l| l == "mission: car 189 driving"));
+    }
+
+    #[test]
+    fn dummyon_of_an_unmade_car_changes_nothing_and_takes_p2() {
+        let mut v = vm(&format!(
+            "{CAR_189}0 DUMMYON 189 2 1 0 5\n1 DONOWT 0 0 0 0 0\n2 DONOWT 0 0 0 0 0\n-1\n"
+        ));
+        let mut w = Fake::default();
+        frames(&mut v, &mut w, 1);
+        assert!(w.dummied.is_empty());
         assert_eq!(w.paid, vec![5]);
         assert_eq!(on(&v), (2, "DONOWT"));
     }

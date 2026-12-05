@@ -92,7 +92,7 @@ jumps (for example `[1] 779 WAIT_FOR_PED … 780`).
 - **Does not pay:** `MOBILE_BRIEF`, `BRIEF`, `STARTUP`, `KICKSTART`, `NEXT_KICK`,
   `POWERUP_ON`, `PED_ON`, `ANSWER`, `LOCATE`. In the brief commands, `p5` is the text
   key.
-- **From AmiGTA1:** `CANCEL_BRIEFING` pays; `P_BRIEF`, `P_BRIEF_TIMED`,
+- **From AmiGTA1:** `CANCEL_BRIEFING` and `DUMMYON` pay; `P_BRIEF`, `P_BRIEF_TIMED`,
   `MESSAGE_BRIEF` and `IS_PED_ARRESTED` do not.
 
 AmiGTA1 pays on 17 named commands only. GTA's scripts carry a non-zero `p5` on
@@ -314,6 +314,27 @@ missions.
     `3921 UNLOCK_DOOR 1020`), whose second number is the car. What the
     original reads from a trigger's record there is unknown; the VM
     unlocks nothing. Until `CAR_ON` runs, those cars are not made at all.
+- **`DUMMYON`** gives the car `p1` names a driver, and it drives off as
+  ordinary traffic. It then pays `p5` and takes `p2`. This follows AmiGTA1
+  (`gta_traffic_wake`) and was not probed.
+  - **A parked car** sets off the way its block's road arrows allow that
+    is nearest its heading, trying north, east, south, then west on a
+    tie. Where the road shows no way, it takes the nearest of the four.
+  - **A car already driven** keeps driving. Either way, any `SENDTO`
+    destination is dropped: [2]'s `5500 DUMMYON 215 -1 -1` ends a car's
+    `SENDTO` run and lets it drive on as traffic.
+  - **Its driver** is what `GET_DRIVER_INFO` waits for: [202]'s
+    `4820 DUMMYON 1272` comes just before `4830 GET_DRIVER_INFO 1272 0
+    4830 1274`, which repeats until there is one.
+  - **The car stays the mission's,** kept however far away it goes, until
+    `RESET` releases it.
+  - **Left alone:** a wreck, the car the player drives or is getting into,
+    an unmade car, and a name that is no car. The command still pays and
+    takes `p2`.
+  - Of the 55 stock uses, 32 name a car made by `PARKED_ON`, 21 one made by
+    `CAR_ON` (not run yet, so those scripts stop before reaching it), and
+    one a `PIXEL_CAR_ON` car (also not run yet). All have `p5` 0, and all
+    but two have `p2` 0.
 - **`EXPLODE_CAR`** blows up the car `p1` names, then pays `p5` and takes
   `p2`. Every stock use names a `FUTURECAR`, nearly always one the player
   has stolen: [2]'s bomb cars (`2948 EXPLODE_CAR 265`), [102]'s row of

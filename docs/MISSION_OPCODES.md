@@ -182,6 +182,11 @@ them.
     outside, closes the door, and pays the reward.
     `LOCK_DOOR` and `UNLOCK_DOOR` lock and unlock the named car; beside a
     locked car the player's Enter does nothing. Both pay p5 and take p2.
+    `DUMMYON` gives the named car a driver, and it drives off as traffic,
+    setting off the way its block's road runs nearest its heading. It
+    drops a `SENDTO` destination, leaves a wreck or the player's car
+    alone, pays p5 and takes p2. That driver is what `GET_DRIVER_INFO`
+    waits for.
     `EXPLODE_CAR` blows up the named car as any wrecked car blows up (the
     owner's call; DOSBox-X left the probe's car whole), with the player in
     it if he drives it. Nobody is paid for the blast; a wreck takes no more
@@ -247,7 +252,7 @@ a declaration kind the world reads.
 <!-- BEGIN ppc-tool mission coverage --markdown -->
 Sections [1] [2] [102] [103] [202] [203].
 
-Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 89 of them, 19264 of the 20130 lines (95.6%), and 1 more in part (392 lines).
+Commands: 129 of the original's 150 in use, on 20130 lines. ppc-sim runs 90 of them, 19319 of the 20130 lines (95.9%), and 1 more in part (392 lines).
 
 Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads 30 of them, 4270 of the 4568 lines (93.4%).
 
@@ -300,7 +305,7 @@ Declarations: 50 of the original's 72 kinds in use, on 4568 lines. ppc-sim reads
 | 104 | `FRENZY_CHECK`             |    70 |   7 |   7 |    12 |    12 |    15 |    17 | yes     |
 | 103 | `FRENZY_SET`               |    70 |   7 |   7 |    12 |    12 |    15 |    17 | yes     |
 |  85 | `CHECK_CAR`                |    59 |  22 |  31 |     4 |     1 |     0 |     1 | yes     |
-|   8 | `DUMMYON`                  |    55 |   0 |   8 |     6 |    17 |     9 |    15 |         |
+|   8 | `DUMMYON`                  |    55 |   0 |   8 |     6 |    17 |     9 |    15 | yes     |
 | 109 | `LOCATE`                   |    55 |   0 |   0 |    21 |    18 |    15 |     1 | yes     |
 |  71 | `DOOR_OFF`                 |    54 |   2 |  12 |     6 |     4 |    15 |    15 | yes     |
 | 138 | `KF_CANCEL_BRIEFING`       |    54 |   0 |   0 |    12 |    12 |    15 |    15 | yes     |

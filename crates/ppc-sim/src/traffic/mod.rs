@@ -3062,9 +3062,17 @@ impl Traffic {
         let ser = self.abandon(cars, model, px, py, ang, z, -1, 0)?;
         self.wake(ser);
         self.set_service(ser, svc);
+        // Kept however far from him it goes: the sweep takes an ordinary
+        // car off screen at once, and a base usually is (AmiGTA1's
+        // `spawn_unit`, `gta_service.c`).
+        self.set_mission(ser, true);
         Some(ser)
     }
 
+    /// Car `serial` gets a driver and drives off along its lane, facing
+    /// the nearest of the four ways to its heading. Whether the fleet keeps
+    /// it however far away it goes is the caller's (`set_mission`); this
+    /// leaves that alone, as AmiGTA1's `car_wake` does.
     pub fn wake(&mut self, serial: u64) -> bool {
         let Some(c) = self.car_mut(serial) else {
             return false;
@@ -3074,7 +3082,6 @@ impl Traffic {
         let lane_axis = i32::from(ang & 127 == 64);
         c.abandoned = false;
         c.driver = true;
-        c.mission = true;
         c.angle = ang;
         c.face = ang;
         c.face16 = i64::from(ang) << FP;
@@ -3086,6 +3093,40 @@ impl Traffic {
         c.clear_path();
         c.want_route = true;
         c.route_cool = 0;
+        true
+    }
+
+    /// `DUMMYON`: car `serial` gets a driver and drives off as traffic
+    /// (AmiGTA1's `gta_traffic_wake`). A parked car sets off the way its
+    /// block's road allows that is nearest its heading (north, east, south,
+    /// west first on a tie), or the nearest of the four where the road
+    /// shows none; a car already driven drives on. Either way a `SENDTO`
+    /// destination is dropped. A wreck, or a car not in the fleet (he
+    /// drives it), is left alone: false.
+    pub fn dummy_on(&mut self, map: &SimMap, serial: u64) -> bool {
+        let Some(c) = self.car_mut(serial) else {
+            return false;
+        };
+        if c.wrecked {
+            return false;
+        }
+        c.mdest_on = false;
+        if c.abandoned {
+            let (bx, by) = c.block();
+            let ways = roads::nav_dirs(map, bx, by, c.layer);
+            let face = c.face;
+            if let Some((dir, _)) = [(0, nav::N), (64, nav::E), (128, nav::S), (192, nav::W)]
+                .into_iter()
+                .filter(|&(_, bit)| ways & bit != 0)
+                .min_by_key(|&(dir, _)| {
+                    let d = (dir - face) & 255;
+                    d.min(256 - d)
+                })
+            {
+                c.face = dir;
+            }
+            self.wake(serial);
+        }
         true
     }
 

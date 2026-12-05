@@ -362,6 +362,7 @@ pub const IMPLEMENTED_OPS: &[Op] = &[
     Op::BankAlarmOff,
     Op::BankRobbery,
     Op::LockDoor,
+    Op::Dummyon,
     Op::ExplodeCar,
     Op::ChangeBlock,
     Op::ChangeType,

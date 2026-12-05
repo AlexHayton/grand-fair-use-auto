@@ -1002,6 +1002,74 @@ fn enter_does_nothing_at_a_locked_car_until_unlock_door_across_a_checkpoint() {
 }
 
 #[test]
+fn dummyon_drives_the_parked_car_off_the_way_its_road_runs_and_get_driver_info_finds_him() {
+    // [202]'s `4810 CAR_ON 1272` / `4820 DUMMYON 1272` / `4830
+    // GET_DRIVER_INFO 1272 0 4830 1274`, which waits for a driver. The car
+    // is parked facing north on a road that runs only east, so it sets
+    // off east (AmiGTA1's `car_wake`).
+    let text = "[1]\nT, 22, nyc.cmp, 0,\n1 1\n\
+         1 (12,15,4) FUTURECAR 0 0\n2 1 (8,12,4) PLAYER 1 256\n\
+         3 (8,12,4) DUMMY 0 0\n-1\n\
+         10 PARKED_ON 1 0 0 0 0\n11 SURVIVE 0 0 0 5 0\n\
+         12 DUMMYON 1 0 0 0 0\n13 GET_DRIVER_INFO 1 0 13 3 700\n\
+         14 DONOWT 0 0 0 0 0\n-1\n";
+    let section = &ppc_formats::mission::parse(text.as_bytes()).unwrap()[0];
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..25, 5..25);
+    for x in 5..25 {
+        b.set(x, 15, 2, block(ROAD | 0x08));
+    }
+    let mut w = world(&b, south(8, 12));
+    w.traffic.clear();
+    w.load_section(section);
+    assert!(w.start_mission());
+    w.drain_log();
+    let script_car = |w: &World| w.traffic.live().find(|c| c.mission).cloned();
+    let mut ticks = 0;
+    while !log_has(&mut w, "mission: car 1 driving") {
+        run(&mut w, Buttons::NONE, 1);
+        ticks += 1;
+        assert!(ticks < 400, "DUMMYON never ran");
+    }
+    let c = script_car(&w).expect("the script's car");
+    assert!(!c.abandoned && c.driver, "it has a driver");
+    assert_eq!(c.face, 64, "east, the only way its road runs");
+    assert!(c.mission, "still the mission's");
+    let x0 = c.x;
+    run(&mut w, Buttons::NONE, 60);
+    assert_eq!(w.score.score, 700, "GET_DRIVER_INFO found the driver");
+    let c = script_car(&w).expect("the script's car");
+    assert!(c.x > x0, "it drove off east");
+    assert_eq!(w.traffic.standing().count(), 0);
+}
+
+#[test]
+fn a_service_car_is_kept_on_its_run_and_swept_as_traffic_once_released() {
+    // service.rs hands a finished ambulance back to traffic with
+    // `set_mission(false)` then `wake`; `wake` must not keep it.
+    let mut b = CmpBuilder::new(1);
+    street(&mut b, 5..120, 5..12);
+    let mut w = world(&b, south(10, 8));
+    w.traffic.clear();
+    let car = w
+        .traffic
+        .spawn_service_car(&w.cars, 0, 100, 8, 2, 64, 1)
+        .expect("room for it");
+    let kept = |w: &World| w.traffic.live().any(|c| c.serial == car);
+    run(&mut w, Buttons::NONE, 10);
+    assert!(kept(&w), "on its run, kept however far away");
+    w.traffic.set_service(car, 0);
+    w.traffic.set_mission(car, false);
+    assert!(w.traffic.wake(car));
+    assert!(
+        w.traffic.live().any(|c| c.serial == car && !c.mission),
+        "wake leaves it ordinary traffic"
+    );
+    run(&mut w, Buttons::NONE, 10);
+    assert!(!kept(&w), "swept off screen like any traffic car");
+}
+
+#[test]
 fn explode_car_blows_up_the_parked_car_across_a_checkpoint_and_pays_no_wreck_bonus() {
     // [102]'s row of parked cars: `1008 PARKED_ON 148` ... `1055 EXPLODE_CAR
     // 148 0 0 0 0`, then a DESTROY on it, as [203] follows its EXPLODE_CAR.

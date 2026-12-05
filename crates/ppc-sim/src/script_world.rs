@@ -276,6 +276,11 @@ pub trait ScriptWorld {
     /// The player's Enter beside a locked car does nothing.
     fn car_lock(&mut self, _car: u64, _locked: bool) {}
 
+    /// `DUMMYON`: car `car` gets a driver and drives off as traffic,
+    /// dropping any `SENDTO` destination. A wreck, or the car he drives,
+    /// is left alone.
+    fn car_dummy_on(&mut self, _car: u64) {}
+
     /// `EXPLODE_CAR`: car `car` blows up as any wrecked car does. A burnt-out
     /// wreck takes no more harm.
     fn car_explode(&mut self, _car: u64) {}
@@ -783,6 +788,16 @@ impl ScriptWorld for World {
 
     fn car_lock(&mut self, car: u64, locked: bool) {
         self.traffic.set_locked(car, locked);
+    }
+
+    /// The car he drives or is getting into is not in the fleet, so
+    /// `dummy_on` finds nothing to wake: it stays his.
+    fn car_dummy_on(&mut self, car: u64) {
+        if self.traffic.dummy_on(&self.map, car) {
+            self.say(format!("car: {car} driven off as traffic"));
+        } else {
+            self.say(format!("car: DUMMYON {car} is a wreck or not in the fleet"));
+        }
     }
 
     /// The owner's call (docs/M6B_PROBES.md, EXPLODE_CAR): it goes up as
