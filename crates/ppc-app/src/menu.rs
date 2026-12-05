@@ -5,7 +5,7 @@ use egui::{Align, Key};
 use ppc_assets::{AssetSource, Dataset, Datasets, level};
 use ppc_audio::MenuSfx;
 
-use crate::career::NAMES;
+use crate::career::{self, NAMES, WINDY_NAMES};
 use crate::controls::{Action, Bindings};
 use crate::save::{CareerSave, SaveStore};
 use winit::keyboard::KeyCode;
@@ -177,7 +177,12 @@ impl Menu {
         self.draft_classic_controls = self.save.career.options.classic_controls;
     }
     pub fn name(&self) -> String {
-        self.save.career.players[self.player].name.clone()
+        let name = &self.save.career.players[self.player].name;
+        // An untouched original-game default reads as the Windy City cast.
+        if self.dataset == Dataset::WindyCity && name == NAMES[self.player] {
+            return WINDY_NAMES[self.player].to_owned();
+        }
+        name.clone()
     }
 
     pub fn capture_key(&mut self, key: KeyCode) -> bool {
@@ -511,7 +516,7 @@ impl Menu {
                     if c.action("MTEXT", finish, 640., 450., Max).clicked() || enter {
                         self.sounds.push(MenuSfx::Confirm);
                         let new_name = if self.edit_name.is_empty() {
-                            NAMES[self.player]
+                            career::default_name(self.dataset, self.player)
                         } else {
                             &self.edit_name
                         };
@@ -875,6 +880,7 @@ mod tests {
         let mut menu =
             Menu::with_store_for(Box::new(source), SaveStore::memory(), Some(Dataset::Gta));
         assert_eq!(menu.dataset, Dataset::WindyCity);
+        assert_eq!(menu.name(), "Ness");
         assert_eq!(
             menu.chapters,
             vec![
