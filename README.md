@@ -28,6 +28,21 @@ and AmiGTA1 projects and public documentation).
 Status: early. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the
 roadmap, decision log and progress log.
 
+## Screenshots
+
+The desktop app opens on the launcher. Windy City is ready to play straight
+away, and the second card adds your own copy of the 1997 games.
+
+![The launcher: browsing from Windy City to the import card and back, then starting Windy City](docs/media/launcher.gif)
+
+Windy City, captured from the desktop app on macOS:
+
+| | |
+| --- | --- |
+| ![Windy City's title menu](docs/media/windy-title-menu.png) | ![Choosing a player](docs/media/windy-player-select.png) |
+| ![Choosing a chapter on the map of Chicago](docs/media/windy-chapter-select.png) | ![A payphone call giving the first job](docs/media/windy-payphone.png) |
+| ![A stolen car on a downtown street](docs/media/windy-downtown.png) | ![The launcher with Windy City selected](docs/media/launcher.png) |
+
 ## Setup
 
 1. Install Rust (stable) with `rustup`. The `rust-toolchain.toml` adds the

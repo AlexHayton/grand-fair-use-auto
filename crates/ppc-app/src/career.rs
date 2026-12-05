@@ -9,6 +9,27 @@ pub const NAMES: [&str; SLOTS] = [
     "Ulrika", "Travis", "Katie", "Mikki", "Divine", "Bubba", "Troy", "Kivlov",
 ];
 
+/// Windy City's cast of default player names: classic Chicago.
+pub const WINDY_NAMES: [&str; SLOTS] = [
+    "Capone",
+    "Ness",
+    "Dillinger",
+    "Ditka",
+    "Payton",
+    "Ferris",
+    "Studs",
+    "O'Leary",
+];
+
+/// The default name for a slot in this dataset.
+pub fn default_name(dataset: ppc_assets::Dataset, slot: usize) -> &'static str {
+    if dataset == ppc_assets::Dataset::WindyCity {
+        WINDY_NAMES[slot]
+    } else {
+        NAMES[slot]
+    }
+}
+
 #[derive(Clone)]
 pub struct Career {
     pub current_slot: usize,
